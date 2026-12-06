@@ -1,0 +1,12 @@
+node_modules/
+.pnpm-store/
+.secrets/
+.workbuddy/
+_reference/
+_evidence/
+_backup/
+备份/
+assets/locations/*.png
+*.LICENSE.txt
+*.log
+.DS_Store

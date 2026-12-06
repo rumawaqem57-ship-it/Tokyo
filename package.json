@@ -1,0 +1,34 @@
+{
+  "name": "koi-galgame-frontend",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "爱意寄居 · SillyTavern 楼层剧本前端（酒馆助手 iframe · React 单文件构建）",
+  "scripts": {
+    "build": "node scripts/build.mjs koi",
+    "dev": "webpack --mode development --env project=koi",
+    "watch": "webpack --mode development --watch --env project=koi",
+    "serve": "node serve.mjs",
+    "typecheck": "tsc --noEmit",
+    "test:parser": "node src/koi/script/parser.test.ts"
+  },
+  "dependencies": {
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.3",
+    "css-loader": "^7.1.4",
+    "html-inline-script-webpack-plugin": "^3.2.1",
+    "html-webpack-plugin": "^5.6.8",
+    "postcss": "^8.5.26",
+    "postcss-loader": "^8.2.1",
+    "style-loader": "^4.0.0",
+    "tailwindcss": "^4.3.3",
+    "ts-loader": "^9.6.2",
+    "typescript": "^6.0.3",
+    "webpack": "^5.109.2",
+    "webpack-cli": "^7.2.2"
+  }
+}

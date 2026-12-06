@@ -1,0 +1,3189 @@
+@import "tailwindcss" source(none);
+@source "../";
+
+/* ============================================================================
+ * 现代构成主义 × 现代热门 Galgame 视觉系统（单源语义令牌）
+ * - 默认浅色 [data-theme="light"]：方案 B（铅白画廊 #F4F3F0 × 深炭墨 #121418 × 先锋构成黄 #F5D000）
+ * - 深色模式 [data-theme="dark"] ：方案 C（全暗炭黑终端 #0B0D11 × 冰白细线 × 先锋构成黄 #F5D000）
+ * - 层级约定：场景 z-0 → 氛围粒子 z-5 → 立绘 z-10 → 选项 z-20 → 对话框 z-25 → 顶栏/状态 z-30 → 弹窗 z-50 → 提示 z-70
+ * ============================================================================ */
+
+:root,
+:root[data-theme="light"] {
+  --koi-accent: #f5d000;
+  --koi-accent-hover: #ffe138;
+  --koi-accent-ink: #121418;
+  --koi-danger: #d93b2b;
+
+  /* 面板（浅色铅白画廊 · 方案 B） */
+  --koi-panel-canvas: #f4f3f0;
+  --koi-panel-bg: #ffffff;
+  --koi-panel-subtle: #f8f7f4;
+  --koi-panel-hover: #efede8;
+  --koi-panel-ink: #121418;
+  --koi-panel-muted: #5a606b;
+  --koi-panel-faint: #8b919c;
+  --koi-panel-line: rgba(18, 20, 24, 0.13);
+  --koi-panel-line-strong: rgba(18, 20, 24, 0.28);
+  --koi-panel-top: #121418;
+  --koi-panel-shadow: 0 22px 56px rgba(12, 14, 18, 0.28);
+
+  /* 面板按钮与开关 */
+  --koi-btn-pri-bg: #121418;
+  --koi-btn-pri-ink: #ffffff;
+  --koi-btn-ghost-bg: #ffffff;
+  --koi-btn-ghost-ink: #121418;
+  --koi-seg-bg: #ebe9e4;
+  --koi-seg-active-bg: #121418;
+  --koi-seg-active-ink: #f5d000;
+  --koi-toggle-off: #d5d2ca;
+
+  /* 演出舞台与对话框（深炭墨面确保亮背景可读） */
+  --koi-stage-bg: rgba(14, 16, 20, 0.87);
+  --koi-stage-bar: rgba(8, 10, 14, 0.72);
+  --koi-stage-solid: #111419;
+  --koi-stage-top: rgba(255, 255, 255, 0.34);
+  --koi-stage-line: rgba(255, 255, 255, 0.16);
+  --koi-stage-text: #f5f6f8;
+  --koi-stage-muted: rgba(245, 246, 248, 0.62);
+  --koi-scrim-overlay: rgba(12, 14, 18, 0.56);
+
+  /* 剧场开场演出（浅色暖光纸感底 · 借鉴《众生行记》日系通透光影） */
+  --galop-bg: #f6f3ed;
+  --galop-ink: #171920;
+  --galop-gold: #f5d000;
+  --galop-rim: rgba(255, 255, 255, 0.94);
+  --galop-bar: #0c0e13;
+  --galop-beam: rgba(255, 246, 218, 0.62);
+  --galop-bokeh: rgba(245, 208, 0, 0.34);
+  --galop-veil: linear-gradient(
+    112deg,
+    transparent 0%,
+    rgba(255, 252, 244, 0.94) 34%,
+    rgba(245, 208, 0, 0.32) 52%,
+    rgba(255, 255, 255, 0.92) 68%,
+    transparent 100%
+  );
+
+  /* 字体与缓动 */
+  --font-sans: "Outfit", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-serif: "Noto Serif SC", "Songti SC", "SimSun", serif;
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+:root[data-theme="dark"] {
+  --koi-accent: #f5d000;
+  --koi-accent-hover: #ffe347;
+  --koi-accent-ink: #0b0d11;
+  --koi-danger: #f05446;
+
+  /* 面板（深色先锋终端 · 方案 C） */
+  --koi-panel-canvas: #0b0d11;
+  --koi-panel-bg: #11151c;
+  --koi-panel-subtle: #171c26;
+  --koi-panel-hover: #1e2532;
+  --koi-panel-ink: #f3f5f8;
+  --koi-panel-muted: #9ea7b6;
+  --koi-panel-faint: #6f7887;
+  --koi-panel-line: rgba(255, 255, 255, 0.14);
+  --koi-panel-line-strong: rgba(255, 255, 255, 0.32);
+  --koi-panel-top: #f5d000;
+  --koi-panel-shadow: 0 26px 64px rgba(0, 0, 0, 0.64);
+
+  /* 面板按钮与开关 */
+  --koi-btn-pri-bg: #f5d000;
+  --koi-btn-pri-ink: #0b0d11;
+  --koi-btn-ghost-bg: #171c26;
+  --koi-btn-ghost-ink: #f3f5f8;
+  --koi-seg-bg: #0b0d11;
+  --koi-seg-active-bg: #f5d000;
+  --koi-seg-active-ink: #0b0d11;
+  --koi-toggle-off: #2b3240;
+
+  /* 演出舞台（深色模式下加一道先锋黄基准顶线） */
+  --koi-stage-bg: rgba(10, 12, 16, 0.92);
+  --koi-stage-bar: rgba(6, 8, 11, 0.88);
+  --koi-stage-solid: #0c0e13;
+  --koi-stage-top: #f5d000;
+  --koi-stage-line: rgba(255, 255, 255, 0.18);
+  --koi-stage-text: #f5f7fa;
+  --koi-stage-muted: rgba(245, 247, 250, 0.58);
+  --koi-scrim-overlay: rgba(4, 6, 9, 0.72);
+
+  /* 剧场开场演出（深色暮夜丝绒底 · 借鉴《无忧梦呓》《黑流树海》） */
+  --galop-bg: #090b10;
+  --galop-ink: #f4f5f8;
+  --galop-gold: #f5d000;
+  --galop-rim: rgba(244, 245, 248, 0.86);
+  --galop-bar: #050609;
+  --galop-beam: rgba(182, 206, 255, 0.15);
+  --galop-bokeh: rgba(245, 208, 0, 0.28);
+  --galop-veil: linear-gradient(
+    112deg,
+    transparent 0%,
+    rgba(11, 14, 21, 0.92) 32%,
+    rgba(245, 208, 0, 0.34) 50%,
+    rgba(244, 246, 252, 0.72) 66%,
+    transparent 100%
+  );
+}
+
+/* ---------- 基础重置 ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: #0b0d11;
+  color: var(--koi-panel-ink);
+  font-family: var(--font-sans);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--koi-accent);
+  outline-offset: 2px;
+}
+
+/* ============================================================================
+ * 1. 标题页 & 现代构成主义几何揭幕开场动画
+ * ============================================================================ */
+.koi-title {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0b0d11;
+}
+
+.koi-title__bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-size: cover;
+  background-position: 62% center;
+  transform: scale(1);
+  animation: koi-bg-settle 0.72s var(--ease-out) both;
+}
+
+.koi-title__scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(10, 12, 16, 0.8) 0%,
+      rgba(10, 12, 16, 0.44) 32%,
+      rgba(10, 12, 16, 0.05) 60%,
+      rgba(10, 12, 16, 0.14) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(10, 12, 16, 0.34) 0%,
+      transparent 18%,
+      transparent 80%,
+      rgba(10, 12, 16, 0.62) 100%
+    );
+}
+
+.koi-title__dots {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.65) 0%, rgba(0, 0, 0, 0.12) 36%, transparent 58%);
+}
+
+/* 1px 构成主义基准框线 */
+.koi-title__rail {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.koi-title__rail--top {
+  top: clamp(22px, 4.5vh, 44px);
+  left: clamp(20px, 3.8vw, 48px);
+  right: clamp(20px, 3.8vw, 48px);
+  height: 1px;
+  transform-origin: left center;
+  animation: koi-rail-x 0.52s var(--ease-out) both;
+}
+
+.koi-title__rail--top::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 0;
+  width: 84px;
+  height: 3px;
+  background: var(--koi-accent);
+}
+
+.koi-title__rail--left {
+  top: clamp(22px, 4.5vh, 44px);
+  bottom: clamp(42px, 6.5vh, 52px);
+  left: clamp(20px, 3.8vw, 48px);
+  width: 1px;
+  transform-origin: top center;
+  animation: koi-rail-y 0.48s var(--ease-out) 0.05s both;
+}
+
+.koi-title__rail--bottom {
+  bottom: clamp(42px, 6.5vh, 52px);
+  left: clamp(20px, 3.8vw, 48px);
+  right: clamp(20px, 3.8vw, 48px);
+  height: 1px;
+  transform-origin: left center;
+  animation: koi-rail-x 0.52s var(--ease-out) 0.06s both;
+}
+
+.koi-title__geom {
+  position: absolute;
+  top: calc(clamp(22px, 4.5vh, 44px) + 12px);
+  right: clamp(20px, 3.8vw, 48px);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  animation: koi-geom-in 0.42s var(--ease-out) 0.12s both;
+}
+
+.koi-title__geom i {
+  display: block;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.koi-title__geom i:nth-child(1) {
+  width: 30px;
+  background: var(--koi-accent);
+}
+
+.koi-title__geom i:nth-child(2) {
+  width: 8px;
+}
+
+.koi-title__geom i:nth-child(3) {
+  width: 4px;
+  opacity: 0.48;
+}
+
+/* 主菜单（斜切编号构图 · 电脑端大气尺寸） */
+.koi-title__menu {
+  position: absolute;
+  top: 50%;
+  left: clamp(24px, 4vw, 52px);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(384px, calc(100% - 48px));
+  transform: translateY(-50%);
+}
+
+.koi-menu__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 62px;
+  padding: 15px 26px 15px 22px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-left: 3px solid rgba(255, 255, 255, 0.36);
+  background: rgba(13, 15, 19, 0.74);
+  backdrop-filter: blur(10px);
+  color: #f6f7f9;
+  text-align: left;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  animation: koi-menu-enter 0.44s cubic-bezier(0.16, 1, 0.3, 1) both;
+  transition:
+    transform 0.2s var(--ease-out),
+    background 0.2s var(--ease-out),
+    border-color 0.2s var(--ease-out),
+    color 0.2s var(--ease-out);
+}
+
+.koi-menu__item:hover:not(:disabled),
+.koi-menu__item:focus-visible:not(:disabled) {
+  transform: translateX(12px);
+  background: rgba(20, 23, 30, 0.92);
+  border-color: var(--koi-accent);
+  border-left-color: var(--koi-accent);
+}
+
+.koi-menu__item.is-primary {
+  background: var(--koi-accent);
+  border-color: var(--koi-accent);
+  border-left: 4px solid #ffffff;
+  color: var(--koi-accent-ink);
+  transform: translateX(10px);
+  box-shadow: 0 14px 34px rgba(245, 208, 0, 0.24);
+}
+
+.koi-menu__item.is-primary:hover:not(:disabled),
+.koi-menu__item.is-primary:focus-visible:not(:disabled) {
+  background: var(--koi-accent-hover);
+  transform: translateX(18px);
+}
+
+.koi-menu__item.is-disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+.koi-menu__no {
+  min-width: 24px;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  opacity: 0.68;
+}
+
+.koi-menu__item.is-primary .koi-menu__no {
+  opacity: 0.88;
+}
+
+.koi-menu__label {
+  flex: 1;
+  font-size: clamp(18px, 1.75vw, 23px);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.koi-menu__note {
+  padding: 2px 8px;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.koi-menu__arrow {
+  font-size: 16px;
+  font-weight: 800;
+}
+
+/* 标题页底栏 */
+.koi-title__foot {
+  position: absolute;
+  right: clamp(20px, 3.8vw, 48px);
+  bottom: 14px;
+  left: clamp(20px, 3.8vw, 48px);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.72);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.koi-title__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.koi-title__status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: var(--koi-accent);
+}
+
+.koi-title__mode-tag {
+  padding: 3px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(11, 13, 17, 0.55);
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+/* ============================================================================
+ * 1.5 开始游戏后 · 现代 Galgame × 鹰角映画风四幕序幕演出（.koi-galop · 约 3.45s）
+ * ============================================================================ */
+.koi-play.is-opening .koi-play__loc,
+.koi-play.is-opening .koi-nav,
+.koi-play.is-opening .koi-bottom,
+.koi-play.is-opening .koi-stage {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.koi-play .koi-play__loc,
+.koi-play .koi-nav,
+.koi-play .koi-bottom,
+.koi-play .koi-stage {
+  transition: opacity 0.42s var(--ease-out);
+}
+
+.koi-galop {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+/* 1. 暖光纸感/暮夜基底与柔和日系斜光束 */
+.koi-galop__backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--galop-bg);
+  animation: koi-galop-backdrop-out 0.44s var(--ease-out) 1.98s forwards;
+}
+
+.koi-galop__sunbeams {
+  position: absolute;
+  inset: -25%;
+  background:
+    linear-gradient(
+      118deg,
+      transparent 16%,
+      var(--galop-beam) 26%,
+      transparent 35%,
+      var(--galop-beam) 51%,
+      transparent 60%,
+      var(--galop-beam) 74%,
+      transparent 84%
+    );
+  transform: translate3d(-6%, 0, 0);
+  animation: koi-galop-beams 2.1s ease-out both;
+}
+
+.koi-galop__bokeh {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.koi-galop__bokeh i {
+  position: absolute;
+  display: block;
+  border-radius: 999px;
+  background: var(--galop-bokeh);
+  filter: blur(2px);
+  opacity: 0;
+  animation: koi-galop-mote 1.9s ease-out both;
+}
+
+.koi-galop__bokeh i:nth-child(1) { width: 14px; height: 14px; top: 24%; left: 18%; animation-delay: 0.08s; }
+.koi-galop__bokeh i:nth-child(2) { width: 22px; height: 22px; top: 68%; left: 26%; animation-delay: 0.2s; }
+.koi-galop__bokeh i:nth-child(3) { width: 10px; height: 10px; top: 34%; left: 74%; animation-delay: 0.14s; }
+.koi-galop__bokeh i:nth-child(4) { width: 18px; height: 18px; top: 72%; left: 78%; animation-delay: 0.28s; }
+.koi-galop__bokeh i:nth-child(5) { width: 12px; height: 12px; top: 20%; left: 54%; animation-delay: 0.18s; }
+.koi-galop__bokeh i:nth-child(6) { width: 26px; height: 26px; top: 58%; left: 60%; animation-delay: 0.34s; }
+
+/* 2. 第一幕：日系映画宽银幕胶片窗（0.04s–1.28s） */
+.koi-galop__reel-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  pointer-events: none;
+  animation: koi-galop-reel-out 0.38s cubic-bezier(0.7, 0, 0.2, 1) 0.96s forwards;
+}
+
+.koi-galop__hairline {
+  width: min(84%, 1080px);
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, var(--galop-gold) 18%, var(--galop-ink) 50%, var(--galop-gold) 82%, transparent 100%);
+  opacity: 0.65;
+  transform-origin: center center;
+}
+
+.koi-galop__hairline--top {
+  animation: koi-rail-x 0.44s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+}
+
+.koi-galop__hairline--bot {
+  animation: koi-rail-x 0.44s cubic-bezier(0.22, 1, 0.36, 1) 0.09s both;
+}
+
+.koi-galop__reel {
+  position: relative;
+  width: min(86%, 1120px);
+  height: min(44vh, 330px);
+  overflow: hidden;
+  background: #141820;
+  box-shadow: 0 20px 56px rgba(10, 12, 18, 0.22);
+  clip-path: inset(50% 0 50% 0);
+  animation: koi-galop-reel-open 0.56s cubic-bezier(0.16, 1, 0.3, 1) 0.1s forwards;
+}
+
+.koi-galop__reel-img {
+  position: absolute;
+  inset: -4%;
+  background-size: cover;
+  background-position: 60% center;
+  animation: koi-galop-reel-pan 1.2s ease-out 0.1s both;
+}
+
+.koi-galop__reel-sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 22%, rgba(255, 255, 255, 0.38) 48%, transparent 72%);
+  transform: translate3d(-110%, 0, 0);
+  animation: koi-galop-sheen 0.84s ease-out 0.26s forwards;
+}
+
+/* 3. 第二幕：五位女主印象色丝带交错扫过（0.84s–1.62s） */
+.koi-galop__ribbons {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.koi-galop__ribbon {
+  position: relative;
+  flex: 1;
+  height: 140%;
+  margin-top: -20%;
+  opacity: 0;
+  transform: skewX(-16deg) translate3d(0, 105%, 0);
+  animation: koi-galop-ribbon 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 4. 第二幕：四片真实场景棱镜回忆碎镜（1.02s–2.12s） */
+.koi-galop__shards {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.koi-galop__shard {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.koi-galop__shard-art {
+  position: absolute;
+  inset: 0;
+  background-color: #161b24;
+  background-size: cover;
+  background-position: 56% center;
+}
+
+.koi-galop__shard-rim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.koi-galop__shard--main .koi-galop__shard-art {
+  clip-path: polygon(50% 15%, 76% 50%, 50% 85%, 24% 50%);
+}
+
+.koi-galop__shard--main {
+  transform-origin: 50% 50%;
+  animation: koi-galop-shard-main 1.08s cubic-bezier(0.16, 1, 0.3, 1) 1.04s forwards;
+}
+
+.koi-galop__shard--tr .koi-galop__shard-art {
+  clip-path: polygon(57% 10%, 91% 8%, 84% 46%, 61% 39%);
+}
+
+.koi-galop__shard--tr {
+  transform-origin: 74% 26%;
+  animation: koi-galop-shard-tr 0.94s cubic-bezier(0.16, 1, 0.3, 1) 1.14s forwards;
+}
+
+.koi-galop__shard--bl .koi-galop__shard-art {
+  clip-path: polygon(9% 54%, 39% 59%, 44% 91%, 14% 89%);
+}
+
+.koi-galop__shard--bl {
+  transform-origin: 26% 74%;
+  animation: koi-galop-shard-bl 0.9s cubic-bezier(0.16, 1, 0.3, 1) 1.2s forwards;
+}
+
+.koi-galop__shard--tl .koi-galop__shard-art {
+  clip-path: polygon(13% 15%, 41% 20%, 35% 41%, 16% 35%);
+}
+
+.koi-galop__shard--tl {
+  transform-origin: 26% 28%;
+  animation: koi-galop-shard-tl 0.84s cubic-bezier(0.16, 1, 0.3, 1) 1.26s forwards;
+}
+
+/* 5. 斜向柔光过渡幕（1.78s–2.42s） */
+.koi-galop__veil-sweep {
+  position: absolute;
+  inset: -20%;
+  z-index: 5;
+  background: var(--galop-veil);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(-115%, 0, 0);
+  animation: koi-galop-veil 0.68s cubic-bezier(0.65, 0, 0.25, 1) 1.78s forwards;
+}
+
+/* 6. 第三幕：剧场级 Galgame 序幕章卡（1.94s–3.12s） */
+.koi-galop__card-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  background: radial-gradient(circle at 50% 50%, rgba(9, 11, 16, 0.62) 0%, rgba(9, 11, 16, 0.38) 58%, rgba(9, 11, 16, 0.54) 100%);
+  opacity: 0;
+  pointer-events: none;
+  animation: koi-galop-scrim 1.3s ease-out 1.94s forwards;
+}
+
+.koi-galop__card {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+  color: #ffffff;
+  pointer-events: none;
+  opacity: 0;
+  animation: koi-galop-card-life 1.12s cubic-bezier(0.16, 1, 0.3, 1) 1.98s forwards;
+}
+
+.koi-galop__eyebrow {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.42em;
+  text-indent: 0.42em;
+  color: var(--galop-gold);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+}
+
+.koi-galop__divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  width: min(320px, 72vw);
+}
+
+.koi-galop__rule {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.72));
+  transform-origin: right center;
+  animation: koi-rail-x 0.46s cubic-bezier(0.22, 1, 0.36, 1) 2.02s both;
+}
+
+.koi-galop__rule--r {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.72), transparent);
+  transform-origin: left center;
+}
+
+.koi-galop__star {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 8px rgba(245, 208, 0, 0.65));
+  animation: koi-galop-star 0.56s cubic-bezier(0.16, 1, 0.3, 1) 2.02s both;
+}
+
+.koi-galop__place {
+  margin: 0;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 16px;
+  font-family: var(--font-serif);
+  font-size: clamp(32px, 4.6vw, 52px);
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-indent: 0.24em;
+  line-height: 1.2;
+  color: #ffffff;
+  text-shadow: 0 8px 32px rgba(0, 0, 0, 0.52);
+}
+
+.koi-galop__phase {
+  position: relative;
+  padding-left: 16px;
+  font-style: normal;
+  font-family: var(--font-sans);
+  font-size: 0.42em;
+  font-weight: 500;
+  letter-spacing: 0.26em;
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.koi-galop__phase::before {
+  content: '';
+  position: absolute;
+  top: 15%;
+  bottom: 15%;
+  left: 0;
+  width: 1px;
+  background: var(--galop-gold);
+}
+
+.koi-galop__diamond-dot {
+  width: 6px;
+  height: 6px;
+  margin-top: 2px;
+  background: var(--galop-gold);
+  transform: rotate(45deg);
+}
+
+/* 7. 2.35:1 剧场上下电影黑边（2.78s 起拉开） */
+.koi-galop__bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 8;
+  height: 11.5vh;
+  min-height: 50px;
+  max-height: 92px;
+  background: var(--galop-bar);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.koi-galop__bar--top {
+  top: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  animation: koi-galop-bar-top 0.62s cubic-bezier(0.76, 0, 0.18, 1) 2.78s forwards;
+}
+
+.koi-galop__bar--bottom {
+  bottom: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 clamp(20px, 3.8vw, 48px);
+  animation: koi-galop-bar-bottom 0.62s cubic-bezier(0.76, 0, 0.18, 1) 2.78s forwards;
+}
+
+.koi-galop__skip {
+  padding-left: 10px;
+  border-left: 2px solid var(--galop-gold);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.68);
+  opacity: 0;
+  animation: koi-galop-skip 2.3s ease-out 0.25s forwards;
+}
+
+/* ============================================================================
+ * 2. 剧情演出层（场景、立绘、顶栏、选项、对话框）
+ * ============================================================================ */
+.koi-play {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0b0d11;
+}
+
+.koi-loading {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--koi-stage-muted);
+  font-size: 14px;
+  letter-spacing: 0.1em;
+}
+
+.koi-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.koi-bg__layer {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  animation: koi-fade-in 0.45s var(--ease-out) both;
+}
+
+.koi-bg__tint {
+  position: absolute;
+  inset: 0;
+  transition: background 0.45s ease;
+}
+
+.koi-bg__tint[data-phase="夜"] {
+  background: rgba(6, 10, 20, 0.26);
+}
+
+.koi-play__shade {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(10, 12, 16, 0.24) 0%,
+    rgba(10, 12, 16, 0.04) 22%,
+    rgba(10, 12, 16, 0.12) 60%,
+    rgba(10, 12, 16, 0.76) 100%
+  );
+}
+
+.koi-particles {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* 左上角地点坐标标签 */
+.koi-play__loc {
+  position: absolute;
+  top: 18px;
+  left: clamp(16px, 2.5vw, 28px);
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px 7px 11px;
+  background: var(--koi-stage-bg);
+  border: 1px solid var(--koi-stage-line);
+  border-left: 3px solid var(--koi-accent);
+  backdrop-filter: blur(8px);
+  color: var(--koi-stage-text);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.koi-play__loc-phase {
+  color: var(--koi-stage-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* 第一版硬朗构成主义顶部工具栏（电脑端放大至 52×48px，干脆利落） */
+.koi-nav {
+  position: absolute;
+  top: 18px;
+  right: clamp(16px, 2.5vw, 28px);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+}
+
+.koi-nav__strip {
+  display: flex;
+  align-items: center;
+  background: var(--koi-stage-bg);
+  border: 1px solid var(--koi-stage-line);
+  border-right: 0;
+  backdrop-filter: blur(12px);
+  max-width: 310px;
+  opacity: 1;
+  transition:
+    max-width 0.24s var(--ease-out),
+    opacity 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.koi-nav.is-collapsed .koi-nav__strip {
+  max-width: 0;
+  opacity: 0;
+  border-width: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.koi-nav__btn,
+.koi-nav__toggle {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgba(245, 246, 248, 0.88);
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+
+.koi-nav__btn {
+  border-right: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.koi-nav__btn:last-child {
+  border-right: 0;
+}
+
+/* 悬停直角构成主义标签提示 */
+.koi-nav__btn[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-left: 2px solid var(--koi-accent);
+  background: rgba(11, 13, 18, 0.94);
+  color: #f6f7f9;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -4px);
+  transition:
+    opacity 0.15s ease,
+    transform 0.18s var(--ease-out);
+}
+
+.koi-nav__btn:hover,
+.koi-nav__btn:focus-visible {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.koi-nav__btn[data-tip]:hover::after,
+.koi-nav__btn[data-tip]:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.koi-nav__btn.is-accent {
+  background: var(--koi-accent);
+  color: var(--koi-accent-ink);
+}
+
+.koi-nav__btn.is-accent:hover,
+.koi-nav__btn.is-accent:focus-visible {
+  background: var(--koi-accent-hover);
+  color: var(--koi-accent-ink);
+}
+
+.koi-nav__toggle {
+  width: 42px;
+  background: var(--koi-stage-bg);
+  border: 1px solid var(--koi-stage-line);
+  backdrop-filter: blur(12px);
+}
+
+.koi-nav__toggle:hover {
+  border-color: var(--koi-accent);
+  color: var(--koi-accent);
+}
+
+.koi-nav__btn svg,
+.koi-nav__toggle svg {
+  width: 21px;
+  height: 21px;
+  transition: transform 0.2s var(--ease-out);
+}
+
+.koi-nav.is-collapsed .koi-nav__toggle svg {
+  transform: rotate(180deg);
+}
+
+/* 立绘舞台 */
+.koi-stage {
+  position: absolute;
+  inset: 68px 24px 220px;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: clamp(16px, 4vw, 48px);
+  pointer-events: none;
+}
+
+.koi-char {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transition:
+    transform 0.28s var(--ease-out),
+    opacity 0.28s ease,
+    filter 0.28s ease;
+}
+
+.koi-char.is-active {
+  transform: translateY(-6px) scale(1.02);
+  opacity: 1;
+}
+
+.koi-char.is-idle {
+  opacity: 0.56;
+  filter: saturate(0.75) brightness(0.84);
+}
+
+.koi-char__plate {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  background: rgba(12, 14, 18, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-left: 3px solid var(--koi-accent);
+  color: #f6f7f9;
+  font-size: 12px;
+}
+
+.koi-char__name {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.koi-char__role {
+  color: rgba(246, 247, 249, 0.64);
+  font-size: 11px;
+}
+
+.koi-char__body {
+  display: grid;
+  place-items: center;
+  width: clamp(150px, 18vw, 215px);
+  height: clamp(210px, 36vh, 310px);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  backdrop-filter: blur(6px);
+}
+
+.koi-char__initial {
+  font-family: var(--font-serif);
+  font-size: clamp(54px, 6vw, 76px);
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+/* 选项栏（斜切编号条 · 电脑端放大） */
+.koi-choices {
+  position: absolute;
+  right: clamp(18px, 4vw, 52px);
+  bottom: 250px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  width: min(500px, calc(100% - 36px));
+}
+
+.koi-choice {
+  display: flex;
+  align-items: stretch;
+  min-height: 54px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: var(--koi-stage-bg);
+  backdrop-filter: blur(12px);
+  color: var(--koi-stage-text);
+  text-align: left;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34);
+  animation: koi-choice-in 0.28s var(--ease-out) both;
+  transition:
+    transform 0.18s var(--ease-out),
+    border-color 0.18s ease,
+    background 0.18s ease;
+}
+
+.koi-choice:hover,
+.koi-choice:focus-visible {
+  transform: translateX(-8px);
+  border-color: var(--koi-accent);
+  background: rgba(18, 22, 30, 0.96);
+}
+
+.koi-choice__no {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.08);
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.78);
+  transition:
+    background 0.18s ease,
+    color 0.18s ease;
+}
+
+.koi-choice:hover .koi-choice__no,
+.koi-choice:focus-visible .koi-choice__no {
+  background: var(--koi-accent);
+  color: var(--koi-accent-ink);
+  border-right-color: var(--koi-accent);
+}
+
+.koi-choice__text {
+  padding: 14px 22px 14px 18px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+/* 生成中状态条 */
+.koi-generating {
+  position: absolute;
+  top: 66px;
+  left: 50%;
+  z-index: 32;
+  transform: translateX(-50%);
+  padding: 6px 16px;
+  background: var(--koi-accent);
+  color: var(--koi-accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+}
+
+/* 底部整体对话框容器 */
+.koi-bottom {
+  position: absolute;
+  right: clamp(14px, 3vw, 44px);
+  bottom: clamp(14px, 2.6vh, 24px);
+  left: clamp(14px, 3vw, 44px);
+  z-index: 25;
+  display: flex;
+  justify-content: center;
+  transition:
+    opacity 0.22s ease,
+    transform 0.24s var(--ease-out);
+}
+
+.koi-bottom.is-hidden {
+  opacity: 0;
+  transform: translateY(20px);
+  pointer-events: none;
+}
+
+.koi-bottom__shell {
+  width: min(1060px, 100%);
+  background: var(--koi-stage-bg);
+  border: 1px solid var(--koi-stage-line);
+  border-top: 2px solid var(--koi-stage-top);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.45);
+}
+
+/* 对话框头部与正文 */
+.koi-dialog__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 42px;
+  padding: 0 22px 0 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.koi-dialog__speaker {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+}
+
+.koi-dialog__flag {
+  width: 6px;
+  height: 100%;
+  background: var(--koi-accent);
+}
+
+.koi-dialog__flag.is-muted {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.koi-dialog__name {
+  padding: 0 16px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #ffffff;
+}
+
+.koi-dialog__emotion {
+  padding: 2px 9px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.84);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+
+.koi-dialog__narrator-tag {
+  padding: 0 16px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--koi-stage-muted);
+}
+
+.koi-dialog__count {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.1em;
+  color: var(--koi-stage-muted);
+}
+
+.koi-dialog__body {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 104px;
+  max-height: 170px;
+  padding: 18px 26px 20px;
+  overflow-y: auto;
+}
+
+.koi-dialog__text {
+  margin: 0;
+  max-width: 820px;
+  font-size: 17px;
+  line-height: 1.78;
+  letter-spacing: 0.02em;
+  color: var(--koi-stage-text);
+  word-break: break-word;
+}
+
+.koi-dialog.is-narrator .koi-dialog__text {
+  color: rgba(245, 246, 248, 0.9);
+}
+
+.koi-dialog__text.is-thought {
+  font-style: italic;
+  color: rgba(245, 246, 248, 0.84);
+}
+
+.koi-typing-caret {
+  margin-left: 2px;
+  color: var(--koi-accent);
+  animation: koi-blink 0.85s steps(1) infinite;
+}
+
+.koi-dialog__next {
+  align-self: flex-end;
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  margin-bottom: 6px;
+  background: var(--koi-accent);
+  transform: rotate(45deg);
+  animation: koi-bob 1.5s ease-in-out infinite;
+}
+
+/* 底部功能轨 */
+/* 第一版干净无框构成主义底部功能轨（电脑端按钮全面放大：48px 轨高 / 14px 字号 / 36px 触控高） */
+.koi-bottom__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 14px;
+  background: var(--koi-stage-bar);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.koi-bottom__group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.koi-bar-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 7px 15px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(245, 246, 248, 0.8);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.koi-bar-btn::after {
+  content: '';
+  position: absolute;
+  right: 10px;
+  bottom: 0;
+  left: 10px;
+  height: 2px;
+  background: var(--koi-accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.2s var(--ease-out);
+}
+
+.koi-bar-btn:hover:not(:disabled),
+.koi-bar-btn:focus-visible:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+  color: #ffffff;
+}
+
+.koi-bar-btn:hover:not(:disabled)::after,
+.koi-bar-btn:focus-visible:not(:disabled)::after {
+  transform: scaleX(1);
+}
+
+.koi-bar-btn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+.koi-bar-btn.is-active,
+.koi-bar-btn.is-live {
+  background: var(--koi-accent);
+  color: var(--koi-accent-ink);
+  font-weight: 700;
+}
+
+.koi-bar-btn.is-active:hover:not(:disabled),
+.koi-bar-btn.is-active:focus-visible:not(:disabled),
+.koi-bar-btn.is-live:hover:not(:disabled),
+.koi-bar-btn.is-live:focus-visible:not(:disabled) {
+  background: var(--koi-accent-hover);
+  color: var(--koi-accent-ink);
+}
+
+.koi-bar-btn.is-active::after,
+.koi-bar-btn.is-live::after {
+  display: none;
+}
+
+.koi-play__show {
+  position: absolute;
+  right: 24px;
+  bottom: 20px;
+  z-index: 28;
+  padding: 11px 22px;
+  border: 1px solid var(--koi-accent);
+  border-radius: 0;
+  background: var(--koi-stage-bg);
+  backdrop-filter: blur(12px);
+  color: var(--koi-accent);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.koi-play__show:hover {
+  background: var(--koi-accent);
+  color: var(--koi-accent-ink);
+}
+
+/* ============================================================================
+ * 3. 通用构成主义弹窗体系（浅色铅白画廊 方案B ↔ 深色先锋终端 方案C）
+ * ============================================================================ */
+.koi-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: clamp(12px, 3vw, 28px);
+  background: var(--koi-scrim-overlay);
+  backdrop-filter: blur(8px);
+  animation: koi-fade-in 0.18s ease-out both;
+}
+
+.koi-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(860px, 100%);
+  max-height: min(88%, 740px);
+  background: var(--koi-panel-bg);
+  color: var(--koi-panel-ink);
+  border: 1px solid var(--koi-panel-line);
+  border-top: 3px solid var(--koi-panel-top);
+  box-shadow: var(--koi-panel-shadow);
+  overflow: hidden;
+  animation: koi-panel-in 0.22s var(--ease-out) both;
+}
+
+.koi-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 22px;
+  background: var(--koi-panel-bg);
+  border-bottom: 1px solid var(--koi-panel-line);
+  flex-shrink: 0;
+}
+
+.koi-panel__title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  min-width: 0;
+}
+
+.koi-panel__idx {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  height: 22px;
+  padding: 0 7px;
+  background: var(--koi-accent);
+  color: var(--koi-accent-ink);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.koi-panel__title h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--koi-panel-ink);
+}
+
+.koi-panel__sub {
+  font-size: 12px;
+  color: var(--koi-panel-faint);
+}
+
+.koi-panel__close {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border: 1px solid var(--koi-panel-line);
+  border-radius: 0;
+  background: var(--koi-panel-subtle);
+  color: var(--koi-panel-muted);
+  font-size: 22px;
+  line-height: 1;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.koi-panel__close:hover {
+  border-color: var(--koi-accent);
+  background: var(--koi-accent);
+  color: var(--koi-accent-ink);
+}
+
+.koi-panel__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 22px;
+  background: var(--koi-panel-subtle);
+  border-top: 1px solid var(--koi-panel-line);
+  flex-shrink: 0;
+}
+
+/* 统一构成主义硬朗直角按钮（电脑端加大尺寸） */
+.koi-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 9px 22px;
+  border-radius: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.koi-btn:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+}
+
+.koi-btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.96);
+}
+
+.koi-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.koi-btn--primary {
+  border: 1px solid var(--koi-btn-pri-bg);
+  background: var(--koi-btn-pri-bg);
+  color: var(--koi-btn-pri-ink);
+}
+
+.koi-btn--primary:hover:not(:disabled) {
+  border-color: var(--koi-accent);
+  background: var(--koi-accent);
+  color: var(--koi-accent-ink);
+  box-shadow: 0 8px 18px rgba(245, 208, 0, 0.24);
+}
+
+.koi-btn--ghost {
+  border: 1px solid var(--koi-panel-line-strong);
+  background: var(--koi-btn-ghost-bg);
+  color: var(--koi-btn-ghost-ink);
+}
+
+.koi-btn--ghost:hover:not(:disabled) {
+  border-color: var(--koi-panel-ink);
+  background: var(--koi-panel-hover);
+}
+
+/* ============================================================================
+ * 4. 环境设定面板（SettingsPanel）
+ * ============================================================================ */
+.koi-settings__card {
+  width: min(620px, 100%);
+}
+
+.koi-settings__tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: var(--koi-panel-subtle);
+  border-bottom: 1px solid var(--koi-panel-line);
+  flex-shrink: 0;
+}
+
+.koi-settings__tabs button {
+  position: relative;
+  height: 44px;
+  border: 0;
+  border-right: 1px solid var(--koi-panel-line);
+  background: transparent;
+  color: var(--koi-panel-muted);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+
+.koi-settings__tabs button:last-child {
+  border-right: 0;
+}
+
+.koi-settings__tabs button:hover {
+  background: var(--koi-panel-hover);
+  color: var(--koi-panel-ink);
+}
+
+.koi-settings__tabs button.is-active {
+  background: var(--koi-panel-bg);
+  color: var(--koi-panel-ink);
+}
+
+.koi-settings__tabs button.is-active::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 3px;
+  background: var(--koi-accent);
+}
+
+.koi-settings__body {
+  flex: 1;
+  padding: 20px 22px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.koi-settings__group {
+  padding: 14px 16px;
+  background: var(--koi-panel-subtle);
+  border: 1px solid var(--koi-panel-line);
+}
+
+.koi-settings__group--row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.koi-settings__group-title {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--koi-panel-ink);
+}
+
+.koi-settings__group--row .koi-settings__group-title {
+  margin-bottom: 4px;
+}
+
+.koi-settings__desc {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--koi-panel-muted);
+}
+
+.koi-settings__group--row .koi-settings__desc {
+  margin-top: 0;
+}
+
+.koi-settings__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.koi-settings__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.koi-settings__audio-ic {
+  width: 17px;
+  height: 17px;
+  color: var(--koi-panel-muted);
+}
+
+.koi-settings__value {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--koi-panel-ink);
+}
+
+.koi-settings__group--audio input[type="range"] {
+  width: 100%;
+  height: 6px;
+  appearance: none;
+  background: linear-gradient(
+    90deg,
+    var(--koi-accent) 0%,
+    var(--koi-accent) var(--koi-fill, 50%),
+    var(--koi-panel-line-strong) var(--koi-fill, 50%),
+    var(--koi-panel-line-strong) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+.koi-settings__group--audio input[type="range"]:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.koi-settings__group--audio input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  background: var(--koi-panel-ink);
+  border: 2px solid var(--koi-accent);
+  cursor: pointer;
+}
+
+.koi-settings__note {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--koi-accent);
+  background: var(--koi-panel-subtle);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--koi-panel-muted);
+}
+
+.koi-settings__foot-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.koi-settings__saved {
+  font-size: 12px;
+  color: var(--koi-panel-faint);
+}
+
+/* 分段选择器（浅色/深色主题切换、显示模式、语速等） */
+.koi-seg {
+  display: flex;
+  width: 100%;
+  padding: 3px;
+  background: var(--koi-seg-bg);
+  border: 1px solid var(--koi-panel-line);
+  gap: 3px;
+}
+
+.koi-seg button {
+  flex: 1;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--koi-panel-muted);
+  font-size: 13px;
+  font-weight: 600;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+
+.koi-seg button:hover {
+  color: var(--koi-panel-ink);
+}
+
+.koi-seg button.is-active {
+  background: var(--koi-seg-active-bg);
+  color: var(--koi-seg-active-ink);
+  font-weight: 700;
+}
+
+/* 构成主义硬朗开关 */
+.koi-toggle {
+  position: relative;
+  width: 48px;
+  height: 26px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 1px solid var(--koi-panel-line-strong);
+  background: var(--koi-toggle-off);
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.koi-toggle span {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  background: var(--koi-panel-bg);
+  transition: transform 0.18s var(--ease-out);
+}
+
+.koi-toggle.is-on {
+  border-color: var(--koi-accent);
+  background: var(--koi-accent);
+}
+
+.koi-toggle.is-on span {
+  background: var(--koi-accent-ink);
+  transform: translateX(22px);
+}
+
+/* ============================================================================
+ * 5. 存读档面板（SavePanel）
+ * ============================================================================ */
+.koi-savepanel__card {
+  width: min(880px, 100%);
+}
+
+.koi-savepanel__modebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 20px;
+  background: var(--koi-panel-bg);
+  border-bottom: 1px solid var(--koi-panel-line);
+}
+
+.koi-savepanel__tabs {
+  display: inline-flex;
+  border: 1px solid var(--koi-panel-line-strong);
+  background: var(--koi-seg-bg);
+}
+
+.koi-savepanel__tabs button {
+  min-width: 78px;
+  min-height: 34px;
+  padding: 4px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--koi-panel-muted);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.koi-savepanel__tabs button:hover {
+  color: var(--koi-panel-ink);
+}
+
+.koi-savepanel__tabs button.is-active {
+  background: var(--koi-seg-active-bg);
+  color: var(--koi-seg-active-ink);
+}
+
+.koi-savepanel__tip {
+  font-size: 12px;
+  color: var(--koi-panel-muted);
+}
+
+.koi-savepanel__grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 16px 20px;
+  background: var(--koi-panel-canvas);
+  overflow-y: auto;
+  align-content: start;
+}
+
+.koi-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 142px;
+  padding: 12px 14px;
+  background: var(--koi-panel-bg);
+  border: 1px solid var(--koi-panel-line);
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    transform 0.16s var(--ease-out),
+    background 0.16s ease;
+}
+
+.koi-slot:hover:not(.is-disabled) {
+  border-color: var(--koi-panel-ink);
+  transform: translateY(-2px);
+}
+
+.koi-slot.is-current {
+  border-color: var(--koi-accent);
+  border-left: 3px solid var(--koi-accent);
+}
+
+.koi-slot.is-confirm {
+  border-color: var(--koi-accent);
+  background: var(--koi-panel-hover);
+}
+
+.koi-slot.is-empty {
+  background: transparent;
+  border-style: dashed;
+  justify-content: space-between;
+}
+
+.koi-slot.is-disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.koi-slot__acts button.is-accent {
+  background: var(--koi-accent);
+  border-color: var(--koi-accent);
+  color: var(--koi-accent-ink);
+  font-weight: 700;
+}
+
+.koi-slot__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.koi-slot__no {
+  font-weight: 800;
+  color: var(--koi-panel-ink);
+}
+
+.koi-slot.is-current .koi-slot__no {
+  padding: 1px 6px;
+  background: var(--koi-accent);
+  color: var(--koi-accent-ink);
+}
+
+.koi-slot__time {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--koi-panel-faint);
+}
+
+.koi-slot__loc {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--koi-panel-ink);
+}
+
+.koi-slot__preview {
+  margin: 0;
+  flex: 1 0 auto;
+  min-height: 36px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--koi-panel-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.koi-slot__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--koi-panel-line);
+  font-size: 11px;
+  color: var(--koi-panel-faint);
+}
+
+.koi-slot__acts {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.koi-slot__acts button {
+  padding: 2px 7px;
+  border: 1px solid var(--koi-panel-line-strong);
+  background: var(--koi-panel-subtle);
+  color: var(--koi-panel-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.koi-slot__acts button:hover {
+  border-color: var(--koi-panel-ink);
+  background: var(--koi-panel-ink);
+  color: var(--koi-panel-bg);
+}
+
+.koi-slot__acts button.is-danger {
+  border-color: var(--koi-danger);
+  background: var(--koi-danger);
+  color: #ffffff;
+}
+
+.koi-slot__hint {
+  margin: auto 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--koi-panel-faint);
+}
+
+.koi-savepanel__tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ============================================================================
+ * 6. 章节回看 & 对话历史 & 自由输入
+ * ============================================================================ */
+.koi-chapters__panel,
+.koi-history__panel {
+  width: min(680px, 100%);
+}
+
+.koi-chapters__list,
+.koi-history__list {
+  flex: 1;
+  padding: 16px 20px;
+  background: var(--koi-panel-canvas);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.koi-chapters__empty {
+  margin: 48px auto;
+  font-size: 14px;
+  color: var(--koi-panel-muted);
+  text-align: center;
+}
+
+.koi-chapters__item,
+.koi-history__item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 12px 16px;
+  border: 1px solid var(--koi-panel-line);
+  background: var(--koi-panel-bg);
+  text-align: left;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.koi-chapters__item:hover,
+.koi-history__item:hover {
+  border-color: var(--koi-panel-ink);
+  background: var(--koi-panel-subtle);
+}
+
+.koi-chapters__item.is-active,
+.koi-history__item.is-current {
+  border-color: var(--koi-accent);
+  border-left: 3px solid var(--koi-accent);
+}
+
+.koi-chapters__num {
+  min-width: 44px;
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--koi-panel-ink);
+}
+
+.koi-chapters__meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.koi-chapters__meta b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--koi-panel-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.koi-chapters__meta i {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--koi-panel-faint);
+}
+
+.koi-chapters__go {
+  padding: 4px 10px;
+  border: 1px solid var(--koi-panel-line-strong);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--koi-panel-ink);
+  flex-shrink: 0;
+}
+
+.koi-history__item {
+  align-items: flex-start;
+}
+
+.koi-history__who {
+  min-width: 68px;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--koi-panel-ink);
+}
+
+.koi-history__item.is-narrator .koi-history__who {
+  color: var(--koi-panel-faint);
+}
+
+.koi-history__text {
+  flex: 1;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--koi-panel-muted);
+  word-break: break-word;
+}
+
+.koi-input__panel {
+  width: min(620px, 100%);
+}
+
+.koi-input__body {
+  padding: 18px 22px;
+  background: var(--koi-panel-canvas);
+}
+
+.koi-input__area {
+  width: 100%;
+  min-height: 136px;
+  padding: 14px 16px;
+  border: 1px solid var(--koi-panel-line-strong);
+  background: var(--koi-panel-bg);
+  color: var(--koi-panel-ink);
+  font-size: 15px;
+  line-height: 1.65;
+  resize: vertical;
+  user-select: text;
+}
+
+.koi-input__hint {
+  font-size: 12px;
+  color: var(--koi-panel-faint);
+}
+
+.koi-input__actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* ============================================================================
+ * 7. 人物档案（CharacterArchive）
+ * ============================================================================ */
+.koi-arc__panel {
+  width: min(940px, 100%);
+}
+
+.koi-arc__body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 210px 180px minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.koi-arc__roster {
+  background: var(--koi-panel-subtle);
+  border-right: 1px solid var(--koi-panel-line);
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.koi-arc__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.koi-arc__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.koi-arc__item:hover {
+  background: var(--koi-panel-hover);
+}
+
+.koi-arc__item.is-active {
+  background: var(--koi-panel-bg);
+  border-color: var(--koi-panel-line);
+  border-left: 3px solid var(--koi-accent);
+}
+
+.koi-arc__avatar {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.koi-arc__item-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.koi-arc__item-meta b {
+  font-size: 14px;
+  color: var(--koi-panel-ink);
+}
+
+.koi-arc__item-meta i {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--koi-panel-faint);
+}
+
+.koi-arc__art {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 20px;
+  background: var(--koi-panel-canvas);
+  border-right: 1px solid var(--koi-panel-line);
+}
+
+.koi-arc__sigil {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  border: 2px solid var(--arc-accent, var(--koi-accent));
+  background: var(--koi-panel-bg);
+  font-family: var(--font-serif);
+  font-size: 46px;
+  font-weight: 700;
+  color: var(--arc-accent, var(--koi-panel-ink));
+}
+
+.koi-arc__art-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--koi-panel-faint);
+}
+
+.koi-arc__info {
+  padding: 22px 24px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.koi-arc__name-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--koi-panel-line);
+}
+
+.koi-arc__name-row h3 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--koi-panel-ink);
+}
+
+.koi-arc__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--koi-panel-muted);
+}
+
+.koi-arc__bond {
+  padding: 13px 16px;
+  background: var(--koi-panel-subtle);
+  border-left: 3px solid var(--koi-accent);
+}
+
+.koi-arc__bond-top {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.koi-arc__favor-bar {
+  height: 6px;
+  background: var(--koi-panel-line);
+}
+
+.koi-arc__favor-bar i {
+  display: block;
+  height: 100%;
+  background: var(--koi-accent);
+}
+
+.koi-arc__meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.koi-arc__meta div {
+  padding: 10px 12px;
+  border: 1px solid var(--koi-panel-line);
+  background: var(--koi-panel-subtle);
+}
+
+.koi-arc__meta span {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 11px;
+  color: var(--koi-panel-faint);
+}
+
+.koi-arc__meta b {
+  font-size: 14px;
+  color: var(--koi-panel-ink);
+}
+
+.koi-arc__bio {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.72;
+  color: var(--koi-panel-muted);
+}
+
+.koi-arc__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.koi-arc__tags span {
+  padding: 3px 10px;
+  border: 1px solid var(--koi-panel-line);
+  background: var(--koi-panel-subtle);
+  font-size: 12px;
+  color: var(--koi-panel-ink);
+}
+
+.koi-arc__foot-note {
+  font-size: 12px;
+  color: var(--koi-panel-faint);
+}
+
+/* ============================================================================
+ * 8. CG 回忆 & 开局起名 & 提示吐司
+ * ============================================================================ */
+.koi-gallery__card {
+  width: min(860px, 100%);
+}
+
+.koi-gallery__empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 240px;
+  padding: 32px;
+  background: var(--koi-panel-canvas);
+  color: var(--koi-panel-muted);
+  text-align: center;
+}
+
+.koi-gallery__empty-mark {
+  font-size: 32px;
+  color: var(--koi-accent);
+}
+
+.koi-gallery__empty b {
+  font-size: 16px;
+  color: var(--koi-panel-ink);
+}
+
+.koi-gallery__empty p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.koi-gallery__grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+  padding: 16px 20px;
+  background: var(--koi-panel-canvas);
+  overflow-y: auto;
+}
+
+.koi-gallery__cell {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 1px solid var(--koi-panel-line);
+  background: var(--koi-panel-bg);
+  text-align: left;
+  overflow: hidden;
+  transition: border-color 0.16s ease, transform 0.16s var(--ease-out);
+}
+
+.koi-gallery__cell:hover {
+  border-color: var(--koi-accent);
+  transform: translateY(-2px);
+}
+
+.koi-gallery__thumb {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+}
+
+.koi-gallery__meta {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.koi-gallery__meta b {
+  font-size: 13px;
+  color: var(--koi-panel-ink);
+}
+
+.koi-gallery__meta i {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--koi-panel-faint);
+}
+
+.koi-gallery__hint {
+  font-size: 12px;
+  color: var(--koi-panel-faint);
+}
+
+.koi-gallery__lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  background: rgba(6, 8, 12, 0.92);
+}
+
+.koi-gallery__lightbox img {
+  max-width: 92%;
+  max-height: 82%;
+  object-fit: contain;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.koi-gallery__caption {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+/* 开局玩家名页 */
+.koi-name {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 20px;
+  background: var(--koi-panel-canvas);
+}
+
+.koi-name__panel {
+  width: min(460px, 100%);
+}
+
+.koi-name__body {
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.koi-name__desc {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--koi-panel-muted);
+}
+
+.koi-name__input {
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--koi-panel-line-strong);
+  background: var(--koi-panel-subtle);
+  color: var(--koi-panel-ink);
+  font-size: 15px;
+  user-select: text;
+}
+
+.koi-name__hint {
+  font-size: 12px;
+  color: var(--koi-danger);
+}
+
+/* 全局吐司提示 */
+.koi-toast {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  z-index: 70;
+  transform: translateX(-50%);
+  padding: 8px 18px;
+  background: #121418;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-left: 3px solid var(--koi-accent);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+  pointer-events: none;
+  animation: koi-fade-in 0.18s ease-out both;
+}
+
+/* ============================================================================
+ * 9. 关键帧动效
+ * ============================================================================ */
+@keyframes koi-galop-backdrop-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes koi-galop-beams {
+  from {
+    opacity: 0;
+    transform: translate3d(-9%, 0, 0);
+  }
+  30% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.72;
+    transform: translate3d(5%, 0, 0);
+  }
+}
+
+@keyframes koi-galop-mote {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.6);
+  }
+  35% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(26px, -34px, 0) scale(1.25);
+  }
+}
+
+@keyframes koi-galop-reel-open {
+  from {
+    clip-path: inset(50% 0 50% 0);
+    opacity: 0.25;
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+  }
+}
+
+@keyframes koi-galop-reel-pan {
+  from { transform: scale(1.13) translate3d(-2%, 0, 0); }
+  to { transform: scale(1.04) translate3d(2%, 0, 0); }
+}
+
+@keyframes koi-galop-sheen {
+  from { transform: translate3d(-110%, 0, 0); }
+  to { transform: translate3d(120%, 0, 0); }
+}
+
+@keyframes koi-galop-reel-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes koi-galop-ribbon {
+  0% {
+    opacity: 0;
+    transform: skewX(-16deg) translate3d(0, 108%, 0);
+  }
+  32% {
+    opacity: 0.86;
+    transform: skewX(-16deg) translate3d(0, 6%, 0);
+  }
+  62% {
+    opacity: 0.82;
+    transform: skewX(-16deg) translate3d(0, -10%, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: skewX(-16deg) translate3d(0, -112%, 0);
+  }
+}
+
+@keyframes koi-galop-shard-main {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  26% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.44);
+  }
+}
+
+@keyframes koi-galop-shard-tr {
+  0% {
+    opacity: 0;
+    transform: translate3d(-28px, 24px, 0) scale(0.76);
+  }
+  28% {
+    opacity: 0.98;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  68% {
+    opacity: 0.96;
+    transform: translate3d(6px, -6px, 0) scale(1.01);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(28px, -22px, 0) scale(1.1);
+  }
+}
+
+@keyframes koi-galop-shard-bl {
+  0% {
+    opacity: 0;
+    transform: translate3d(28px, -22px, 0) scale(0.76);
+  }
+  28% {
+    opacity: 0.98;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  68% {
+    opacity: 0.96;
+    transform: translate3d(-6px, 6px, 0) scale(1.01);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-28px, 22px, 0) scale(1.1);
+  }
+}
+
+@keyframes koi-galop-shard-tl {
+  0% {
+    opacity: 0;
+    transform: translate3d(20px, 14px, 0) scale(0.8);
+  }
+  30% {
+    opacity: 0.95;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  68% {
+    opacity: 0.94;
+    transform: translate3d(-4px, -3px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-22px, -16px, 0) scale(1.08);
+  }
+}
+
+@keyframes koi-galop-veil {
+  0% {
+    opacity: 0;
+    transform: translate3d(-115%, 0, 0);
+  }
+  26% {
+    opacity: 1;
+  }
+  74% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(115%, 0, 0);
+  }
+}
+
+@keyframes koi-galop-scrim {
+  0% { opacity: 0; }
+  22% { opacity: 1; }
+  74% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes koi-galop-card-life {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  24% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  72% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes koi-galop-star {
+  0% {
+    opacity: 0;
+    transform: scale(0.3) rotate(-45deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.18) rotate(0deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes koi-galop-bar-top {
+  from { transform: translateY(0); }
+  to { transform: translateY(-102%); }
+}
+
+@keyframes koi-galop-bar-bottom {
+  from { transform: translateY(0); }
+  to { transform: translateY(102%); }
+}
+
+@keyframes koi-galop-skip {
+  0% { opacity: 0; }
+  14% { opacity: 0.72; }
+  84% { opacity: 0.72; }
+  100% { opacity: 0; }
+}
+
+@keyframes koi-geom-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes koi-bg-settle {
+  from { transform: scale(1.06); }
+  to { transform: scale(1); }
+}
+
+@keyframes koi-rail-x {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes koi-rail-y {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+
+@keyframes koi-menu-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes koi-choice-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes koi-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes koi-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes koi-blink {
+  50% { opacity: 0; }
+}
+
+@keyframes koi-bob {
+  0%, 100% { transform: rotate(45deg) translate(0, 0); }
+  50% { transform: rotate(45deg) translate(2px, 2px); }
+}
+
+@keyframes koi-auto-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.45); opacity: 0.45; }
+}
+
+/* ============================================================================
+ * 10. 桌面端手机框模式（data-display-mode="mobile"）与紧凑移动布局（data-mobile="true"）
+ * ============================================================================ */
+@media (min-width: 769px) {
+  :root[data-display-mode="mobile"] body {
+    display: grid;
+    place-items: center;
+    background: #07090d;
+  }
+
+  :root[data-display-mode="mobile"] #root {
+    position: relative;
+    inset: auto;
+    width: min(430px, 100vw);
+    height: min(900px, calc(100vh - 24px));
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+  }
+}
+
+:root[data-mobile="true"] .koi-galop__bar {
+  height: 9vh;
+  min-height: 44px;
+}
+
+:root[data-mobile="true"] .koi-galop__reel {
+  height: min(36vh, 260px);
+}
+
+:root[data-mobile="true"] .koi-galop__place {
+  font-size: 30px;
+}
+
+:root[data-mobile="true"] .koi-title__menu {
+  top: auto;
+  bottom: 64px;
+  left: 16px;
+  right: 16px;
+  width: auto;
+  transform: none;
+  gap: 8px;
+}
+
+:root[data-mobile="true"] .koi-menu__item {
+  min-height: 48px;
+  padding: 11px 16px;
+}
+
+:root[data-mobile="true"] .koi-menu__item.is-primary {
+  transform: translateX(6px);
+}
+
+:root[data-mobile="true"] .koi-play__loc {
+  top: 12px;
+  left: 12px;
+  padding: 5px 10px 5px 8px;
+  font-size: 12px;
+}
+
+:root[data-mobile="true"] .koi-nav {
+  top: 12px;
+  right: 12px;
+}
+
+:root[data-mobile="true"] .koi-nav__btn {
+  width: 38px;
+  height: 38px;
+}
+
+:root[data-mobile="true"] .koi-nav__toggle {
+  width: 34px;
+  height: 38px;
+}
+
+:root[data-mobile="true"] .koi-nav__btn svg,
+:root[data-mobile="true"] .koi-nav__toggle svg {
+  width: 17px;
+  height: 17px;
+}
+
+:root[data-mobile="true"] .koi-nav__btn[data-tip]::after {
+  display: none;
+}
+
+:root[data-mobile="true"] .koi-stage {
+  inset: 58px 12px 270px;
+}
+
+:root[data-mobile="true"] .koi-choices {
+  right: 12px;
+  left: 12px;
+  bottom: 282px;
+  width: auto;
+}
+
+:root[data-mobile="true"] .koi-bottom {
+  right: 10px;
+  bottom: 10px;
+  left: 10px;
+}
+
+:root[data-mobile="true"] .koi-dialog__body {
+  min-height: 88px;
+  max-height: 138px;
+  padding: 13px 16px;
+}
+
+:root[data-mobile="true"] .koi-dialog__text {
+  font-size: 15px;
+  line-height: 1.68;
+}
+
+/* 手机端底栏：5×2 等宽构成主义网格，10 个功能键全部一屏直出，零裁切零隐藏横滑 */
+:root[data-mobile="true"] .koi-bottom__bar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1px;
+  min-height: 0;
+  padding: 0;
+  overflow: visible;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+:root[data-mobile="true"] .koi-bottom__group {
+  display: contents;
+}
+
+:root[data-mobile="true"] .koi-bar-btn {
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 2px;
+  background: var(--koi-stage-bar);
+  font-size: 12px;
+  letter-spacing: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-mobile="true"] .koi-bar-btn::after {
+  right: 4px;
+  left: 4px;
+}
+
+:root[data-mobile="true"] .koi-bar-btn:hover:not(:disabled),
+:root[data-mobile="true"] .koi-bar-btn:focus-visible:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-mobile="true"] .koi-bar-btn.is-active {
+  background: var(--koi-accent);
+  color: var(--koi-accent-ink);
+}
+
+:root[data-mobile="true"] .koi-bar-btn.is-live {
+  grid-column: 1 / -1;
+  min-height: 32px;
+}
+
+@media (max-width: 360px) {
+  :root[data-mobile="true"] .koi-bar-btn {
+    font-size: 11px;
+  }
+}
+
+:root[data-mobile="true"] .koi-savepanel__grid {
+  grid-template-columns: 1fr;
+}
+
+:root[data-mobile="true"] .koi-arc__body {
+  grid-template-columns: 1fr;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+:root[data-mobile="true"] .koi-arc__roster {
+  border-right: 0;
+  border-bottom: 1px solid var(--koi-panel-line);
+  padding: 8px 12px;
+}
+
+:root[data-mobile="true"] .koi-arc__list {
+  flex-direction: row;
+  overflow-x: auto;
+}
+
+:root[data-mobile="true"] .koi-arc__item {
+  width: auto;
+  flex-shrink: 0;
+  padding: 7px 10px;
+}
+
+:root[data-mobile="true"] .koi-arc__art {
+  display: none;
+}
+
+:root[data-mobile="true"] .koi-arc__info {
+  padding: 16px;
+}
+
+:root[data-mobile="true"] .koi-panel__foot {
+  flex-wrap: wrap;
+}
+
+/* 矮视口兜底（SillyTavern iframe 高度受限时） */
+@media (max-height: 540px) {
+  .koi-title__menu {
+    gap: 6px;
+  }
+  .koi-menu__item {
+    min-height: 44px;
+    padding: 8px 16px;
+  }
+  .koi-dialog__body {
+    min-height: 76px;
+    max-height: 112px;
+    padding: 12px 18px;
+  }
+  .koi-dialog__text {
+    font-size: 15px;
+    line-height: 1.62;
+  }
+}
+
+/* ============================================================================
+ * 11. 精简渲染（data-lite="true"）与减少动态效果降级
+ * ============================================================================ */
+:root[data-lite="true"] .koi-menu__item,
+:root[data-lite="true"] .koi-play__loc,
+:root[data-lite="true"] .koi-nav__strip,
+:root[data-lite="true"] .koi-nav__toggle,
+:root[data-lite="true"] .koi-char__body,
+:root[data-lite="true"] .koi-choice,
+:root[data-lite="true"] .koi-bottom__shell,
+:root[data-lite="true"] .koi-play__show,
+:root[data-lite="true"] .koi-modal {
+  backdrop-filter: none;
+}
+
+:root[data-lite="true"] .koi-bottom__shell,
+:root[data-lite="true"] .koi-choice,
+:root[data-lite="true"] .koi-nav__strip,
+:root[data-lite="true"] .koi-nav__toggle {
+  background: var(--koi-stage-solid);
+}
+
+:root[data-lite="true"] *,
+:root[data-lite="true"] *::before,
+:root[data-lite="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
