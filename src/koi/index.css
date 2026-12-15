@@ -4126,6 +4126,13 @@ textarea:focus-visible,
 }
 .koi-tactics__popup + .koi-tactics__notice { bottom: auto; top: 100%; }
 .koi-tactics__waiting { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; }
+.koi-tactics__body[data-autofiring="true"] .koi-tactics__slot {
+  border-color: var(--koi-accent);
+  box-shadow: inset 0 0 0 1px var(--koi-accent);
+}
+.koi-tactics__firing { color: var(--koi-accent); font-weight: 700; }
+.koi-tactics__hint { color: var(--koi-panel-muted); }
+.koi-tactics__endturn { border-color: var(--koi-panel-line-strong); }
 .koi-tactics__cards {
   --card-width: clamp(164px, 14cqw, 187px);
   display: flex;

@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, typ
 import { createPortal } from 'react-dom';
 import { COMBAT_RULES as RULES, TUNING_ACTIONS } from '../battle/combat-engine.generated.mjs';
 import type { BattleAction, BattleCard, BattleState, CardEmblem, HeroId, Tuning, TurnPreview } from '../battle/combat-engine.d.ts';
-import { availableCards, cardKey, planTurn, previewHandCard } from '../battle/skillDeck';
+import { availableCards, cardKey, hasPlayableFollowup, planTurn, previewHandCard } from '../battle/skillDeck';
 import { playSfx } from '../audio';
 import { HEROINES } from '../playback/characters';
 import type { ScriptLine } from '../script/types';
@@ -73,61 +73,120 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview }: Props 
   const [slots, setSlots] = useState<Slots>([null, null]);
   const [focusedSlot, setFocusedSlot] = useState<Slot | null>(null);
   const [tuning, setTuning] = useState<Tuning | null>(null);
+  const [catalyzeArmed, setCatalyzeArmed] = useState(false);
   const [popup, setPopup] = useState<Popup>(null);
   const [unlockLock, setUnlockLock] = useState(false);
   const [charm, setCharm] = useState(false);
-  const [retreat, setRetreat] = useState(false);
   const [sending, setSending] = useState(false);
+  const [autoFiring, setAutoFiring] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const press = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
   const confirmLock = useRef(false);
+  const autoTimer = useRef<number | null>(null);
   const disabled = Boolean(blocked) || sending;
   const cards = useMemo(() => availableCards(state, tuning), [state, tuning]);
-  const action = useMemo<BattleAction>(() => retreat ? { retreat: true } : {
+  const action = useMemo<BattleAction>(() => ({
     slots, tuning, unlockLock: unlockLock && state.ruleLockActive,
     useCharmOnFatal: charm && state.charmCount > 0, useCharmOnCritical: charm && state.charmCount > 0,
-  }, [slots, tuning, unlockLock, charm, retreat, state]);
+  }), [slots, tuning, unlockLock, charm, state]);
   const plan = useMemo(() => planTurn(state, action), [state, action]);
   const targetSlot = focusedSlot ?? SLOT_IDS.find(index => slots[index] === null);
-  const hasAction = retreat || unlockLock || tuning || slots.some(Boolean) || charm;
+  const hasAction = Boolean(unlockLock || tuning || slots.some(Boolean) || charm);
   const hand = useMemo(() => cards.map(card => {
     const selected = SLOT_IDS.find(index => slots[index] && cardKey(slots[index]) === cardKey(card));
     const index = selected ?? targetSlot ?? 1;
     const settled = selected === undefined ? null : plan.outcome.perSlot[selected];
+    const previewTuning = selected === undefined && catalyzeArmed && card.stars === 1
+      ? ({ type: 'catalyze', slotIndex: index } as const)
+      : tuning;
     const model = previewHandCard(state, card, {
-      ...action, tuning, unlockLock: unlockLock && state.ruleLockActive, slotIndex: index, priorSlots: slots.slice(0, index),
+      ...action, tuning: previewTuning, unlockLock: unlockLock && state.ruleLockActive, slotIndex: index, priorSlots: slots.slice(0, index),
     });
     return { ...model, card, selected, preview: settled ?? model.preview, description: settled?.description ?? model.description };
-  }), [cards, slots, targetSlot, plan.outcome, state, action, tuning, unlockLock]);
+  }), [cards, slots, targetSlot, plan.outcome, state, action, tuning, catalyzeArmed, unlockLock]);
+
+  function cancelAutoFire() {
+    if (autoTimer.current !== null) {
+      window.clearTimeout(autoTimer.current);
+      autoTimer.current = null;
+    }
+    setAutoFiring(false);
+  }
+
+  useEffect(() => cancelAutoFire, []);
 
   useEffect(() => {
     const outcome = plan.outcome;
-    onPreview(!retreat && (slots.some(Boolean) || action.unlockLock) && outcome.valid ? outcome : null);
+    onPreview((slots.some(Boolean) || action.unlockLock) && outcome.valid ? outcome : null);
     return () => onPreview(null);
-  }, [action.unlockLock, onPreview, plan, retreat, slots]);
+  }, [action.unlockLock, onPreview, plan, slots]);
 
-  function acceptSlots(next: Slots, validate = true) {
-    let nextTuning = tuning;
-    if (tuning?.type === 'catalyze') {
+  async function submitAction(nextAction: BattleAction, prompt: string) {
+    if (confirmLock.current || disabled) return;
+    cancelAutoFire();
+    confirmLock.current = true;
+    setSending(true);
+    setPopup(null);
+    cancelDrag();
+    try {
+      if (await onConfirm(nextAction, prompt)) {
+        setSlots([null, null]);
+        setTuning(null);
+        setCatalyzeArmed(false);
+        setUnlockLock(false);
+        setCharm(false);
+        setFocusedSlot(null);
+        setProblem(null);
+      }
+    } finally {
+      confirmLock.current = false;
+      setSending(false);
+    }
+  }
+
+  function scheduleAutoFire(nextAction: BattleAction, prompt: string) {
+    cancelAutoFire();
+    setAutoFiring(true);
+    const delay = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 80 : 260;
+    autoTimer.current = window.setTimeout(() => {
+      autoTimer.current = null;
+      setAutoFiring(false);
+      void submitAction(nextAction, prompt);
+    }, delay);
+  }
+
+  function acceptSlots(next: Slots, validate = true, explicitTuning?: Tuning | null): { ok: boolean; action: BattleAction; prompt: string | null; outcome: TurnPreview } | null {
+    let nextTuning = explicitTuning !== undefined ? explicitTuning : tuning;
+    if (explicitTuning === undefined && tuning?.type === 'catalyze') {
       const promoted = slots[tuning.slotIndex];
       const index = promoted && SLOT_IDS.find(i => next[i] && cardKey(next[i]) === cardKey(promoted));
       nextTuning = index == null ? null : { ...tuning, slotIndex: index };
     }
-    const candidate = validate ? planTurn(state, { ...action, slots: next, tuning: nextTuning }) : null;
-    if (candidate?.error) {
+    const nextAction: BattleAction = {
+      slots: next,
+      tuning: nextTuning,
+      unlockLock: unlockLock && state.ruleLockActive,
+      useCharmOnFatal: charm && state.charmCount > 0,
+      useCharmOnCritical: charm && state.charmCount > 0,
+    };
+    const candidate = planTurn(state, nextAction);
+    if (validate && candidate.error) {
       setProblem(candidate.error);
-      return false;
+      return null;
     }
     setSlots(next);
     setTuning(nextTuning);
+    if (explicitTuning !== undefined) setCatalyzeArmed(false);
     setProblem(null);
-    return true;
+    return { ok: true, action: nextAction, prompt: candidate.prompt, outcome: candidate.outcome };
   }
 
   function setTuningChoice(next: Tuning | null) {
+    cancelAutoFire();
     setTuning(next);
+    setCatalyzeArmed(false);
     setPopup(null);
     setProblem(null);
     const allowed = availableCards(state, next);
@@ -135,6 +194,7 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview }: Props 
   }
 
   function chooseSlot(index: Slot) {
+    cancelAutoFire();
     if (slots[index]) {
       const next: Slots = [...slots];
       next[index] = null;
@@ -144,7 +204,8 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview }: Props 
   }
 
   function placeCard(card: BattleCard, destination?: Slot) {
-    if (disabled || retreat) return;
+    if (disabled) return;
+    cancelAutoFire();
     const existing = SLOT_IDS.find(index => slots[index] && cardKey(slots[index]) === cardKey(card));
     if (existing !== undefined && destination === undefined) {
       chooseSlot(existing);
@@ -156,13 +217,31 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview }: Props 
     const next: Slots = [...slots];
     if (existing !== undefined) next[existing] = next[index];
     next[index] = card;
-    if (acceptSlots(next)) {
+    const explicitTuning: Tuning | null | undefined =
+      catalyzeArmed && card.stars === 1
+        ? { type: 'catalyze', slotIndex: index }
+        : undefined;
+    const accepted = acceptSlots(next, true, explicitTuning);
+    if (accepted) {
       setFocusedSlot(null);
+      setPopup(null);
       playSfx('click');
+      const full = next[0] !== null && next[1] !== null;
+      const shouldFire = Boolean(
+        accepted.prompt && (
+          full ||
+          accepted.outcome.willDefeatEnemy ||
+          !hasPlayableFollowup(state, accepted.action)
+        ),
+      );
+      if (shouldFire && accepted.prompt) {
+        scheduleAutoFire(accepted.action, accepted.prompt);
+      }
     }
   }
 
   function swapSlots() {
+    cancelAutoFire();
     if (acceptSlots([slots[1], slots[0]])) {
       setFocusedSlot(null);
       playSfx('click');
@@ -170,12 +249,24 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview }: Props 
   }
 
   function applyTuning(next: Tuning) {
+    cancelAutoFire();
     const candidate = planTurn(state, { ...action, tuning: next });
     if (candidate.error && !candidate.error.endsWith('的牌本轮不可用')) {
       setProblem(candidate.error);
       return;
     }
     setTuningChoice(next);
+  }
+
+  function triggerRetreat() {
+    const retreatAction: BattleAction = { retreat: true };
+    const candidate = planTurn(state, retreatAction);
+    if (candidate.error || !candidate.prompt) {
+      setProblem(candidate.error ?? '当前无法撤退');
+      return;
+    }
+    playSfx('click');
+    void submitAction(retreatAction, candidate.prompt);
   }
 
   function targetAt(event: PointerEvent<HTMLButtonElement>): DropTarget {
@@ -188,7 +279,7 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview }: Props 
   }
 
   function beginDrag(event: PointerEvent<HTMLButtonElement>) {
-    if (!event.isPrimary || event.button !== 0 || disabled || retreat) return;
+    if (!event.isPrimary || event.button !== 0 || disabled) return;
     suppressClick.current = false;
     press.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -218,51 +309,63 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview }: Props 
   }
 
   async function confirm() {
-    if (confirmLock.current || disabled || !plan.prompt) return;
-    confirmLock.current = true;
-    setSending(true);
-    setPopup(null);
-    cancelDrag();
-    try {
-      if (await onConfirm(action, plan.prompt)) {
-        setSlots([null, null]);
-        setTuning(null);
-        setUnlockLock(false);
-        setCharm(false);
-        setRetreat(false);
-        setFocusedSlot(null);
-        setProblem(null);
-      }
-    } finally {
-      confirmLock.current = false;
-      setSending(false);
-    }
+    if (!plan.prompt) return;
+    await submitAction(action, plan.prompt);
   }
 
   const note = blocked ?? problem ?? plan.error;
   const ghost = drag && hand.find(entry => entry.card === drag.card);
   const outcome = plan.outcome;
   return (
-    <div className="koi-tactics__body" onKeyDown={event => {
-      if (event.key !== 'Escape' || (!popup && !drag)) return;
+    <div className="koi-tactics__body" data-autofiring={autoFiring || undefined} onKeyDown={event => {
+      if (event.key !== 'Escape' || (!popup && !drag && !autoFiring && !catalyzeArmed)) return;
       event.stopPropagation();
+      cancelAutoFire();
+      setCatalyzeArmed(false);
       setPopup(null);
       cancelDrag();
     }}>
       <div className="koi-tactics__action">
         <div className="koi-tactics__tunings" role="group" aria-label="守境律调">
           <span className="koi-tactics__label">守境律调 · {RULES.tuningCost}灵</span>
-          {TUNING_IDS.map(type => (
-            <button type="button" key={type} className="koi-tactics__chip" disabled={disabled || retreat}
-              title={TUNING_ACTIONS[type].name} aria-expanded={popup === type} aria-pressed={tuning?.type === type}
-              onClick={() => {
-                setProblem(null);
-                if (tuning?.type === type) setTuningChoice(null);
-                else setPopup(popup === type ? null : type);
-              }}>
-              {TUNING_LABELS[type]}
-            </button>
-          ))}
+          {TUNING_IDS.map(type => {
+            const pressed = type === 'catalyze' ? (catalyzeArmed || tuning?.type === 'catalyze') : tuning?.type === type;
+            return (
+              <button type="button" key={type} className="koi-tactics__chip" disabled={disabled}
+                title={type === 'catalyze' ? '先点催化再打出任意 1★ 牌，或催化已入槽的 1★ 牌' : TUNING_ACTIONS[type].name}
+                aria-expanded={popup === type} aria-pressed={pressed}
+                onClick={() => {
+                  setProblem(null);
+                  cancelAutoFire();
+                  if (type === 'catalyze') {
+                    if (tuning?.type === 'catalyze') {
+                      setTuningChoice(null);
+                      return;
+                    }
+                    if (catalyzeArmed) {
+                      setCatalyzeArmed(false);
+                      setPopup(null);
+                      return;
+                    }
+                    const hasSlottedOneStar = SLOT_IDS.some(index => slots[index]?.stars === 1);
+                    if (hasSlottedOneStar) {
+                      setPopup(popup === 'catalyze' ? null : 'catalyze');
+                    } else {
+                      setTuning(null);
+                      setCatalyzeArmed(true);
+                      setPopup(null);
+                      playSfx('click');
+                    }
+                    return;
+                  }
+                  setCatalyzeArmed(false);
+                  if (tuning?.type === type) setTuningChoice(null);
+                  else setPopup(popup === type ? null : type);
+                }}>
+                {type === 'catalyze' && catalyzeArmed ? '催化就绪' : TUNING_LABELS[type]}
+              </button>
+            );
+          })}
         </div>
         <div className="koi-tactics__queue" role="group" aria-label="两个行动槽">
           {SLOT_IDS.map(index => {
@@ -270,7 +373,7 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview }: Props 
             const catalyzed = tuning?.type === 'catalyze' && tuning.slotIndex === index;
             return (
               <Fragment key={index}>
-                <button type="button" disabled={disabled || retreat} className="koi-tactics__slot"
+                <button type="button" disabled={disabled} className="koi-tactics__slot"
                   data-target={targetSlot === index} data-drop-slot={index} data-drop-hover={drag?.target === index}
                   aria-label={'槽' + (index + 1) + (card ? '，撤下' + card.name : '，选择此行动槽')}
                   onClick={() => chooseSlot(index)}>
@@ -281,14 +384,18 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview }: Props 
                 </button>
                 {index === 0 && (
                   <button type="button" className="koi-tactics__swap" aria-label="交换槽 1 和槽 2"
-                    title="交换槽 1 和槽 2" disabled={disabled || retreat || !slots.some(Boolean)} onClick={swapSlots}>⇄</button>
+                    title="交换槽 1 和槽 2" disabled={disabled || !slots.some(Boolean)} onClick={swapSlots}>⇄</button>
                 )}
               </Fragment>
             );
           })}
         </div>
         <div className="koi-tactics__budget" aria-live="polite">
-          {outcome.valid && (slots.some(Boolean) || retreat || tuning || unlockLock || charm) ? <>
+          {autoFiring ? (
+            <span className="koi-tactics__firing">即将自动出击（点槽可撤回）…</span>
+          ) : catalyzeArmed ? (
+            <span className="koi-tactics__firing">点击或拖出任意 1★ 牌将以 2★ 催化打出</span>
+          ) : outcome.valid && (slots.some(Boolean) || tuning || unlockLock || charm) ? <>
             <span>预计 <b>{outcome.totalDamage}</b> 伤</span>
             {outcome.willBreakShield && <b>破防</b>}
             {outcome.willDefeatEnemy && <b>讨伐</b>}
@@ -296,41 +403,46 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview }: Props 
             {plan.synergy > 0 && <span>协力 <b>+{plan.synergy}</b> 灵</span>}
             <span>耗 <b>{plan.cost}</b> 灵</span>
             <span>行动后 <b>{outcome.mpAfterPlayerAction}</b>
-              {!retreat && !outcome.willDefeatEnemy && outcome.projectedPlayerHpAfter > 0 && <> · 下轮 <b>{outcome.mpNextTurn}</b></>} 灵
+              {!outcome.willDefeatEnemy && outcome.projectedPlayerHpAfter > 0 && <> · 下轮 <b>{outcome.mpNextTurn}</b></>} 灵
             </span>
-          </> : <span>当前 <b>{state.mp}</b> 灵</span>}
+            {slots.filter(Boolean).length === 1 && <span className="koi-tactics__hint">再打 1 张自动出击</span>}
+          </> : <span>当前 <b>{state.mp}</b> 灵 · 点牌或拖牌直接出击（每轮 2 张）</span>}
         </div>
         <div className="koi-tactics__controls">
           <button type="button" aria-expanded={popup === 'emergency'} className="koi-tactics__chip"
-            data-selected={Boolean(action.unlockLock || action.useCharmOnCritical || retreat)} disabled={disabled}
+            data-selected={Boolean(action.unlockLock || action.useCharmOnCritical)} disabled={disabled}
             onClick={() => { setProblem(null); setPopup(popup === 'emergency' ? null : 'emergency'); }}>应急</button>
-          <button type="button" className="koi-btn koi-btn--primary koi-tactics__confirm"
-            disabled={disabled || Boolean(plan.error)} title={hasAction ? undefined : '空槽确认会等待下一轮'}
+          <button type="button" className="koi-tactics__chip koi-tactics__endturn"
+            disabled={disabled || autoFiring || Boolean(plan.error)}
+            title={hasAction ? '不再打第二张牌，直接结算本回合' : '本回合不出牌，直接等待下一轮'}
             onClick={() => void confirm()}>
-            {sending ? '出击中…' : retreat ? '确认撤退' : '确认出击'}
+            {sending ? '出击中…' : hasAction ? '提前结束' : '结束回合'}
           </button>
         </div>
         {popup && (
           <div className="koi-tactics__popup" role="group"
             aria-label={popup === 'emergency' ? '应急行动' : TUNING_ACTIONS[popup].name}>
             {popup === 'emergency' ? <>
-              <button type="button" disabled={disabled || retreat || !state.ruleLockActive} aria-pressed={unlockLock && state.ruleLockActive}
+              <button type="button" disabled={disabled || !state.ruleLockActive} aria-pressed={unlockLock && state.ruleLockActive}
                 onClick={() => { setUnlockLock(!unlockLock); setPopup(null); }}>
                 {state.ruleLockActive ? '破锁互动 0灵' : '无需破锁'}
               </button>
-              <button type="button" disabled={disabled || retreat || state.charmCount === 0} aria-pressed={charm}
+              <button type="button" disabled={disabled || state.charmCount === 0} aria-pressed={charm}
                 onClick={() => { setCharm(!charm); setPopup(null); }}>授权旧护符 ×{state.charmCount}</button>
-              <button type="button" disabled={disabled || (state.mp < RULES.retreatCost && !retreat)} aria-pressed={retreat} onClick={() => {
-                setRetreat(!retreat);
-                setPopup(null);
-              }}>{retreat ? '取消撤退' : '划裂撤退 ' + RULES.retreatCost + '灵'}</button>
+              <button type="button" disabled={disabled || state.mp < RULES.retreatCost} onClick={triggerRetreat}>
+                划裂撤退 {RULES.retreatCost}灵（立即执行）
+              </button>
               {state.ruleLockActive && <small>{demo && state.enemyId === 'flower' ? '演练证据已齐，可投递旧信。' : '证据齐备后可执行破锁互动。'}</small>}
-            </> : popup === 'catalyze' ?
-              SLOT_IDS.some(index => slots[index]?.stars === 1) ? SLOT_IDS.map(index => slots[index]?.stars === 1 && (
+            </> : popup === 'catalyze' ? <>
+              {SLOT_IDS.map(index => slots[index]?.stars === 1 && (
                 <button type="button" key={index} disabled={disabled} onClick={() => applyTuning({ type: 'catalyze', slotIndex: index })}>
-                  槽{index + 1} · {slots[index]?.name}
+                  催化槽{index + 1} · {slots[index]?.name}
                 </button>
-              )) : <small>先将一张 1★ 牌排入槽位</small> :
+              ))}
+              <button type="button" disabled={disabled} onClick={() => { setCatalyzeArmed(true); setPopup(null); playSfx('click'); }}>
+                催化下一张 1★ 牌
+              </button>
+            </> :
               state.party.map((heroId: HeroId) => (
                 <button type="button" key={heroId} disabled={disabled} onClick={() => applyTuning({ type: popup, heroId })}>{heroId}</button>
               ))
@@ -355,7 +467,7 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview }: Props 
                 '--card-arc': distance ** 2 * 8 + 'px',
               } as CSSProperties}
               data-drag-source={drag?.card === entry.card} title={entry.error ?? undefined}
-              disabled={disabled || retreat} aria-pressed={entry.selected !== undefined}
+              disabled={disabled} aria-pressed={entry.selected !== undefined}
               onPointerDown={beginDrag}
               onPointerMove={event => moveDrag(event, entry.card)}
               onPointerUp={event => finishDrag(event, entry.card)}

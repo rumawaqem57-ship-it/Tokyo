@@ -143,6 +143,21 @@ export function planTurn(state: BattleState, action: BattleAction) {
   };
 }
 
+/** 判断当前单槽已排牌后，是否还能往空槽合法打出第二张牌（用于决定是否直接自动出击）。 */
+export function hasPlayableFollowup(state: BattleState, action: BattleAction): boolean {
+  const slots = action.slots ?? [null, null];
+  const emptyIndex: 0 | 1 | -1 = slots[0] == null ? 0 : slots[1] == null ? 1 : -1;
+  if (emptyIndex === -1) return false;
+  const pool = availableCards(state, action.tuning);
+  return pool.some(card => {
+    const nextSlots = [
+      emptyIndex === 0 ? card : (slots[0] ?? null),
+      emptyIndex === 1 ? card : (slots[1] ?? null),
+    ];
+    return previewTurnOutcome(state, { ...action, slots: nextSlots }).valid;
+  });
+}
+
 export function previewHandCard(state: BattleState, card: BattleCard, options: CardPreviewOptions): {
   meta: (typeof CARD_META)[string]; preview: CardPreview | null; error: string | null; single: boolean; description: string;
 } {

@@ -7,7 +7,7 @@ import { ENEMY_ASSETS, resolveEnemyVisual } from './enemyAssets.ts';
 import type { BattleState, HeroId } from './combat-engine.d.ts';
 import { DEFAULT_STAT_DATA, normalizeStatData } from '../game/mvuState.ts';
 import {
-  availableCards, battleStateFromStatData, demoStatData,
+  availableCards, battleStateFromStatData, demoStatData, hasPlayableFollowup,
   makeDemoBattle, planTurn, previewHandCard, readEngraving, readTurn, splitCombatIntent,
 } from './skillDeck.ts';
 
@@ -252,4 +252,14 @@ test('整轮预估与真实结算对齐，覆盖寒霜破防、格挡、协力�
     assert.equal(plan.outcome.willTriggerSynergy, enemyHp !== 1);
     assert.equal(plan.outcome.perSlot[1]?.willPlay, enemyHp !== 1);
   }
+});
+
+test('直接出牌自动续牌判断：有余灵可出第二张则等待，缺灵或满槽则无需再等', () => {
+  const rich = createBattleState({ enemyId: 'flower', party: ['林栖', '谢霜序'], mp: 18 });
+  const ward = card(rich, '林栖', 'goldenWard');
+  const frost = card(rich, '谢霜序', 'frostSpike');
+  assert.equal(hasPlayableFollowup(rich, { slots: [ward, null] }), true);
+  assert.equal(hasPlayableFollowup(rich, { slots: [ward, frost] }), false);
+  const tight = { ...rich, mp: 8 };
+  assert.equal(hasPlayableFollowup(tight, { slots: [ward, null] }), false);
 });
