@@ -47,14 +47,39 @@ export default function EnemyStage({ enemy, preview, impact, demo }: Props) {
   );
 }
 
+const ENEMY_CDN_MIRRORS = [
+  'https://cdn.jsdelivr.net/',
+  'https://fastly.jsdelivr.net/',
+  'https://testingcf.jsdelivr.net/',
+] as const;
+
+function expandEnemyMirrors(urls: string[]): string[] {
+  const out: string[] = [];
+  for (const url of urls) {
+    if (!url) continue;
+    if (!out.includes(url)) out.push(url);
+    const matched = ENEMY_CDN_MIRRORS.find(origin => url.startsWith(origin));
+    if (matched) {
+      const rest = url.slice(matched.length);
+      for (const mirror of ENEMY_CDN_MIRRORS) {
+        const candidate = mirror + rest;
+        if (!out.includes(candidate)) out.push(candidate);
+      }
+    }
+  }
+  return out;
+}
+
 function EnemyPortrait({ visual }: { visual: ReturnType<typeof resolveEnemyVisual> }) {
-  const sources = visual.id && visual.id !== 'street'
-    ? [visual.src, ENEMY_ASSETS.street]
-    : [visual.src];
+  const sources = expandEnemyMirrors(
+    visual.id && visual.id !== 'street'
+      ? [visual.src, ENEMY_ASSETS.street]
+      : [visual.src],
+  );
   const [source, setSource] = useState(0);
   const [ready, setReady] = useState(false);
   const src = sources[source];
-  const mist = !visual.id || (src === ENEMY_ASSETS.street && visual.id !== 'street');
+  const mist = !visual.id || (Boolean(src?.endsWith('/street.webp')) && visual.id !== 'street');
   return (
     <div className="koi-enemy__portrait" role="img" aria-label={visual.name} data-ready={ready} data-mist={mist}>
       <span className="koi-enemy__silhouette" aria-hidden />

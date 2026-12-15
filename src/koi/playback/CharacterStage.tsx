@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { HEROINES, portraitFor, type CharacterMeta, type HeroId } from './characters';
 import type { HeroineState } from '../game/mvuState';
 import { COMBAT_RULES as RULES } from '../battle/combat-engine.generated.mjs';
@@ -13,6 +13,31 @@ export interface CastMember {
 interface Props {
   cast: CastMember[];
   battleParty?: Readonly<Partial<Record<HeroId, HeroineState>>>;
+}
+
+const CDN_MIRRORS = [
+  'https://cdn.jsdelivr.net/',
+  'https://fastly.jsdelivr.net/',
+  'https://testingcf.jsdelivr.net/',
+] as const;
+
+function buildPortraitCandidates(primary: string, fallback: string): string[] {
+  const out: string[] = [];
+  const pushWithMirrors = (url: string) => {
+    if (!url) return;
+    if (!out.includes(url)) out.push(url);
+    const matched = CDN_MIRRORS.find(origin => url.startsWith(origin));
+    if (matched) {
+      const rest = url.slice(matched.length);
+      for (const mirror of CDN_MIRRORS) {
+        const candidate = mirror + rest;
+        if (!out.includes(candidate)) out.push(candidate);
+      }
+    }
+  };
+  pushWithMirrors(primary);
+  if (fallback !== primary) pushWithMirrors(fallback);
+  return out;
 }
 
 let preloaded = false;
@@ -38,35 +63,56 @@ export function Portrait({
   trueForm?: boolean;
 }) {
   const targetSrc = portraitFor(meta, emotion, { trueForm });
-  const [src, setSrc] = useState(targetSrc);
+  const candidates = useMemo(
+    () => buildPortraitCandidates(targetSrc, meta.portrait),
+    [targetSrc, meta.portrait],
+  );
+  const [candidateIdx, setCandidateIdx] = useState(0);
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const prevNameRef = useRef(meta.name);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const src = candidates[candidateIdx] ?? targetSrc;
 
   useEffect(() => {
     preloadPortraits();
-    setSrc(targetSrc);
-    // 同一角色切表情时保留平滑显示，不回退到单字方块闪烁
-    setState(prev => (prev === 'failed' ? 'loading' : prev));
-  }, [targetSrc]);
+    setCandidateIdx(0);
+    const changedHero = prevNameRef.current !== meta.name;
+    prevNameRef.current = meta.name;
+    const node = imgRef.current;
+    if (node && node.complete && node.naturalWidth > 0 && node.src === candidates[0]) {
+      setState('ready');
+    } else if (changedHero) {
+      setState('loading');
+    } else {
+      setState(prev => (prev === 'failed' ? 'loading' : prev));
+    }
+  }, [candidates, meta.name]);
 
   useEffect(() => {
-    setState('loading');
-  }, [meta.name]);
+    const node = imgRef.current;
+    if (node && node.complete && node.naturalWidth > 0) {
+      setState('ready');
+    }
+  }, [src]);
 
   return (
     <div className="koi-portrait" data-state={state} style={{ '--portrait-accent': meta.color } as CSSProperties}>
       {state !== 'ready' && <span className="koi-portrait__initial" aria-hidden>{meta.initial}</span>}
       {state !== 'failed' && (
         <img
+          ref={node => {
+            imgRef.current = node;
+            if (node && node.complete && node.naturalWidth > 0) {
+              setState(prev => (prev === 'ready' ? prev : 'ready'));
+            }
+          }}
           src={src}
           alt={meta.name}
           decoding="async"
-          ref={node => {
-            if (node && node.complete && node.naturalWidth > 0 && state !== 'ready') setState('ready');
-          }}
           onLoad={() => setState('ready')}
           onError={() => {
-            if (src !== meta.portrait) {
-              setSrc(meta.portrait);
+            if (candidateIdx + 1 < candidates.length) {
+              setCandidateIdx(candidateIdx + 1);
             } else {
               setState('failed');
             }
