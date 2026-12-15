@@ -1,10 +1,12 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { COMBAT_RULES as RULES } from '../battle/combat-engine.generated.mjs';
-import type { BattleAction, BattleCard, BattleState, CardEmblem, CardPreview, Tuning, TurnPreview } from '../battle/combat-engine.d.ts';
+import { COMBAT_RULES as RULES, KEYWORD_GLOSSARY } from '../battle/combat-engine.generated.mjs';
+import type { BattleAction, BattleCard, BattleState, CardEmblem, CardPreview, HeroId, Keyword, Tuning, TurnPreview } from '../battle/combat-engine.d.ts';
 import { availableCards, cardKey, hasPlayableFollowup, planTurn, previewHandCard } from '../battle/skillDeck';
 import { playSfx } from '../audio';
 import { HEROINES } from '../playback/characters';
+import { PassionPips } from './BattleForeground';
+import { COMBAT_IMPACT_MS, type CombatImpact } from './CombatVfxLayer';
 import TargetingArrow from './TargetingArrow';
 
 export interface TacticalResult {
@@ -25,7 +27,8 @@ interface Props {
   demo: boolean;
   onFollow?: () => void;
   onPreview: (aim: CombatAim | null) => void;
-  onCardStrike: (labels: string[]) => void;
+  onHeroFocus: (heroId: HeroId) => void;
+  onCardStrike: (labels: string[], card?: CombatImpact['card']) => void;
   onConfirm: (action: BattleAction, prompt: string) => Promise<boolean>;
 }
 
@@ -34,19 +37,18 @@ type Popup = HeroTuning['type'] | 'emergency' | null;
 type Drag = { key: string; x: number; y: number; anchorX: number; anchorY: number; locked: boolean };
 type Press = { id: number; x: number; y: number; anchorX: number; anchorY: number; moved: boolean };
 type HandEntry = ReturnType<typeof previewHandCard> & { card: BattleCard; tuning: Tuning | null };
+type GlossaryTip = { keyword: Keyword; id: string; anchor: HTMLButtonElement; pinned: boolean };
 
 const PLAY_THRESHOLD = 70;
-const AUTO_CONFIRM_MS = 260;
 
-function strikeLabels(card: BattleCard, hit: CardPreview): string[] {
+function strikeLabels(hit: CardPreview): string[] {
   const labels = [
-    ...(hit.enemyHpLoss > 0 ? ['−' + hit.enemyHpLoss] : []),
-    ...(hit.willBreakShield ? ['破防！'] : hit.projectedShieldBreak > 0 ? ['削 ' + hit.projectedShieldBreak + ' 盾'] : []),
+    ...(!hit.willBreakShield && hit.projectedShieldBreak > 0 ? ['削 ' + hit.projectedShieldBreak + ' 盾'] : []),
     ...(hit.frostDetonateDamage > 0 ? ['寒霜引爆'] : hit.frostGain > 0 ? ['寒霜 +' + hit.frostGain] : []),
     ...(hit.block > 0 ? ['格挡 +' + hit.block] : []),
     ...(hit.mpGain > 0 ? ['回灵 +' + hit.mpGain] : []),
   ];
-  return labels.length ? labels.slice(0, 3) : [card.name];
+  return labels.length || hit.enemyHpLoss > 0 || hit.willBreakShield ? labels.slice(0, 2) : [hit.name];
 }
 
 function lockedAt(event: PointerEvent<HTMLButtonElement>, start: Press) {
@@ -70,7 +72,7 @@ export default function SkillCardBar(props: Props) {
   );
 }
 
-function TacticalControls({ state, blocked, demo, onConfirm, onPreview, onCardStrike }: Props & { state: BattleState }) {
+function TacticalControls({ state, blocked, demo, onConfirm, onPreview, onHeroFocus, onCardStrike }: Props & { state: BattleState }) {
   const [played, setPlayed] = useState<BattleCard[]>([]);
   const [tuning, setTuning] = useState<Tuning | null>(null);
   const [catalyzeArmed, setCatalyzeArmed] = useState(false);
@@ -83,6 +85,9 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview, onCardSt
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [shot, setShot] = useState<Drag | null>(null);
+  const [tip, setTip] = useState<GlossaryTip | null>(null);
+  const glossaryId = useId();
   const press = useRef<Press | null>(null);
   const suppressClick = useRef(false);
   const confirmLock = useRef(false);
@@ -101,27 +106,31 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview, onCardSt
   const autoFiring = !disabled && !autoCancelled && shouldConfirm;
   const acceptingCards = !disabled && !full && !outcome.willDefeatEnemy && !autoFiring;
   const hand = useMemo(() => {
-    const cards = availableCards(state, tuning).filter(card => !played.some(used => used.name === card.name));
-    if (full || outcome.willDefeatEnemy) return [];
     const slotIndex = played.length === 0 ? 0 : 1;
-    return cards.map(card => {
+    return availableCards(state, tuning).map(card => {
+      const usedIndex = played.findIndex(used => used.name === card.name);
+      const usedPreview = usedIndex >= 0 ? outcome.perSlot[usedIndex] : null;
+      if (usedPreview) return {
+        card, tuning, preview: usedPreview, error: null, used: true,
+        shortLines: usedPreview.shortLines, keywords: usedPreview.keywords,
+      };
+      if (full || outcome.willDefeatEnemy) return { card, tuning, ...previewHandCard(state, card, {}), used: false };
       const nextTuning = catalyzeArmed && card.stars === 1 ? { type: 'catalyze', slotIndex } as const : tuning;
       const model = previewHandCard(state, card, { ...action, tuning: nextTuning, slotIndex, priorSlots: played });
-      return { ...model, card, tuning: nextTuning };
+      return { ...model, card, tuning: nextTuning, used: false };
     });
-  }, [state, tuning, played, full, outcome.willDefeatEnemy, catalyzeArmed, action]);
-  const [lastHand, setLastHand] = useState<HandEntry[]>([]);
-  const displayedHand = full || outcome.willDefeatEnemy ? lastHand : hand;
+  }, [state, tuning, played, full, outcome, catalyzeArmed, action]);
   const aimedKey = drag?.key ?? hovered ?? focused;
-  const aimedCard = acceptingCards ? hand.find(entry => cardKey(entry.card) === aimedKey && !entry.error) : undefined;
+  const aimedCard = acceptingCards ? hand.find(entry => cardKey(entry.card) === aimedKey && !entry.used) : undefined;
   const preview = useMemo(() => {
-    if (!aimedCard) return null;
+    if (!aimedCard || aimedCard.error) return null;
     const projected = planTurn(state, { ...action, slots: [...played, aimedCard.card], tuning: aimedCard.tuning }).outcome;
     return projected.valid ? projected : null;
   }, [state, action, played, aimedCard]);
   const committed = played.length > 0 && outcome.valid ? outcome : null;
   const targeted = acceptingCards && Boolean(drag?.locked);
   const mp = outcome.valid && (played.length > 0 || tuning) ? outcome.mpAfterPlayerAction : state.mp;
+  const aimedCost = aimedCard ? aimedCard.preview?.effectiveCost ?? aimedCard.card.cost : null;
 
   useLayoutEffect(() => {
     onPreview({ committed, preview, targeted });
@@ -164,7 +173,8 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview, onCardSt
   useEffect(() => {
     if (!autoFiring || !plan.prompt) return;
     const prompt = plan.prompt;
-    autoTimer.current = window.setTimeout(() => submitPlanned(action, prompt), AUTO_CONFIRM_MS);
+    const delay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 260 : COMBAT_IMPACT_MS - 35;
+    autoTimer.current = window.setTimeout(() => submitPlanned(action, prompt), delay);
     return stopAuto;
   }, [autoFiring, plan.prompt, action]);
 
@@ -179,12 +189,19 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview, onCardSt
     setHovered(null);
     setFocused(null);
     setProblem(null);
+    setShot(null);
     cancelDrag();
     onCardStrike([]);
   }
 
   const escape = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || event.defaultPrevented || disabled) return;
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (tip) {
+      setTip(null);
+      event.preventDefault();
+      return;
+    }
+    if (disabled) return;
     if (press.current) cancelDrag();
     else if (popup) setPopup(null);
     else if (autoFiring || played.length > 0) recall(Math.max(0, played.length - 1));
@@ -199,7 +216,29 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview, onCardSt
     return () => window.removeEventListener('keydown', handleEscape);
   }, []);
 
-  function playCard(entry: HandEntry) {
+  useEffect(() => {
+    if (!shot) return;
+    const timer = window.setTimeout(() => setShot(null), 220);
+    return () => window.clearTimeout(timer);
+  }, [shot]);
+
+  useEffect(() => {
+    if (!tip) return;
+    const close = () => setTip(null);
+    const dismiss = (event: MouseEvent) => {
+      if (event.target !== tip.anchor) close();
+    };
+    window.addEventListener('click', dismiss, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+    return () => {
+      window.removeEventListener('click', dismiss, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [tip]);
+
+  function playCard(entry: HandEntry, button: HTMLButtonElement, origin?: Press) {
     if (!acceptingCards || confirmLock.current) return;
     const next = [...played, entry.card];
     const candidate = planTurn(state, { ...action, slots: next, tuning: entry.tuning });
@@ -208,17 +247,25 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview, onCardSt
       setProblem(candidate.error ?? '当前无法打出这张牌');
       return;
     }
-    setLastHand(hand.filter(item => item.card.name !== entry.card.name));
+    const target = button.closest('.koi-play')?.querySelector('[data-enemy-drop] .koi-enemy__portrait')?.getBoundingClientRect();
+    if (target) {
+      const source = button.getBoundingClientRect();
+      setShot({
+        key: cardKey(entry.card), x: target.left + target.width / 2, y: target.top + target.height * .47,
+        anchorX: origin?.anchorX ?? source.left + source.width / 2, anchorY: origin?.anchorY ?? source.top + 12, locked: true,
+      });
+    }
     setPlayed(next);
     setTuning(entry.tuning);
     if (entry.tuning?.type === 'catalyze') setCatalyzeArmed(false);
     setAutoCancelled(false);
     setPopup(null);
+    setTip(null);
     setProblem(null);
     setHovered(null);
     setFocused(null);
     playSfx('click');
-    onCardStrike(strikeLabels(entry.card, hit));
+    onCardStrike(strikeLabels(hit), hit);
   }
 
   function applyTuning(next: Tuning | null) {
@@ -240,8 +287,8 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview, onCardSt
       setCatalyzeArmed(false);
       return;
     }
-    if (state.mp < outcome.slotsCost + RULES.tuningCost) {
-      setProblem('灵力不足，催化需要 ' + RULES.tuningCost + ' 灵');
+    if (state.mp < outcome.slotsCost + RULES.catalyzeTotalCost) {
+      setProblem('灵力不足，催化出牌共需 ' + RULES.catalyzeTotalCost + ' 灵');
       return;
     }
     if (tuning?.type !== 'catalyze' && applyTuning(null)) setCatalyzeArmed(true);
@@ -259,6 +306,7 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview, onCardSt
   }
 
   function beginDrag(event: PointerEvent<HTMLButtonElement>, entry: HandEntry) {
+    onHeroFocus(entry.card.heroId);
     if (!event.isPrimary || event.button !== 0 || !acceptingCards || entry.error) return;
     const rect = event.currentTarget.getBoundingClientRect();
     suppressClick.current = false;
@@ -290,7 +338,7 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview, onCardSt
     cancelDrag();
     if (moved) {
       suppressClick.current = true;
-      if (lockedAt(event, start)) playCard(entry);
+      if (lockedAt(event, start)) playCard(entry, event.currentTarget, start);
     }
   }
 
@@ -301,9 +349,11 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview, onCardSt
     <div className="koi-tactics__body">
       <div className="koi-tactics__left">
         <div className="koi-tactics__energy">
-          <div className="koi-tactics__orb" aria-label={'灵力 ' + mp + ' / ' + RULES.maxMp}
-            style={{ '--energy': mp / RULES.maxMp * 100 + '%' } as CSSProperties}>
+          <div className="koi-tactics__orb" role="img" data-preview={aimedCost !== null}
+            aria-label={`灵力 ${mp} / ${RULES.maxMp}${aimedCost === null ? '' : '，出牌消耗 ' + aimedCost}`}
+            style={{ '--energy': mp / RULES.maxMp * 100 + '%', '--cost-angle': (aimedCost ?? 0) / RULES.maxMp * 360 + 'deg' } as CSSProperties}>
             <b>{mp}</b><span>/{RULES.maxMp} 灵</span>
+            {aimedCost !== null && <em aria-hidden>−{aimedCost} 灵</em>}
           </div>
           <div className="koi-tactics__crystals" aria-label={`剩余出牌 ${RULES.slots - played.length} / ${RULES.slots}`}>
             {Array.from({ length: RULES.slots }, (_, index) => <i key={index} data-full={index < RULES.slots - played.length} aria-hidden>◆</i>)}
@@ -312,7 +362,7 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview, onCardSt
         <div className="koi-tactics__tunings" role="group" aria-label="守境律调">
           <span className="koi-tactics__label">守境律调 · {RULES.tuningCost}灵</span>
           <button type="button" className="koi-tactics__chip" disabled={toolsDisabled || tuning?.type === 'catalyze'}
-            title="将下一张打出的 1★ 牌升为 2★" aria-pressed={catalyzeArmed || tuning?.type === 'catalyze'}
+            title={`将下一张 1★ 牌升为 2★，共 ${RULES.catalyzeTotalCost} 灵`} aria-pressed={catalyzeArmed || tuning?.type === 'catalyze'}
             onClick={armCatalyze}>催化</button>
           {(['inspire', 'purify'] as const).map(type => (
             <button type="button" key={type} className="koi-tactics__chip" disabled={toolsDisabled || tuning?.type === 'catalyze'}
@@ -360,39 +410,86 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview, onCardSt
             </span>}
           </div>
         )}
-        <div className="koi-tactics__cards" role="group" aria-label="在场搭档技能牌" data-dragging={Boolean(drag)}
-          data-dense={displayedHand.length > 5 || undefined}
-          style={{ '--hand-count': displayedHand.length || 1 } as CSSProperties}>
-          {displayedHand.map((entry, index) => {
-            const key = cardKey(entry.card);
-            const distance = displayedHand.length > 1 ? 2 * index / (displayedHand.length - 1) - 1 : 0;
-            return (
-              <button type="button" key={key} className="koi-skill" {...cardAttributes(entry)}
-                style={{ ...cardStyle(entry), '--card-angle': distance * 5 + 'deg', '--card-arc': distance ** 2 * 9 + 'px' } as CSSProperties}
-                data-drag-source={drag?.key === key} title={entry.error ?? entry.description}
-                disabled={!acceptingCards} aria-disabled={Boolean(entry.error) || undefined}
-                onPointerEnter={event => { if (event.pointerType !== 'touch') setHovered(key); }}
-                onPointerLeave={() => setHovered(value => value === key ? null : value)}
-                onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setFocused(key); }}
-                onBlur={() => setFocused(value => value === key ? null : value)}
-                onPointerDown={event => {
-                  suppressClick.current = false;
-                  beginDrag(event, entry);
-                }}
-                onPointerMove={event => moveDrag(event, entry)}
-                onPointerUp={event => finishDrag(event, entry)}
-                onPointerCancel={cancelDrag}
-                onLostPointerCapture={cancelDrag}
-                onClick={event => {
-                  if (event.detail !== 0 && suppressClick.current) {
-                    suppressClick.current = false;
-                    return;
-                  }
-                  playCard(entry);
-                }}>
-                <CardFace entry={entry} />
-              </button>
-            );
+        <div className="koi-tactics__pods" role="group" aria-label="在场搭档技能牌" data-dragging={Boolean(drag)}
+          style={{ '--hand-size': hand.length } as CSSProperties}>
+          {state.party.map(heroId => {
+            const cards = hand.filter(entry => entry.card.heroId === heroId);
+            const erosion = state.erosionByHero[heroId] ?? 0;
+            const passion = (state.passionByHero[heroId] ?? 0) + Number(tuning?.type === 'inspire' && tuning.heroId === heroId);
+            return <section className="koi-hero-pod" key={heroId} aria-label={heroId + '的技能牌'}
+              style={{ '--hero-accent': HEROINES[heroId].color, '--pod-cards': cards.length } as CSSProperties}>
+              <header className="koi-hero-pod__header">
+                <strong>{heroId}</strong>
+                <span data-critical={erosion >= RULES.erosionWarning}>侵蚀 {erosion}%</span>
+                <PassionPips value={Math.min(passion, RULES.maxPassion)} />
+              </header>
+              <div className="koi-hero-pod__cards">
+                {cards.map(entry => {
+                  const key = cardKey(entry.card);
+                  return <div key={key} className="koi-skill" {...cardAttributes(entry)} data-used={entry.used}
+                    data-drag-source={drag?.key === key}
+                    onPointerEnter={event => {
+                      if (event.pointerType === 'touch') return;
+                      setHovered(key);
+                      onHeroFocus(heroId);
+                    }}
+                    onPointerLeave={() => setHovered(value => value === key ? null : value)}>
+                    <button type="button" className="koi-skill__play" title={entry.error ?? (entry.used ? '本轮已出' : undefined)}
+                      disabled={!acceptingCards || entry.used} aria-disabled={Boolean(entry.error) || undefined}
+                      onFocus={event => {
+                        if (!event.currentTarget.matches(':focus-visible')) return;
+                        setFocused(key);
+                        onHeroFocus(heroId);
+                      }}
+                      onBlur={() => setFocused(value => value === key ? null : value)}
+                      onPointerDown={event => {
+                        suppressClick.current = false;
+                        beginDrag(event, entry);
+                      }}
+                      onPointerMove={event => moveDrag(event, entry)}
+                      onPointerUp={event => finishDrag(event, entry)}
+                      onPointerCancel={cancelDrag}
+                      onLostPointerCapture={cancelDrag}
+                      onClick={event => {
+                        if (event.detail !== 0 && suppressClick.current) {
+                          suppressClick.current = false;
+                          return;
+                        }
+                        playCard(entry, event.currentTarget);
+                      }}>
+                      <CardFace entry={entry} />
+                    </button>
+                    <div className="koi-skill__keywords">
+                      {entry.keywords.map(keyword => {
+                        const id = glossaryId + key + keyword;
+                        const active = tip?.id === id;
+                        return <button type="button" key={keyword} className="koi-skill__keyword"
+                          aria-describedby={active ? glossaryId : undefined} aria-pressed={active && tip.pinned}
+                          onPointerDown={event => event.stopPropagation()}
+                          onPointerEnter={event => {
+                            if (event.pointerType !== 'touch' && !tip?.pinned) {
+                              setTip({ keyword, id, anchor: event.currentTarget, pinned: false });
+                            }
+                          }}
+                          onPointerLeave={() => setTip(current => current?.id === id && !current.pinned ? null : current)}
+                          onFocus={event => {
+                            if (event.currentTarget.matches(':focus-visible')) {
+                              onHeroFocus(heroId);
+                              setTip({ keyword, id, anchor: event.currentTarget, pinned: false });
+                            }
+                          }}
+                          onBlur={() => setTip(current => current?.id === id ? null : current)}
+                          onClick={event => {
+                            event.stopPropagation();
+                            const anchor = event.currentTarget;
+                            setTip(current => current?.id === id && current.pinned ? null : { keyword, id, anchor, pinned: true });
+                          }}>{keyword}</button>;
+                      })}
+                    </div>
+                  </div>;
+                })}
+              </div>
+            </section>;
           })}
         </div>
       </div>
@@ -404,17 +501,29 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview, onCardSt
       {ghost && drag && acceptingCards && createPortal(
         <>
           <div className="koi-skill koi-skill--drag" aria-hidden {...cardAttributes(ghost)}
-            style={{ ...cardStyle(ghost), left: drag.anchorX, top: drag.anchorY }}>
+            style={{ '--hero-accent': HEROINES[ghost.card.heroId].color,
+              left: Math.max(57, Math.min(window.innerWidth - 57, drag.x)), top: Math.max(145, drag.y) } as CSSProperties}>
             <CardFace entry={ghost} />
           </div>
           <TargetingArrow {...drag} />
         </>, document.body
       )}
+      {shot && !drag && createPortal(<TargetingArrow {...shot} strike />, document.body)}
+      {tip && tip.anchor.isConnected && createPortal(
+        <GlossaryPopover id={glossaryId} tip={tip} />, document.body,
+      )}
     </div>
   );
 }
-function cardStyle({ card }: HandEntry): CSSProperties {
-  return { '--card-accent': HEROINES[card.heroId].color } as CSSProperties;
+
+function GlossaryPopover({ id, tip }: { id: string; tip: GlossaryTip }) {
+  const rect = tip.anchor.getBoundingClientRect();
+  const width = Math.min(222, window.innerWidth - 24);
+  const left = Math.max(12, Math.min(window.innerWidth - width - 12, rect.left + rect.width / 2 - width / 2));
+  return <div className="koi-keyword-popover" id={id} role="tooltip" style={{ width, left, bottom: window.innerHeight - rect.top + 7 }}>
+    <b>{tip.keyword}</b>
+    <span>{KEYWORD_GLOSSARY[tip.keyword]}</span>
+  </div>;
 }
 
 function cardAttributes({ card, preview, error }: HandEntry) {
@@ -426,37 +535,24 @@ function cardAttributes({ card, preview, error }: HandEntry) {
   };
 }
 
-function CardFace({ entry: { card, meta, preview, description, single } }: { entry: HandEntry }) {
-  const rank = card.kind === 'ritual' ? '真名仪式' : (preview?.effectiveStars ?? card.stars) === 2 ? '2★ 合星' :
-    meta.category === 'attack' ? '1★ 攻击' : '1★ 防辅';
-  const value = preview && (meta.category === 'attack' || card.effects.attack > 0 ?
-    { label: '预计伤', amount: preview.projectedDamage } :
-    preview.block > 0 ? { label: '格挡', amount: preview.block } :
-    preview.mpGain > 0 ? { label: '回灵', amount: preview.mpGain } : null);
-  const badges = [
-    ...(single ? ['单牌预估'] : []),
-    ...(preview?.badges.filter(badge => !badge.startsWith('弱点') && !badge.startsWith('催化'))
-      .map(badge => badge.replace(/^槽\d尾击追击$/, '双尾追击')) ?? []),
-  ].slice(0, 2);
+function CardFace({ entry: { card, preview, shortLines } }: { entry: HandEntry }) {
+  const rank = card.kind === 'ritual' ? '仪式' : (preview?.effectiveStars ?? card.stars) === 2 ? '2★' : '1★';
   return (
     <>
       <span className="koi-skill__head">
         <span className="koi-skill__cost" aria-label={(preview?.effectiveCost ?? card.cost) + ' 灵'}>
           <b>{preview?.effectiveCost ?? card.cost}</b>
         </span>
-        <span className="koi-skill__meta"><b>{card.heroId}</b><span>{rank}</span></span>
+        <span className="koi-skill__rank">{rank}</span>
         {preview?.isWeaknessHit && <span className="koi-skill__weak">弱点</span>}
       </span>
-      <span className="koi-skill__art">
-        <CardEmblemIcon emblem={meta.emblem} />
-        {value && <span className="koi-skill__value" data-delta={preview?.damageDelta}>
-          <span>{value.label}</span><b>{value.amount}</b>
-        </span>}
-      </span>
+      <span className="koi-skill__art"><CardEmblemIcon emblem={card.emblem} /></span>
       <strong className="koi-skill__name">{card.name}</strong>
-      <span className="koi-skill__description">{description}</span>
-      <span className="koi-skill__tags">
-        {badges?.map(badge => <span key={badge}>{badge}</span>)}
+      <span className="koi-skill__lines">
+        {shortLines.slice(0, 3).map((line, index) => <span key={index}>
+          {line.split(/(【[^】]+】)/).map((part, partIndex) => part.startsWith('【') ?
+            <b key={partIndex}>{part}</b> : part)}
+        </span>)}
       </span>
     </>
   );

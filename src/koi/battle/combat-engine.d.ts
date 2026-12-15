@@ -2,13 +2,13 @@ import type { HeroId } from '../playback/characters';
 
 export type { HeroId };
 export type EnemyId = 'street' | 'flower' | 'platform' | 'mirror' | 'high' | 'hunter';
-export type EngravingId = '破冰刃' | '断丝铭' | '镇魂纹';
+export type EngravingId = '破冰刃' | '断丝铭' | '镇魂纹' | '回响铃' | '引灯匣';
 export type HeroMap<T> = Partial<Record<HeroId, T>>;
 export type BattleStatus = 'active' | 'lost' | 'won' | 'retreated';
 export type IntentType = 'attack' | 'restore' | 'charge' | 'release' | 'device';
 export type Intent = {
   name: string; type: IntentType; damage: number; shield?: number; erosion?: number;
-  uncharged?: { damage: number; erosion: number }; pressure?: boolean;
+  uncharged?: { damage: number; erosion: number };
 };
 export interface Enemy {
   readonly name: string;
@@ -23,7 +23,6 @@ export interface Enemy {
   readonly reflection?: { threshold: number; damage: number };
   readonly taboo?: { name: string; damage: number; erosion: number; target?: HeroId; restoreAll?: boolean };
   readonly periodicDamage?: { firstTurn: number; every: number; damage: number };
-  readonly devicePressureThreshold?: number;
   readonly intents: readonly Intent[];
 }
 export interface EnemyProfile {
@@ -43,7 +42,6 @@ export interface CardEffects {
   readonly heal?: number;
   readonly mp?: number;
   readonly teamCleanse?: number;
-  readonly clearPressure?: boolean;
   readonly frost?: number;
   readonly weak?: boolean;
   readonly detonate?: boolean;
@@ -80,7 +78,12 @@ export interface BattleCard extends CardChoice {
 }
 export type CardCategory = 'attack' | 'skill' | 'ritual';
 export type CardEmblem = 'fortune' | 'frost' | 'silk' | 'speed' | 'hannya';
-export interface CardMeta extends Pick<BattleCard, 'cardId' | 'heroId' | 'name' | 'category' | 'emblem' | 'tagLine'> {
+export type Keyword = '福运' | '寒霜' | '丝缚' | '易伤' | '尾击' | '多段' | '虚弱' | '狂蚀' | '破防' | '协力' | '催化' | '真名仪式';
+interface CardCopy {
+  readonly shortLines: readonly string[];
+  readonly keywords: readonly Keyword[];
+}
+export interface CardMeta extends Pick<BattleCard, 'cardId' | 'heroId' | 'name' | 'category' | 'emblem' | 'tagLine'>, CardCopy {
   readonly subtype?: string;
   description(effects: CardEffects, preview?: CardPreview): string;
 }
@@ -101,7 +104,7 @@ export interface CardPreviewOptions extends Omit<BattleAction, 'slots' | 'retrea
   slotIndex?: 0 | 1;
   priorSlots?: readonly (CardChoice | null)[];
 }
-export interface CardPreview extends Omit<BattleCard, 'cost' | 'effects'> {
+export interface CardPreview extends Omit<BattleCard, 'cost' | 'effects'>, CardCopy {
   readonly effectiveStars: 1 | 2 | null;
   readonly cardCost: number;
   readonly tuningExtraCost: number;
@@ -116,6 +119,7 @@ export interface CardPreview extends Omit<BattleCard, 'cost' | 'effects'> {
   readonly willBreakShield: boolean;
   readonly isWeaknessHit: boolean;
   readonly triggersPursuit: boolean;
+  readonly pursuit: Readonly<{ damage: number; shieldDamage: number }> | null;
   readonly triggersSynergy: boolean;
   readonly frostDetonateDamage: number;
   readonly block: number;
@@ -149,6 +153,7 @@ export interface TurnPreview {
   readonly projectedPlayerHpAfter: number;
   readonly perSlot: readonly [CardPreview | null, CardPreview | null];
   readonly promptText: string;
+  readonly result: BattleState | null;
 }
 export interface BattleEvent {
   readonly type: string;
@@ -168,10 +173,11 @@ export interface BattleState {
   erosionByHero: HeroMap<number>;
   favorByHero: HeroMap<number>;
   passionByHero: HeroMap<number>;
-  pressureByHero: HeroMap<number>;
   mirrorUsedByHero: HeroMap<boolean>;
   engraving: EngravingId | null;
   wardCharges: number;
+  breakRewardUsed: boolean;
+  unlockedSynergies: string[];
   charmCount: number;
   turn: number;
   status: BattleStatus;
@@ -193,23 +199,37 @@ export interface BattleSetup {
   ruleLockActive?: boolean;
   engraving?: EngravingId | null;
   charmCount?: number;
+  unlockedSynergies?: readonly string[];
 }
 type RuleKey =
   | 'maxHp' | 'maxMp' | 'openingMpFloor' | 'roundMp' | 'slots' | 'maxMergedCards'
-  | 'normalCost' | 'mergedCost' | 'ritualCost' | 'tuningCost' | 'retreatCost' | 'synergyMp' | 'maxPassion'
+  | 'normalCost' | 'catalyzeTotalCost' | 'mergedCost' | 'ritualCost' | 'tuningCost' | 'retreatCost' | 'synergyMp' | 'maxPassion'
   | 'damageDivisor' | 'shieldPenalty' | 'exposedBonus' | 'weaknessDamage' | 'weaknessShield'
-  | 'fortuneDamage' | 'fortuneShield' | 'maxFrost' | 'frostDamage' | 'shieldReturnDelay' | 'maxPressure'
-  | 'pressureErosion' | 'purifyErosion' | 'criticalErosion' | 'erosionWarning' | 'charmErosion'
+  | 'fortuneDamage' | 'fortuneShield' | 'maxFrost' | 'frostDamage' | 'shieldReturnDelay'
+  | 'purifyErosion' | 'criticalErosion' | 'erosionWarning' | 'charmErosion'
   | 'mirrorFavor' | 'mirrorErosion' | 'rampageErosion' | 'rampageHp' | 'rampageMp';
 export const COMBAT_RULES: Readonly<Record<RuleKey, number> & {
   rest: Readonly<{ mp: number; erosion: number }>;
-  upgradedRest: Readonly<{ mp: number; erosion: number }>;
 }>;
 export const TUNING_ACTIONS: Readonly<Record<Tuning['type'], Readonly<{ name: string; cost: number }>>>;
 export const ENGRAVINGS: Readonly<{
   破冰刃: Readonly<{ name: string; attack: number; shield: number }>;
   断丝铭: Readonly<{ name: string; block: number; intents: readonly IntentType[] }>;
   镇魂纹: Readonly<{ name: string; charges: number; erosionReduction: number }>;
+  回响铃: Readonly<{ name: string; secondHeroPassion: number }>;
+  引灯匣: Readonly<{ name: string; firstBreakMp: number }>;
+}>;
+export const KEYWORD_GLOSSARY: Readonly<Record<Keyword, string>>;
+export const UNLOCK_CATALOG: Readonly<{
+  variantCards: readonly Readonly<CardCopy & {
+    heroId: HeroId; cardId: string; name: string; unlockCondition: string;
+    ranks: readonly Readonly<CardEffects & CardCopy & { stars: 1 | 2 }>[];
+  }>[];
+  engravings: readonly Readonly<(typeof ENGRAVINGS)[EngravingId] & { unlockCondition: string; description: string }>[];
+  duoSynergies: readonly Readonly<{
+    name: string; party: readonly [HeroId, HeroId]; block?: number; frost?: number; damage?: number; heal?: number; mp?: number;
+    cleanse?: Readonly<{ heroId: HeroId; amount: number }>;
+  }>[];
 }>;
 export const HEROES: Readonly<Record<HeroId, Hero>>;
 export const ENEMIES: Readonly<Record<EnemyId, Enemy>>;
@@ -225,7 +245,7 @@ export function resolveTurn(state: BattleState, action?: BattleAction): BattleSt
 export function formatCompactCombatTag(state: BattleState): string;
 export function compileTacticalPrompt(state: BattleState, action?: BattleAction): string;
 export type RestCarry = Pick<BattleState, 'party' | 'hp' | 'mp' | 'erosionByHero'>;
-export function applyStandardRest(carry: RestCarry, options?: { upgraded?: boolean }): RestCarry;
+export function applyStandardRest(carry: RestCarry): RestCarry;
 export function runAiBattle(options: BattleSetup & {
   unlockTurn?: number; maxTurns?: number; useCharmOnFatal?: boolean;
   useCharmOnCritical?: boolean; useMirrorOnCritical?: boolean;

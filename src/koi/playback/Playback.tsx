@@ -6,7 +6,9 @@ import { ENEMIES, ENEMY_PROFILES, resolveTurn } from '../battle/combat-engine.ge
 import type { BattleAction, BattleState, EnemyId } from '../battle/combat-engine.d.ts';
 import { battleStateFromStatData, demoStatData, DEMO_LOCATION, identifyEnemy, makeDemoBattle, readTurn, splitCombatIntent, tacticalPromptForDisplay } from '../battle/skillDeck';
 import CombatTopBar from '../components/CombatTopBar';
-import EnemyStage, { ENEMY_IMPACT_MS, type EnemyImpact } from '../components/EnemyStage';
+import EnemyStage from '../components/EnemyStage';
+import BattleForeground from '../components/BattleForeground';
+import CombatVfxLayer, { COMBAT_IMPACT_MS, impactSeverity, type CombatImpact } from '../components/CombatVfxLayer';
 import HunterHudModal from '../components/HunterHudModal';
 import SkillCardBar, { type CombatAim, type TacticalResult } from '../components/SkillCardBar';
 import CharacterStage, { type CastMember } from './CharacterStage';
@@ -121,7 +123,7 @@ interface Props {
   onRestoreAt: (floorId: number | null, index: number) => void;
 }
 
-function computeCast(lines: ScriptLine[], index: number, battleParty?: readonly HeroId[]): CastMember[] {
+function computeCast(lines: ScriptLine[], index: number): CastMember[] {
   const current = lines[index];
   let start = index;
   while (start > 0 && lines[start - 1].location?.path === current?.location?.path) start -= 1;
@@ -132,12 +134,12 @@ function computeCast(lines: ScriptLine[], index: number, battleParty?: readonly 
     const id = speaker && canonicalHero(speaker);
     if (id) seen.set(id, lines[i].emotion ?? '平静');
   }
-  const entries = battleParty ?? [...seen.keys()].slice(-3);
+  const entries = [...seen.keys()].slice(-3);
   const activeName = current?.speaker && canonicalHero(current.speaker);
   return entries.map((id, i) => ({
     meta: HEROINES[id],
     emotion: seen.get(id) ?? '平静',
-    active: Boolean(battleParty) || id === activeName,
+    active: id === activeName,
     pos: entries.length === 1 ? 'center' : i === 0 ? 'left' : i === entries.length - 1 ? 'right' : 'center',
   }));
 }
@@ -182,7 +184,9 @@ export default function Playback({
   const [demoRun, setDemoRun] = useState(0);
   const [result, setResult] = useState<TacticalResult | null>(null);
   const [combatAim, setCombatAim] = useState<CombatAim | null>(null);
-  const [enemyImpact, setEnemyImpact] = useState<EnemyImpact | null>(null);
+  const [impact, setImpact] = useState<CombatImpact | null>(null);
+  const [selectedHero, setSelectedHero] = useState<HeroId>();
+  const battleStage = useRef<HTMLDivElement>(null);
   const [demoFinishing, setDemoFinishing] = useState(false);
   const impactId = useRef(0);
   const impactTimer = useRef(0);
@@ -227,6 +231,8 @@ export default function Playback({
   const liveBattle = useMemo(() => renderedHost.mvu.canPlan ?
     battleStateFromStatData(renderedHost.mvu.statData, renderedHost.turn) : null, [renderedHost]);
   const activeBattle = engine.available ? liveBattle : demoBattle;
+  const party = activeBattle?.party ?? statData.战局.在场搭档;
+  const foregroundHero = selectedHero && party.includes(selectedHero) ? selectedHero : party[0];
   const inTransition = battleTransition !== null;
   const current = lines[index];
   const last = lines.length - 1;
@@ -234,15 +240,27 @@ export default function Playback({
   const overlayOpen =
     opening || inTransition || historyOpen || settingsOpen || archiveOpen || hunterOpen || inputOpen || chaptersOpen || saveMode !== null;
 
-  const showEnemyImpact = useCallback((labels: string[]) => {
+  const showEnemyImpact = useCallback((labels: string[], card: CombatImpact['card'] = null) => {
     window.clearTimeout(impactTimer.current);
-    if (!labels.length) {
-      setEnemyImpact(null);
+    if (!labels.length && !card) {
+      setImpact(null);
       return;
     }
-    setEnemyImpact({ id: ++impactId.current, labels });
-    impactTimer.current = window.setTimeout(() => setEnemyImpact(null), ENEMY_IMPACT_MS);
+    if (card) setSelectedHero(card.heroId);
+    setImpact({ id: ++impactId.current, labels, card });
+    impactTimer.current = window.setTimeout(() => setImpact(null), COMBAT_IMPACT_MS);
   }, []);
+
+  useLayoutEffect(() => {
+    if (!impact) return;
+    const stage = battleStage.current;
+    const animated = stage?.querySelectorAll('.koi-battle-stage__scene, .koi-battle-hero__lunge, .koi-enemy__recoil');
+    // Reset CSS animations when two cards land before the first animation finishes.
+    animated?.forEach(element => element.getAnimations?.().forEach(animation => {
+      animation.currentTime = 0;
+      animation.play();
+    }));
+  }, [impact]);
 
   useEffect(() => () => {
     window.clearTimeout(impactTimer.current);
@@ -407,7 +425,8 @@ export default function Playback({
     setDemoRun(run => run + 1);
     setResult(null);
     setCombatAim(null);
-    setEnemyImpact(null);
+    setImpact(null);
+    setSelectedHero(undefined);
     window.clearTimeout(impactTimer.current);
   }
 
@@ -438,7 +457,7 @@ export default function Playback({
         };
         if (labels.length) {
           setDemoFinishing(true);
-          demoExitTimer.current = window.setTimeout(exit, ENEMY_IMPACT_MS);
+          demoExitTimer.current = window.setTimeout(exit, COMBAT_IMPACT_MS);
         } else exit();
       }
       return true;
@@ -532,7 +551,7 @@ export default function Playback({
   }, [inputOpen]);
 
   const recentDialogue = renderedCombat ? lines.reduce((last, line, at) => line.type === 'dialog' ? at : last, index) : index;
-  const cast = computeCast(lines, recentDialogue, renderedCombat ? statData.战局.在场搭档 : undefined);
+  const cast = renderedCombat ? [] : computeCast(lines, recentDialogue);
 
   useEffect(() => {
     if (inTransition) return;
@@ -662,7 +681,7 @@ export default function Playback({
           <div className="koi-play__loc" onClick={event => event.stopPropagation()}>
             <span className="koi-play__loc-name">{locationLabel}</span>
             {locationPhase && <span className="koi-play__loc-phase">{locationPhase}</span>}
-            <span className="koi-play__resources">体 {statData.守境者.体力} · 灵 {statData.守境者.灵力}</span>
+            {!renderedCombat && <span className="koi-play__resources">体 {statData.守境者.体力} · 灵 {statData.守境者.灵力}</span>}
           </div>
         )}
         {!engine.available && !opening && (
@@ -717,13 +736,16 @@ export default function Playback({
       </header>
 
       {renderedCombat ? (
-        <div className="koi-battle-stage">
+        <div className="koi-battle-stage" ref={battleStage} data-shake={impact ? impactSeverity(impact) : undefined}
+          data-lunge={impact?.card && impact.card.heroId === foregroundHero ? true : undefined}>
           <CombatTopBar turn={activeBattle?.turn} lines={lines} playerName={playerName} result={result} />
-          <CharacterStage cast={cast} battleParty={statData.女主} />
-          <EnemyStage enemy={activeBattle?.enemyId ?? renderedBattle.enemyName} statData={statData} state={activeBattle}
-            weakness={renderedBattle.weakness} highThreat={renderedBattle.highThreat} ready={!engine.available || renderedHost.mvu.ready}
-            committed={combatAim?.committed ?? null} preview={combatAim?.preview ?? null} targeted={combatAim?.targeted ?? false}
-            impact={enemyImpact} />
+          <div className="koi-battle-stage__scene">
+            <BattleForeground party={party} active={foregroundHero} state={activeBattle} statData={statData} onSelect={setSelectedHero} />
+            <EnemyStage enemy={activeBattle?.enemyId ?? renderedBattle.enemyName} statData={statData} state={activeBattle}
+              weakness={renderedBattle.weakness} highThreat={renderedBattle.highThreat} ready={!engine.available || renderedHost.mvu.ready}
+              committed={combatAim?.committed ?? null} preview={combatAim?.preview ?? null} targeted={combatAim?.targeted ?? false} />
+            {impact && <CombatVfxLayer key={impact.id} impact={impact} />}
+          </div>
         </div>
       ) : <CharacterStage cast={cast} />}
 
@@ -738,6 +760,7 @@ export default function Playback({
           demo={!engine.available}
           result={result}
           onPreview={setCombatAim}
+          onHeroFocus={setSelectedHero}
           onCardStrike={showEnemyImpact}
           blocked={inTransition ? '切屏中…' : demoFinishing ? '演练结算中…' : engine.isGenerating ? '正在生成新楼层…' :
             engine.available && !mvu.checked ? '战局同步中…' :

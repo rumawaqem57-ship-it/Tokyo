@@ -1,16 +1,9 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { ENEMIES } from '../battle/combat-engine.generated.mjs';
 import type { BattleState, TurnPreview } from '../battle/combat-engine.d.ts';
 import { ENEMY_ASSETS, resolveEnemyVisual } from '../battle/enemyAssets';
 import { identifyEnemy, splitCombatIntent } from '../battle/skillDeck';
 import type { StatData } from '../game/mvuState';
-
-export const ENEMY_IMPACT_MS = 480;
-
-export interface EnemyImpact {
-  id: number;
-  labels: string[];
-}
 
 interface Props {
   enemy: string;
@@ -21,24 +14,11 @@ interface Props {
   ready: boolean;
   committed: TurnPreview | null;
   preview: TurnPreview | null;
-  impact: EnemyImpact | null;
   targeted: boolean;
 }
 
-export default function EnemyStage({ enemy, statData, state, weakness, highThreat, ready, committed, preview, impact, targeted }: Props) {
+export default function EnemyStage({ enemy, statData, state, weakness, highThreat, ready, committed, preview, targeted }: Props) {
   const visual = resolveEnemyVisual(enemy);
-  const recoil = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (!impact || !recoil.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const hit = recoil.current.animate([
-      { transform: 'none', filter: 'none', offset: 0 },
-      { transform: 'translateX(11px) rotate(1deg)', filter: 'sepia(.75) saturate(3.5) hue-rotate(321deg) brightness(1.45)', offset: .12 },
-      { transform: 'translateX(-7px)', filter: 'sepia(.5) saturate(2) hue-rotate(321deg)', offset: .24 },
-      { transform: 'translateX(4px)', offset: .42 },
-      { transform: 'none', filter: 'none', offset: .6 },
-    ], { duration: ENEMY_IMPACT_MS, easing: 'ease-out' });
-    return () => hit.cancel();
-  }, [impact]);
 
   const battle = statData.战局;
   const lockStatus = statData.世界.当前委托.规则锁状态;
@@ -66,7 +46,7 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
           {!lock && lockStatus === '已勘破' && <b>已破锁</b>}
         </div>
         <div className="koi-enemy__float">
-          <div className="koi-enemy__recoil" ref={recoil}>
+          <div className="koi-enemy__recoil">
             <EnemyPortrait key={visual.src + visual.id} visual={visual} />
           </div>
         </div>
@@ -94,9 +74,6 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
           </div>}
         </> : <small>生命待同步</small>}
       </div>
-      {impact && <div key={impact.id} className="koi-enemy__impact" role="status">
-        {impact.labels.map(label => <span key={label}>{label}</span>)}
-      </div>}
     </section>
   );
 }

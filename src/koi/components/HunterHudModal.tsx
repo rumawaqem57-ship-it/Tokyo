@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { COMBAT_RULES as RULES } from '../battle/combat-engine.generated.mjs';
+import { useEffect, useRef, useState } from 'react';
+import { COMBAT_RULES as RULES, UNLOCK_CATALOG } from '../battle/combat-engine.generated.mjs';
 import { readEngraving } from '../battle/skillDeck';
 import type { StatData } from '../game/mvuState';
 import { HERO_IDS } from '../playback/characters';
@@ -12,6 +12,7 @@ interface Props {
 
 export default function HunterHudModal({ statData, status, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [catalog, setCatalog] = useState(false);
   const { 世界: world, 守境者: hunter, 女主: heroines } = statData;
   const quest = world.当前委托;
   const loot = Object.entries(hunter.战利品与灵材);
@@ -38,7 +39,11 @@ export default function HunterHudModal({ statData, status, onClose }: Props) {
           </div>
           <button type="button" className="koi-panel__close" aria-label="关闭守境手帐" autoFocus onClick={onClose}>×</button>
         </header>
-        <div className="koi-hunter__body">
+        <nav className="koi-hunter__sections" aria-label="手帐章节">
+          <button type="button" aria-pressed={!catalog} onClick={() => setCatalog(false)}>委托与契约</button>
+          <button type="button" aria-pressed={catalog} onClick={() => setCatalog(true)}>解锁图鉴</button>
+        </nav>
+        {catalog ? <UnlockCatalog /> : <div className="koi-hunter__body">
           <div className="koi-hunter__readouts">
             <span>体力 <b>{hunter.体力} / {RULES.maxHp}</b></span>
             <span>灵力 <b>{hunter.灵力} / {RULES.maxMp}</b></span>
@@ -76,8 +81,40 @@ export default function HunterHudModal({ statData, status, onClose }: Props) {
               </li>;
             })}</ul>
           </section>
-        </div>
+        </div>}
       </section>
     </dialog>
   );
+}
+
+function UnlockCatalog() {
+  return <div className="koi-hunter__body koi-hunter__catalog">
+    <section>
+      <h3>变体技能</h3>
+      <ul>{UNLOCK_CATALOG.variantCards.map(card => <li key={card.cardId}>
+        <b>{card.name}</b><span>{card.heroId} · {card.unlockCondition}</span>
+        <p>{card.shortLines.join(' / ')}</p>
+      </li>)}</ul>
+    </section>
+    <section>
+      <h3>战术刻铭</h3>
+      <ul>{UNLOCK_CATALOG.engravings.map(item => <li key={item.name}>
+        <b>{item.name}</b><span>{item.unlockCondition}</span>
+        <p>{item.description}</p>
+      </li>)}</ul>
+    </section>
+    <section>
+      <h3>搭档协力</h3>
+      <ul>{UNLOCK_CATALOG.duoSynergies.map(combo => {
+        const { name, party, block, frost, damage, heal, mp, cleanse } = combo;
+        const effects = [
+          block && `格挡 +${block}`, frost && `寒霜 +${frost}`, damage && `追加 ${damage} 伤`,
+          heal && `回体 ${heal}`, mp && `回灵 ${mp}`, cleanse && `${cleanse.heroId}降蚀 ${cleanse.amount}`,
+        ].filter(Boolean);
+        return <li key={name}><b>{name}</b><span>{party.join(' · ')}</span>
+          <p>{effects.join(' · ')}</p>
+        </li>;
+      })}</ul>
+    </section>
+  </div>;
 }

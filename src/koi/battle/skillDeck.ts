@@ -20,11 +20,17 @@ const DEMO_PARTIES: Readonly<Record<EnemyId, readonly HeroId[]>> = {
 export const DEMO_LOCK_INTERACTION = '将信投进街尾邮筒';
 export const DEMO_LOCK_CLUES = '已找到邮筒下的铁皮信盒、未寄出的信，以及花房里的母株。';
 
+const COMBAT_TAG = /^(?:福运|丝线|易伤|蓄力|破防待回盾|破防\d+轮后回满盾|寒霜\s*[×xX*]\s*\d+)$/;
+const HERO_COMBAT_TAG = /^(.*?)\s*(明镜已用|逼近临界)$/;
+
 export function splitCombatIntent(value: string): { intent: string; tags: string[] } {
   const match = /(?:^|[\s|｜;；])态\s*[:：]\s*/.exec(value);
   if (!match) return { intent: value.trim(), tags: [] };
   const tags = value.slice(match.index + match[0].length).split(/[、，,；;｜|\n]+/)
-    .map(tag => tag.trim()).filter(tag => tag && tag !== '无' && tag !== '非战斗');
+    .map(tag => tag.trim()).filter(tag => {
+      const heroine = HERO_COMBAT_TAG.exec(tag)?.[1];
+      return COMBAT_TAG.test(tag) || Boolean(heroine && canonicalHero(heroine));
+    });
   return { intent: value.slice(0, match.index).replace(/[\s|｜;；]+$/, '').trim(), tags: [...new Set(tags)] };
 }
 
@@ -44,8 +50,9 @@ export function identifyEnemy(name: string): EnemyId | undefined {
 }
 
 export function readEngraving(weapon: string): EngravingId | null {
-  const equipped = weapon.match(/(?:刻铭遗物(?:位)?|当前刻铭|已铭刻|已装备)[ \t]*[：:=]?[ \t]*[【「]?(破冰刃|断丝铭|镇魂纹)/)?.[1]
-    ?? weapon.match(/^[^（(，。；\n]{0,30}[·【「](破冰刃|断丝铭|镇魂纹)(?:[】」]|$)/)?.[1];
+  const names = Object.keys(ENGRAVINGS).join('|');
+  const equipped = weapon.match(new RegExp(`(?:刻铭遗物(?:位)?|当前刻铭|已铭刻|已装备)[ \\t]*[：:=]?[ \\t]*[【「]?(${names})`))?.[1]
+    ?? weapon.match(new RegExp(`^[^（(，。；\\n]{0,30}[·【「](${names})(?:[】」]|$)`))?.[1];
   return equipped && Object.hasOwn(ENGRAVINGS, equipped) ? equipped as EngravingId : null;
 }
 
@@ -61,12 +68,9 @@ function applyCompactTags(state: BattleState, tags: readonly string[]): void {
       if (frost) state.frost = Math.min(R.maxFrost, Number(frost[1]));
       const refill = /^破防(\d+)轮后回满盾$/.exec(tag);
       if (refill) state.shieldReturnTurn = state.turn + Number(refill[1]);
-      const heroTag = /^(.*?)\s*(?:压迫\s*[×xX*]\s*(\d+)|(明镜已用))$/.exec(tag);
+      const heroTag = /^(.*?)\s*明镜已用$/.exec(tag);
       const hero = heroTag ? canonicalHero(heroTag[1]) : undefined;
-      if (heroTag && hero && state.party.includes(hero)) {
-        if (heroTag[3]) state.mirrorUsedByHero[hero] = true;
-        else state.pressureByHero[hero] = Math.min(R.maxPressure, Number(heroTag[2]));
-      }
+      if (hero && state.party.includes(hero)) state.mirrorUsedByHero[hero] = true;
     }
   }
 }
@@ -133,7 +137,7 @@ function describePlanError(message: string | null) {
 
 export function tacticalPromptForDisplay(prompt: string): string {
   return prompt.split('\n')
-    .filter(line => !/^【本回合战术排轴】|^- 槽[12]：空$|^请按 V4\.4/.test(line))
+    .filter(line => !/^【本回合战术排轴】|^- 槽[12]：空$|^请按 V4\.[45]/.test(line))
     .map(line => line.replace(/^- 槽([12])/, '- 第 $1 张')
       .replace('2槽触发双尾追击', '第二张触发双尾追击')
       .replace('两槽均完成', '两张牌均打出')
@@ -169,7 +173,8 @@ export function hasPlayableFollowup(state: BattleState, action: BattleAction): b
 }
 
 export function previewHandCard(state: BattleState, card: BattleCard, options: CardPreviewOptions): {
-  meta: (typeof CARD_META)[string]; preview: CardPreview | null; error: string | null; single: boolean; description: string;
+  preview: CardPreview | null; error: string | null;
+  shortLines: CardPreview['shortLines']; keywords: CardPreview['keywords'];
 } {
   const meta = CARD_META[card.cardId];
   let preview: CardPreview | null = null;
@@ -187,14 +192,14 @@ export function previewHandCard(state: BattleState, card: BattleCard, options: C
       return {
         ...previewHandCard(state, card, { ...options, priorSlots: [], tuning: singleTuning }),
         error,
-        single: true,
       };
     }
   }
-  const description = (preview?.description ?? meta.description(card.effects))
-    .replace('放在第 2 槽', '作为第二张打出')
-    .replace('本槽已预付灵力', '此牌已预付灵力');
-  return { meta, preview, error, single: false, description };
+  return {
+    preview, error,
+    shortLines: preview?.shortLines ?? meta.shortLines,
+    keywords: preview?.keywords ?? meta.keywords,
+  };
 }
 
 export function makeDemoBattle(data: StatData, ruleLockActive?: boolean, enemyId: EnemyId = 'flower'): BattleState {
