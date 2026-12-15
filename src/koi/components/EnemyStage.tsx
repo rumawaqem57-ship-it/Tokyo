@@ -79,16 +79,15 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
 }
 
 const ENEMY_CDN_MIRRORS = [
-  'https://cdn.jsdelivr.net/',
-  'https://fastly.jsdelivr.net/',
   'https://testingcf.jsdelivr.net/',
+  'https://fastly.jsdelivr.net/',
+  'https://cdn.jsdelivr.net/',
 ] as const;
 
 function expandEnemyMirrors(urls: string[]): string[] {
   const out: string[] = [];
   for (const url of urls) {
     if (!url) continue;
-    if (!out.includes(url)) out.push(url);
     const matched = ENEMY_CDN_MIRRORS.find(origin => url.startsWith(origin));
     if (matched) {
       const rest = url.slice(matched.length);
@@ -96,7 +95,9 @@ function expandEnemyMirrors(urls: string[]): string[] {
         const candidate = mirror + rest;
         if (!out.includes(candidate)) out.push(candidate);
       }
+      continue;
     }
+    if (!out.includes(url)) out.push(url);
   }
   return out;
 }

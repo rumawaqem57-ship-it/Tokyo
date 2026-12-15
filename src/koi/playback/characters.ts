@@ -24,6 +24,7 @@ export type ExpressionKey =
   | 'disgust';
 
 const PORTRAIT_ROOT = 'https://cdn.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@main/assets/portraits/';
+const BACK_PORTRAIT_ROOT = 'https://cdn.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@d6927ed/assets/portraits/';
 
 const EMOTION_MAP: Record<string, ExpressionKey> = {
   默认: 'default',
@@ -79,35 +80,35 @@ export const HEROINES = {
     weakness: '福运', color: '#d9785f', initial: '栖',
     portrait: PORTRAIT_ROOT + 'linqi/default.webp',
     truePortrait: PORTRAIT_ROOT + 'linqi/true.webp',
-    backPortrait: PORTRAIT_ROOT + 'linqi/back.webp',
+    backPortrait: BACK_PORTRAIT_ROOT + 'linqi/back.webp',
   },
   谢霜序: {
     name: '谢霜序', slug: 'xieshuangxu', role: '鉴古 · 叠霜引爆', style: '叠霜引爆', identity: '古物鉴定师兼悬赏猎人',
     weakness: '极寒', color: '#6c9db5', initial: '霜',
     portrait: PORTRAIT_ROOT + 'xieshuangxu/default.webp',
     truePortrait: PORTRAIT_ROOT + 'xieshuangxu/true.webp',
-    backPortrait: PORTRAIT_ROOT + 'xieshuangxu/back.webp',
+    backPortrait: BACK_PORTRAIT_ROOT + 'xieshuangxu/back.webp',
   },
   温绫: {
     name: '温绫', slug: 'wenling', role: '店长 · 盖伏反制', style: '盖伏反制', identity: '织语咖啡馆老板娘',
     weakness: '丝缚', color: '#9c6b4e', initial: '绫',
     portrait: PORTRAIT_ROOT + 'wenling/default.webp',
     truePortrait: PORTRAIT_ROOT + 'wenling/true.webp',
-    backPortrait: PORTRAIT_ROOT + 'wenling/back.webp',
+    backPortrait: BACK_PORTRAIT_ROOT + 'wenling/back.webp',
   },
   姜眠: {
     name: '姜眠', slug: 'jiangmian', role: '贝斯 · 尾击拆械', style: '尾击拆械', identity: '夜巡线贝斯手',
     weakness: '极速', color: '#c99b52', initial: '眠',
     portrait: PORTRAIT_ROOT + 'jiangmian/default.webp',
     truePortrait: PORTRAIT_ROOT + 'jiangmian/true.webp',
-    backPortrait: PORTRAIT_ROOT + 'jiangmian/back.webp',
+    backPortrait: BACK_PORTRAIT_ROOT + 'jiangmian/back.webp',
   },
   江晚照: {
     name: '江晚照', slug: 'jiangwanzhao', role: '修书 · 般若卖蚀', style: '般若卖蚀', identity: '古籍书画修补师',
     weakness: '破魔', color: '#866e94', initial: '照',
     portrait: PORTRAIT_ROOT + 'jiangwanzhao/default.webp',
     truePortrait: PORTRAIT_ROOT + 'jiangwanzhao/true.webp',
-    backPortrait: PORTRAIT_ROOT + 'jiangwanzhao/back.webp',
+    backPortrait: BACK_PORTRAIT_ROOT + 'jiangwanzhao/back.webp',
   },
 } as const satisfies Record<string, CharacterMeta>;
 

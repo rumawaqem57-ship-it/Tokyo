@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { HEROINES, portraitFor, type CharacterMeta, type HeroId } from './characters';
 import type { HeroineState } from '../game/mvuState';
 import { COMBAT_RULES as RULES } from '../battle/combat-engine.generated.mjs';
+import Live2DSprite from '../components/Live2DSprite';
 
 export interface CastMember {
   meta: CharacterMeta;
@@ -16,16 +17,15 @@ interface Props {
 }
 
 const CDN_MIRRORS = [
-  'https://cdn.jsdelivr.net/',
-  'https://fastly.jsdelivr.net/',
   'https://testingcf.jsdelivr.net/',
+  'https://fastly.jsdelivr.net/',
+  'https://cdn.jsdelivr.net/',
 ] as const;
 
 function buildPortraitCandidates(primary: string, fallback: string): string[] {
   const out: string[] = [];
   const pushWithMirrors = (url: string) => {
     if (!url) return;
-    if (!out.includes(url)) out.push(url);
     const matched = CDN_MIRRORS.find(origin => url.startsWith(origin));
     if (matched) {
       const rest = url.slice(matched.length);
@@ -33,7 +33,9 @@ function buildPortraitCandidates(primary: string, fallback: string): string[] {
         const candidate = mirror + rest;
         if (!out.includes(candidate)) out.push(candidate);
       }
+      return;
     }
+    if (!out.includes(url)) out.push(url);
   };
   pushWithMirrors(primary);
   if (fallback !== primary) pushWithMirrors(fallback);
@@ -57,10 +59,14 @@ export function Portrait({
   meta,
   emotion,
   trueForm = false,
+  active = true,
+  live2d = true,
 }: {
   meta: CharacterMeta;
   emotion?: string;
   trueForm?: boolean;
+  active?: boolean;
+  live2d?: boolean;
 }) {
   const targetSrc = portraitFor(meta, emotion, { trueForm });
   const candidates = useMemo(
@@ -79,45 +85,63 @@ export function Portrait({
     const changedHero = prevNameRef.current !== meta.name;
     prevNameRef.current = meta.name;
     const node = imgRef.current;
-    if (node && node.complete && node.naturalWidth > 0 && node.src === candidates[0]) {
+    if (!live2d && node && node.complete && node.naturalWidth > 0 && node.src === candidates[0]) {
       setState('ready');
     } else if (changedHero) {
       setState('loading');
     } else {
       setState(prev => (prev === 'failed' ? 'loading' : prev));
     }
-  }, [candidates, meta.name]);
+  }, [candidates, meta.name, live2d]);
 
   useEffect(() => {
+    if (live2d) return;
     const node = imgRef.current;
     if (node && node.complete && node.naturalWidth > 0) {
       setState('ready');
     }
-  }, [src]);
+  }, [src, live2d]);
+
+  const handleError = () => {
+    if (candidateIdx + 1 < candidates.length) {
+      setCandidateIdx(candidateIdx + 1);
+    } else {
+      setState('failed');
+    }
+  };
 
   return (
     <div className="koi-portrait" data-state={state} style={{ '--portrait-accent': meta.color } as CSSProperties}>
       {state !== 'ready' && <span className="koi-portrait__initial" aria-hidden>{meta.initial}</span>}
       {state !== 'failed' && (
-        <img
-          ref={node => {
-            imgRef.current = node;
-            if (node && node.complete && node.naturalWidth > 0) {
-              setState(prev => (prev === 'ready' ? prev : 'ready'));
-            }
-          }}
-          src={src}
-          alt={meta.name}
-          decoding="async"
-          onLoad={() => setState('ready')}
-          onError={() => {
-            if (candidateIdx + 1 < candidates.length) {
-              setCandidateIdx(candidateIdx + 1);
-            } else {
-              setState('failed');
-            }
-          }}
-        />
+        live2d ? (
+          <Live2DSprite
+            src={src}
+            alt={meta.name}
+            mode="vn-front"
+            active={active}
+            impulseKey={`${meta.name}:${emotion ?? 'default'}:${active ? 1 : 0}`}
+            featherBottom={0}
+            alignX={0.5}
+            scale={1}
+            onReady={() => setState('ready')}
+            onError={handleError}
+          />
+        ) : (
+          <img
+            ref={node => {
+              imgRef.current = node;
+              if (node && node.complete && node.naturalWidth > 0) {
+                setState(prev => (prev === 'ready' ? prev : 'ready'));
+              }
+            }}
+            src={src}
+            alt={meta.name}
+            decoding="async"
+            onLoad={() => setState('ready')}
+            onError={handleError}
+          />
+        )
       )}
     </div>
   );
@@ -161,7 +185,7 @@ export default function CharacterStage({ cast, battleParty }: Props) {
             style={{ '--partner-accent': member.meta.color } as CSSProperties}
           >
             <div className="koi-char__body">
-              <Portrait meta={member.meta} emotion={member.emotion} trueForm={Boolean(partner)} />
+              <Portrait meta={member.meta} emotion={member.emotion} trueForm={Boolean(partner)} active={member.active} />
             </div>
             {partner && (
               <div className="koi-char__hud">

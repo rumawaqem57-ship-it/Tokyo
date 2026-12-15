@@ -740,7 +740,8 @@ export default function Playback({
           data-lunge={impact?.card && impact.card.heroId === foregroundHero ? true : undefined}>
           <CombatTopBar turn={activeBattle?.turn} lines={lines} playerName={playerName} result={result} />
           <div className="koi-battle-stage__scene">
-            <BattleForeground party={party} active={foregroundHero} state={activeBattle} statData={statData} onSelect={setSelectedHero} />
+            <BattleForeground party={party} active={foregroundHero} state={activeBattle} statData={statData}
+              impulseKey={impact?.id} onSelect={setSelectedHero} />
             <EnemyStage enemy={activeBattle?.enemyId ?? renderedBattle.enemyName} statData={statData} state={activeBattle}
               weakness={renderedBattle.weakness} highThreat={renderedBattle.highThreat} ready={!engine.available || renderedHost.mvu.ready}
               committed={combatAim?.committed ?? null} preview={combatAim?.preview ?? null} targeted={combatAim?.targeted ?? false} />
@@ -757,6 +758,7 @@ export default function Playback({
       {renderedCombat ? (
         <SkillCardBar key={engine.available ? story.storyKey + ':' + activeBattle?.turn : demoRun + ':' + activeBattle?.turn}
           state={activeBattle}
+          activeHero={foregroundHero}
           demo={!engine.available}
           result={result}
           onPreview={setCombatAim}
