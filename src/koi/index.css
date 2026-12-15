@@ -4132,7 +4132,7 @@ textarea:focus-visible,
   justify-content: center;
   align-items: stretch;
   min-width: 0;
-  padding: 13px 24px 12px;
+  padding: 12px 24px 10px;
 }
 .koi-tactics__cards .koi-skill + .koi-skill { margin-inline-start: calc(0px - var(--card-overlap)); }
 .koi-skill {
@@ -4140,8 +4140,8 @@ textarea:focus-visible,
   position: relative;
   flex: 0 0 var(--card-width);
   display: grid;
-  grid-template-rows: auto 62px auto 1fr auto;
-  gap: 4px;
+  grid-template-rows: auto 54px auto 1fr auto;
+  gap: 3px;
   min-width: 0;
   padding: 5px;
   border: 1px solid #80675f;
@@ -4150,7 +4150,7 @@ textarea:focus-visible,
   color: #fff0db;
   text-align: left;
   transform: translateY(var(--card-arc, 0px)) rotate(var(--card-angle, 0deg));
-  transform-origin: center 82%;
+  transform-origin: center bottom;
   box-shadow: 0 6px 12px #06050ab3;
 }
 button.koi-skill {
@@ -4217,7 +4217,7 @@ button.koi-skill {
     radial-gradient(ellipse at 22% 60%, color-mix(in srgb, var(--art-ink) 19%, #1c1621), #121019 73%);
   color: var(--art-ink);
 }
-.koi-skill__art svg { width: 53px; height: 53px; filter: drop-shadow(0 0 4px currentColor); }
+.koi-skill__art svg { width: 46px; height: 46px; filter: drop-shadow(0 0 4px currentColor); }
 .koi-skill__value {
   display: grid;
   justify-items: end;
@@ -4251,8 +4251,8 @@ button.koi-skill {
   display: block;
   padding: 0 3px;
   color: #f2e5da;
-  font-size: 13px;
-  line-height: 1.36;
+  font-size: 12px;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 .koi-skill__tags { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px 4px; min-height: 15px; }
@@ -4275,9 +4275,9 @@ button.koi-skill {
 @container (min-width: 851px) {
   .koi-tactics__cards:not([data-dragging="true"]) .koi-skill:is(:hover, :focus-visible):not(:disabled) {
     z-index: 40;
-    transform: translateY(-28px) rotate(0deg) scale(1.13);
+    transform: translateY(-16px) rotate(0deg) scale(1.07);
     border-color: #edc359;
-    box-shadow: 0 12px 28px #0c0813ce, 0 0 0 1px #edc359;
+    box-shadow: 0 12px 26px #0c0813ce, 0 0 0 1px #edc359;
   }
 }
 @container (max-width: 850px) {
