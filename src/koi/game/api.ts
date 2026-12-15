@@ -1,3 +1,18 @@
+/** 读取 iframe 或同源父页提供的可选全局对象。 */
+export function getTavernGlobal<T>(name: string): T | null {
+  if (typeof window === 'undefined') return null;
+  for (const read of [() => window, () => window.parent]) {
+    try {
+      const value = (read() as unknown as Record<string, unknown>)[name];
+      if (value != null) return value as T;
+    } catch {
+      // 父页面可能跨域。
+    }
+  }
+  return null;
+}
+
+
 /** 酒馆全局函数安全访问：iframe 内优先 window，其次 parent；全部 try/catch，浏览器裸跑不崩。 */
 export function getTavernFn<T extends (...args: any[]) => any>(name: string): T | null {
   const scopes: any[] = [];

@@ -36,15 +36,25 @@ let options: AudioOptions = { enabled: true, ambience: true, typing: true };
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
 
-/** 程序生成脉冲响应：噪声 × 指数衰减，不用加载任何音频文件。 */
+/**
+ * 程序生成暖色阻尼房间脉冲响应（IR）：
+ * 对立体声噪声逐采样施加随时间收紧的一阶低通滤波，模拟木质/毛毡房间高频快速吸收，
+ * 彻底消除原版白噪声混响带来的金属嘶声与高频刺耳感。
+ */
 function makeImpulse(ctx: AudioContext, seconds: number, decay: number): AudioBuffer {
   const rate = ctx.sampleRate;
   const length = Math.max(1, Math.floor(rate * seconds));
   const buffer = ctx.createBuffer(2, length, rate);
   for (let channel = 0; channel < 2; channel += 1) {
     const data = buffer.getChannelData(channel);
+    let lp = 0;
     for (let i = 0; i < length; i += 1) {
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+      const progress = i / length;
+      const white = Math.random() * 2 - 1;
+      // 越往混响尾端低通越深（0.38 → 0.08），高频自然消散
+      const alpha = 0.08 + 0.3 * (1 - progress);
+      lp += alpha * (white - lp);
+      data[i] = lp * Math.pow(1 - progress, decay) * 1.35;
     }
   }
   return buffer;
@@ -64,35 +74,47 @@ export function getBus(): KoiAudioBus | null {
     const ctx = new Ctor();
 
     const master = ctx.createGain();
-    master.gain.value = 0.9;
+    master.gain.value = 0.88;
+
+    // 全局柔和防刺耳高频滚降（3000Hz Q=0.5），物理拦截 3.5–8kHz 耳道敏感区毛刺
+    const warmthFilter = ctx.createBiquadFilter();
+    warmthFilter.type = 'lowpass';
+    warmthFilter.frequency.value = 3000;
+    warmthFilter.Q.value = 0.5;
 
     const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -18;
-    compressor.knee.value = 20;
-    compressor.ratio.value = 3;
-    compressor.attack.value = 0.005;
-    compressor.release.value = 0.25;
+    compressor.threshold.value = -20;
+    compressor.knee.value = 24;
+    compressor.ratio.value = 3.5;
+    compressor.attack.value = 0.008;
+    compressor.release.value = 0.28;
 
-    master.connect(compressor);
+    master.connect(warmthFilter);
+    warmthFilter.connect(compressor);
     compressor.connect(ctx.destination);
 
     const bgm = ctx.createGain();
-    bgm.gain.value = bgmLevel * 0.5;
+    bgm.gain.value = bgmLevel * 0.42;
     bgm.connect(master);
 
     const amb = ctx.createGain();
-    amb.gain.value = seLevel * 0.55;
+    amb.gain.value = seLevel * 0.36;
     amb.connect(master);
 
     const sfx = ctx.createGain();
-    sfx.gain.value = seLevel;
+    sfx.gain.value = seLevel * 0.72;
     sfx.connect(master);
 
     const reverb = ctx.createConvolver();
-    reverb.buffer = makeImpulse(ctx, 2.6, 2.4);
+    reverb.buffer = makeImpulse(ctx, 2.2, 2.8);
+    const reverbDamp = ctx.createBiquadFilter();
+    reverbDamp.type = 'lowpass';
+    reverbDamp.frequency.value = 1700;
+    reverbDamp.Q.value = 0.5;
     const wet = ctx.createGain();
-    wet.gain.value = 0.6;
-    reverb.connect(wet);
+    wet.gain.value = 0.42;
+    reverb.connect(reverbDamp);
+    reverbDamp.connect(wet);
     wet.connect(master);
 
     bus = { ctx, master, bgm, amb, sfx, reverb };
@@ -119,9 +141,9 @@ export function setGain(bgmPct: number, sePct: number): void {
   seLevel = clamp01(sePct / 100);
   if (!bus) return;
   const now = bus.ctx.currentTime;
-  bus.bgm.gain.setTargetAtTime(bgmLevel * 0.5, now, 0.05);
-  bus.amb.gain.setTargetAtTime(seLevel * 0.55, now, 0.05);
-  bus.sfx.gain.setTargetAtTime(seLevel, now, 0.05);
+  bus.bgm.gain.setTargetAtTime(bgmLevel * 0.42, now, 0.06);
+  bus.amb.gain.setTargetAtTime(seLevel * 0.36, now, 0.06);
+  bus.sfx.gain.setTargetAtTime(seLevel * 0.72, now, 0.06);
 }
 
 export function getOptions(): AudioOptions {

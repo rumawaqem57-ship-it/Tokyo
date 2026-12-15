@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import SettingsPanel from './components/SettingsPanel';
 import GalleryPanel from './components/GalleryPanel';
 import { TITLE_BG } from './titleAssets';
+import { playSfx, unlockAudio } from './audio';
 import type { KoiSettings } from './settings';
 
 interface Props {
@@ -96,6 +97,7 @@ export default function TitleScreen({
         <i />
       </div>
 
+      <h1 className="koi-title__name">守境夜行录</h1>
       <nav className="koi-title__menu" aria-label="主菜单">
         {items.map((item, idx) => (
           <button
@@ -104,7 +106,11 @@ export default function TitleScreen({
             className={`koi-menu__item ${item.primary ? 'is-primary' : ''} ${item.disabled ? 'is-disabled' : ''}`}
             style={{ animationDelay: `${80 + idx * 55}ms` }}
             disabled={item.disabled}
-            onClick={item.action}
+            onClick={() => {
+              unlockAudio();
+              playSfx('click');
+              item.action();
+            }}
           >
             <span className="koi-menu__no">{item.no}</span>
             <span className="koi-menu__label">{item.label}</span>

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type CSSProperties } from 'react';
 import { ARCHIVE_MEMBERS } from '../archiveData';
 import { LOCATION_IMAGES } from '../playback/locationImages';
 import { TITLE_BG } from '../titleAssets';
@@ -30,10 +30,11 @@ export default function OpeningSequence({ sceneBg, locationLabel, locationPhase,
   }, [onDone]);
 
   const reelArt = TITLE_BG;
-  const cafeArt = LOCATION_IMAGES['喫茶店']?.day ?? TITLE_BG;
-  const classArt = LOCATION_IMAGES['教室']?.day ?? TITLE_BG;
-  const shrineArt = LOCATION_IMAGES['参道']?.night ?? TITLE_BG;
-  const stageArt = sceneBg ?? LOCATION_IMAGES['公寓一室']?.night ?? TITLE_BG;
+  const officeArt = LOCATION_IMAGES['暮川事务所/一楼事务所']?.day ?? TITLE_BG;
+  const cafeArt = LOCATION_IMAGES['温绫的咖啡馆/吧台']?.day ?? TITLE_BG;
+  const shrineArt = LOCATION_IMAGES['公园/旧神社']?.night ?? TITLE_BG;
+  const flowerArt = LOCATION_IMAGES['界境裂痕/白桔梗花境']?.night ?? TITLE_BG;
+  const stageArt = sceneBg ?? officeArt;
 
   const chapterTitle = locationLabel || '初章';
 
@@ -69,7 +70,7 @@ export default function OpeningSequence({ sceneBg, locationLabel, locationPhase,
         <span className="koi-galop__hairline koi-galop__hairline--bot" />
       </div>
 
-      {/* 3. 第二幕：五位女主角色印象色丝带（心春/枫/灯/澄子/涟，0.84s–1.62s） */}
+      {/* 3. 第二幕：五位女主角色印象色丝带（0.84s–1.62s） */}
       <div className="koi-galop__ribbons" aria-hidden>
         {ARCHIVE_MEMBERS.map((member, idx) => (
           <span
@@ -86,7 +87,7 @@ export default function OpeningSequence({ sceneBg, locationLabel, locationPhase,
       {/* 4. 第二幕：四片真实场景棱镜回忆碎窗（借鉴《无忧梦呓》碎镜，配精细珍珠/暖金矢量边） */}
       <div className="koi-galop__shards" aria-hidden>
         <div className="koi-galop__shard koi-galop__shard--main">
-          <div className="koi-galop__shard-art" style={{ backgroundImage: `url(${stageArt})` }} />
+          <div className="koi-galop__shard-art" style={{ backgroundImage: `url(${officeArt})` }} />
           <svg className="koi-galop__shard-rim" viewBox="0 0 100 100" preserveAspectRatio="none">
             <polygon
               points="50,15 76,50 50,85 24,50"
@@ -99,7 +100,7 @@ export default function OpeningSequence({ sceneBg, locationLabel, locationPhase,
         </div>
 
         <div className="koi-galop__shard koi-galop__shard--tr">
-          <div className="koi-galop__shard-art" style={{ backgroundImage: `url(${classArt})` }} />
+          <div className="koi-galop__shard-art" style={{ backgroundImage: `url(${flowerArt})` }} />
           <svg className="koi-galop__shard-rim" viewBox="0 0 100 100" preserveAspectRatio="none">
             <polygon
               points="57,10 91,8 84,46 61,39"
@@ -143,7 +144,7 @@ export default function OpeningSequence({ sceneBg, locationLabel, locationPhase,
       <div className="koi-galop__veil-sweep" aria-hidden />
 
       {/* 6. 第三幕：剧场级 Galgame 序幕章卡（浮于首幕实景柔暗幕之上，1.94s–2.98s） */}
-      <div className="koi-galop__card-scrim" aria-hidden />
+      <div className="koi-galop__card-scrim" style={{ '--galop-scene': 'url(' + stageArt + ')' } as CSSProperties} aria-hidden />
       <div className="koi-galop__card" aria-hidden>
         <span className="koi-galop__eyebrow">序幕</span>
         <div className="koi-galop__divider">

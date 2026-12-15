@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { detectBattleState } from '../battle/state.ts';
 import { extractOptions, extractPlayable, parseScript, stripThinking } from './parser.ts';
 
 let passed = 0;
@@ -14,9 +15,9 @@ const fullSample = `<think>
 
 <content>
 [scene:住宅/公寓一室-夜]
-心春[担心]:"哥哥，你回来得好晚。"
+林栖[担心]:"哥哥，你回来得好晚。"
 <user>:"路上遇到点事。"
-心春[平静]:*他肯定又在查那件事。*
+林栖[平静]:*他肯定又在查那件事。*
 窗外的雨还在下，公寓里只开着一盏灯。
 </content>`;
 
@@ -75,16 +76,16 @@ test('小说体引号对白按上下文补说话人', () => {
   const raw = `[scene:住宅/客厅-夜]
 桐谷朔停下脚步，向她打了声招呼。
 “你好。”
-<!--speaker:心春-->
+<!--speaker:林栖-->
 “桐谷同学。”`;
   const lines = parseScript(raw, {
-    names: ['桐谷朔', '心春'],
+    names: ['桐谷朔', '林栖'],
     defaultSpeaker: '桐谷朔',
   });
   const dialogs = lines.filter(line => line.type === 'dialog');
   assert.equal(dialogs.length, 2);
   assert.equal(dialogs[0].speaker, '桐谷朔');
-  assert.equal(dialogs[1].speaker, '心春');
+  assert.equal(dialogs[1].speaker, '林栖');
 });
 
 test('基础四类行 + 场景继承', () => {
@@ -94,7 +95,7 @@ test('基础四类行 + 场景继承', () => {
 
   assert.deepEqual(lines[0], {
     type: 'dialog',
-    speaker: '心春',
+    speaker: '林栖',
     emotion: '担心',
     text: '哥哥，你回来得好晚。',
     location: { path: '住宅/公寓一室', displayName: '公寓一室', phase: '夜' },
@@ -105,7 +106,7 @@ test('基础四类行 + 场景继承', () => {
   assert.equal(lines[1].text, '路上遇到点事。');
 
   assert.equal(lines[2].type, 'thought');
-  assert.equal(lines[2].speaker, '心春');
+  assert.equal(lines[2].speaker, '林栖');
   assert.equal(lines[2].emotion, '平静');
   assert.equal(lines[2].text, '他肯定又在查那件事。');
 
@@ -122,9 +123,9 @@ test('基础四类行 + 场景继承', () => {
 test('场景切换后新行使用新场景', () => {
   const raw = `<content>
 [scene:住宅/公寓一室-夜]
-心春[担心]:"早点睡。"
+林栖[担心]:"早点睡。"
 [scene:店/便利店-昼]
-涟[疲惫]:"欢迎光临。"
+温绫[疲惫]:"欢迎光临。"
 </content>`;
   const lines = parseScript(raw);
   assert.equal(lines[0].location?.path, '住宅/公寓一室');
@@ -155,14 +156,14 @@ test('旁白里的引号台词不误判为对话', () => {
 });
 
 test('空行与纯空白被跳过', () => {
-  const raw = '<content>\n\n   \n[scene:学校/教室-昼]\n\n心春[平静]:"上课了。"\n</content>';
+  const raw = '<content>\n\n   \n[scene:学校/教室-昼]\n\n林栖[平静]:"上课了。"\n</content>';
   const lines = parseScript(raw);
   assert.equal(lines.length, 1);
 });
 
 test('抽 <options> 块：四条、前缀剥净、不进正文', () => {
   const raw = `<content>
-心春[担心]:"哥哥，你回来得好晚。"
+林栖[担心]:"哥哥，你回来得好晚。"
 <options>
 >选项一：走过去拍拍她的头。
 >选项二：先把伞收好，再回答。
@@ -240,21 +241,21 @@ test('<options> 里全是思维链（无前缀）时不产选项', () => {
 
 test('漏掉 </options> 时不污染正文，选项仍能解析', () => {
   const raw = `<content>
-心春点了点头。
+林栖点了点头。
 <options>
 >选项一：去便利店看看。
 >选项二：留在公寓等她。
 </content>`;
   const lines = parseScript(raw);
   assert.equal(lines.length, 1);
-  assert.equal(lines[0].text, '心春点了点头。');
+  assert.equal(lines[0].text, '林栖点了点头。');
   assert.equal(extractOptions(raw).length, 2);
 });
 
 test('思维链标签大小写不一致也剥得掉', () => {
-  const raw = '<content><Think>内部推理</think>心春[平静]:"走吧。"</content>';
+  const raw = '<content><Think>内部推理</think>林栖[平静]:"走吧。"</content>';
   const [line] = parseScript(raw);
-  assert.equal(line.speaker, '心春');
+  assert.equal(line.speaker, '林栖');
   assert.ok(!line.text.includes('内部推理'));
 });
 
@@ -285,10 +286,10 @@ test('思维链里写了 <options> 字面量时不会吞掉正文与真选项', 
 });
 
 test('konatan_planning 不带波浪号时也能剥', () => {
-  const raw = '<konatan_planning>内部计划</konatan_planning><content>心春点了点头。</content>';
+  const raw = '<konatan_planning>内部计划</konatan_planning><content>林栖点了点头。</content>';
   const lines = parseScript(raw);
   assert.equal(lines.length, 1);
-  assert.equal(lines[0].text, '心春点了点头。');
+  assert.equal(lines[0].text, '林栖点了点头。');
 });
 
 test('正文提到 <options> 字面量但真的没有选项时不产选项', () => {
@@ -299,7 +300,7 @@ test('正文提到 <options> 字面量但真的没有选项时不产选项', () 
 });
 
 test('楼层标记（第2楼）整行被丢弃', () => {
-  const raw = '<content>（第2楼）\n心春点了点头。\n【第3楼】\n她转过身。\n第 4 层\n走廊空了。</content>';
+  const raw = '<content>（第2楼）\n林栖点了点头。\n【第3楼】\n她转过身。\n第 4 层\n走廊空了。</content>';
   const lines = parseScript(raw);
   assert.equal(lines.length, 3);
   assert.ok(!lines.some(line => /第\s*\d+\s*[楼层層]/.test(line.text)));
@@ -307,84 +308,174 @@ test('楼层标记（第2楼）整行被丢弃', () => {
 
 test('引号对白推断不出说话人时留空，不挂默认名', () => {
   const raw = '<content>走廊里没有开灯。\n"你好。"</content>';
-  const lines = parseScript(raw, { names: ['心春'], defaultSpeaker: '' });
+  const lines = parseScript(raw, { names: ['林栖'], defaultSpeaker: '' });
   assert.equal(lines[1].type, 'dialog');
   assert.equal(lines[1].speaker, undefined);
 });
 
 test('正文提到卡名不会把后续对白全标成卡名', () => {
-  const raw = '<content>她低声提起恋喰者这个词。\n"你好。"\n"请进。"</content>';
-  // 关键：names 里没有卡名（恋喰者），所以不会被 findMentioned 捕获
-  const lines = parseScript(raw, { names: ['心春'], defaultSpeaker: '' });
+  const raw = '<content>她低声提起守境夜行录这个词。\n"你好。"\n"请进。"</content>';
+  // 关键：names 里没有卡名（守境夜行录），所以不会被 findMentioned 捕获
+  const lines = parseScript(raw, { names: ['林栖'], defaultSpeaker: '' });
   assert.equal(lines[1].speaker, undefined);
   assert.equal(lines[2].speaker, undefined);
 });
 
 test('给出了默认说话人时，推断失败才回落到它', () => {
   const raw = '<content>门开着。\n"进来吧。"</content>';
-  const lines = parseScript(raw, { names: ['心春'], defaultSpeaker: '何清' });
+  const lines = parseScript(raw, { names: ['林栖'], defaultSpeaker: '何清' });
   assert.equal(lines[1].speaker, '何清');
 });
 
 test('同一角色的全名与简称归一到同一个名字', () => {
   const raw = `<content>
-澄子[平静]:"你来了。"
-七海澄子[平静]:"坐吧。"
-澄子[平静]:"喝茶吗？"
+霜序[平静]:"你来了。"
+谢霜序[平静]:"坐吧。"
+霜序[平静]:"喝茶吗？"
 </content>`;
-  const lines = parseScript(raw, { aliases: { 澄子: '七海澄子' } });
+  const lines = parseScript(raw, { aliases: { 霜序: '谢霜序' } });
   assert.deepEqual(
     lines.map(line => line.speaker),
-    ['七海澄子', '七海澄子', '七海澄子'],
+    ['谢霜序', '谢霜序', '谢霜序'],
   );
 });
 
 test('小说体推断出来的简称也会归一', () => {
-  const raw = '<content>澄子抬起头，把杯子推过来。\n"你来了。"</content>';
+  const raw = '<content>霜序抬起头，把杯子推过来。\n"你来了。"</content>';
   const lines = parseScript(raw, {
-    names: ['七海澄子', '澄子'],
-    aliases: { 澄子: '七海澄子' },
+    names: ['谢霜序', '霜序'],
+    aliases: { 霜序: '谢霜序' },
   });
-  assert.equal(lines[1].speaker, '七海澄子');
+  assert.equal(lines[1].speaker, '谢霜序');
 });
 
 test('归一后说话人集合只剩一个键（立绘不会出两套）', () => {
   const raw = `<content>
-澄子[平静]:"嗯。"
-七海澄子[平静]:"……"
-澄子[平静]:"走吧。"
+霜序[平静]:"嗯。"
+谢霜序[平静]:"……"
+霜序[平静]:"走吧。"
 </content>`;
-  const lines = parseScript(raw, { aliases: { 澄子: '七海澄子' } });
+  const lines = parseScript(raw, { aliases: { 霜序: '谢霜序' } });
   const unique = new Set(lines.map(line => line.speaker).filter(Boolean));
   assert.equal(unique.size, 1);
 });
 
 test('名字:"台词"（无情绪标签）且名字已知 → 精确识别并归一', () => {
-  const raw = '<content>澄子:"你来了。"</content>';
+  const raw = '<content>霜序:"你来了。"</content>';
   const lines = parseScript(raw, {
-    names: ['七海澄子', '澄子'],
-    aliases: { 澄子: '七海澄子' },
+    names: ['谢霜序', '霜序'],
+    aliases: { 霜序: '谢霜序' },
   });
   assert.equal(lines[0].type, 'dialog');
-  assert.equal(lines[0].speaker, '七海澄子');
+  assert.equal(lines[0].speaker, '谢霜序');
 });
 
 test('未知名字的 名字:"台词" 不当说话人', () => {
   const raw = '<content>注意:"别碰那个。"</content>';
-  const lines = parseScript(raw, { names: ['心春'], aliases: {} });
+  const lines = parseScript(raw, { names: ['林栖'], aliases: {} });
   assert.equal(lines[0].type, 'narrator');
 });
 
 test('[人物:名字]"台词" 精确取说话人并归一', () => {
   const raw = `<content>
-[人物:澄子]“你来了。”
-[人物:七海澄子]：“坐吧。”
+[人物:霜序]“你来了。”
+[人物:谢霜序]：“坐吧。”
 </content>`;
-  const lines = parseScript(raw, { aliases: { 澄子: '七海澄子' } });
+  const lines = parseScript(raw, { aliases: { 霜序: '谢霜序' } });
   assert.equal(lines.length, 2);
   assert.equal(lines[0].type, 'dialog');
-  assert.equal(lines[0].speaker, '七海澄子');
-  assert.equal(lines[1].speaker, '七海澄子');
+  assert.equal(lines[0].speaker, '谢霜序');
+  assert.equal(lines[1].speaker, '谢霜序');
+});
+
+test('战斗标签进入，优先采用标签里的敌方名称', () => {
+  const state = detectBattleState('[combat:start|裂隙妖影]\n敌方名称：旧敌人\n敌方弱点：雷击');
+  assert.deepEqual(state, {
+    signal: true, enemyName: '裂隙妖影', weakness: '雷击', highThreat: false, exitOutcome: 'victory',
+  });
+});
+
+test('讨伐完成优先于战后提到的进战标记', () => {
+  const state = detectBattleState('【讨伐成功】\n【重击】已被封住。\n敌方护盾：无');
+  assert.equal(state.signal, false);
+  assert.equal(state.exitOutcome, 'victory');
+});
+
+test('撤离中英文协议和非战斗意图', () => {
+  for (const raw of ['【撤离成功】', '[battle:end|retreat]', '下回合意图：非战斗状态 · 暂避']) {
+    assert.equal(detectBattleState(raw).signal, false);
+    assert.equal(detectBattleState(raw).exitOutcome, 'disengage');
+  }
+});
+
+test('JSONPatch 布尔值覆盖正文，保留显式未知弱点与结构化退出意图', () => {
+  const raw = `<JSONPatch>[
+    {"op":"replace","path":"/战局/战斗中","value":false},
+    {"op":"replace","path":"/战局/敌方名称","value":"迷雾"},
+    {"op":"replace","path":"/战局/敌方弱点","value":"未勘破"},
+    {"op":"replace","path":"/战局/下回合意图","value":"安全脱身"}
+  ]</JSONPatch>【进入战斗】\n敌方弱点：雷击`;
+  assert.deepEqual(detectBattleState(raw), {
+    signal: false, enemyName: '迷雾', weakness: null, highThreat: false, exitOutcome: 'disengage',
+  });
+});
+
+test('结构化进战覆盖正文结束标记，高危意图来自变量块', () => {
+  const raw = '<UpdateVariable>{"battle":{"active":true,"nextIntent":"蓄力抹杀","weakness":"冰"}}</UpdateVariable>【战斗结束】';
+  const state = detectBattleState(raw);
+  assert.equal(state.signal, true);
+  assert.equal(state.highThreat, true);
+  assert.equal(state.weakness, '冰');
+});
+
+test('独立读取思维链中的变量块，忽略其中的非结构化描述', () => {
+  const raw = '<konatan_planning~>蓄力、撤离、【遭遇战】<UpdateVariable><JSONPatch>[{"path":"/battle/active","op":"add","value":true}]</JSONPatch></UpdateVariable></konatan_planning~><content>安静的路口。</content>';
+  assert.deepEqual(detectBattleState(raw), {
+    signal: true, enemyName: '未知目标', weakness: null, highThreat: false, exitOutcome: 'victory',
+  });
+});
+
+test('旧 UpdateVariable 调用只读字面量，并采用最后一次更新', () => {
+  const raw = '<UpdateVariable>_.set("战局.战斗中", false, true); _.set("战局.敌方名称", "影侍"); _.set("battle/active", false);</UpdateVariable>';
+  assert.equal(detectBattleState(raw).signal, false);
+  assert.equal(detectBattleState(raw).enemyName, '影侍');
+});
+
+test('无有效战斗信号时维持上一态', () => {
+  for (const raw of [
+    '日常街景，远处传来笑声。',
+    '<think>【战斗开始】</think><analysis>下回合意图：蓄力</analysis><thinking>【遭遇战】</thinking>午饭时间。',
+    '<konatan_planning~>【遭遇战】与敌方护盾：无</konatan_planning~>午饭时间。',
+    '<JSONPatch>{"battle/active":"false"}</JSONPatch>安静的路口。',
+    '<options>下回合意图：蓄力</options>午饭时间。',
+  ]) assert.equal(detectBattleState(raw).signal, null);
+});
+
+test('正文护盾、近战标记和高危意图均可识别，弱点无时返回 null', () => {
+  assert.equal(detectBattleState('敌方护盾：满').signal, true);
+  assert.equal(detectBattleState('下回合意图：').signal, true);
+  assert.equal(detectBattleState('【破防僵直】').signal, true);
+  const state = detectBattleState('下回合意图：致命重击\n敌方：夜巡者\n敌方弱点：无');
+  assert.equal(state.signal, true);
+  assert.equal(state.highThreat, true);
+  assert.equal(state.enemyName, '夜巡者');
+  assert.equal(state.weakness, null);
+});
+
+test('变量协议只供状态提取，不进入播放正文', () => {
+  const raw = '<content>雨停了。<JSONPatch>{"battle/active":true}</JSONPatch></content><UpdateVariable>隐藏</UpdateVariable>';
+  assert.equal(extractPlayable(raw), '雨停了。');
+  assert.equal(detectBattleState(raw).signal, true);
+});
+
+test('守境 MVU 更新块中的伪正文和伪选项均不进入播放器', () => {
+  for (const tag of ['UpdateVariable', 'updatevariable', 'VariableUpdate', 'Analysis', 'JSONPatch', 'json_patch']) {
+    const hidden = '<' + tag + '><content>模型内部记录</content>\n<options>\n选项一：伪选项\n选项二：伪选项二\n</options></' + tag + '>';
+    const raw = hidden + '\n<content>林栖[平静]:"茶还热。"</content>\n<options>\n选项一：接过热茶\n选项二：查看信封\n</options>';
+    assert.deepEqual(parseScript(raw).map(line => line.text), ['茶还热。'], tag);
+    assert.deepEqual(extractOptions(raw), ['接过热茶', '查看信封'], tag);
+    assert.deepEqual(extractOptions('<options>\n选项一：接过热茶\n' + hidden + '\n选项二：查看信封\n</options>'), ['接过热茶', '查看信封'], tag);
+  }
 });
 
 console.log(`\n${passed} passed`);

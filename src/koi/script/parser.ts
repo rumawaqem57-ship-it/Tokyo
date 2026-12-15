@@ -38,6 +38,7 @@ export function stripThinking(raw: string): string {
 }
 
 const CONTENT_BLOCK_RE = /<content>([\s\S]*?)<\/content>/gi;
+export const VARIABLE_BLOCK_RE = /<(JSONPatch|json_patch|UpdateVariable|VariableUpdate)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
 
 /** 预设的演出层标签：这些块不属于正文，整块丢弃。 */
 const NON_BODY_BLOCKS = [
@@ -52,6 +53,12 @@ const NON_BODY_BLOCKS = [
   'progress',
   'details',
   'summary',
+  'UpdateVariable',
+  'updatevariable',
+  'VariableUpdate',
+  'Analysis',
+  'JSONPatch',
+  'json_patch',
   'IzumiEdit',
   'konatan_chat',
   'konatan_planning',
@@ -160,7 +167,7 @@ function extractJsonContent(raw: string): string | null {
  * - 没有：先看是不是工具调用 JSON，再降级为「剥完思维链的全文」。
  */
 export function extractPlayable(raw: string): string {
-  const cleaned = stripOuterFence(stripThinking(raw));
+  const cleaned = stripOuterFence(stripMetaBlocks(raw.replace(VARIABLE_BLOCK_RE, '')));
   const jsonContent = cleaned.includes('<content>') ? null : extractJsonContent(cleaned);
   const source = jsonContent ?? cleaned;
   const blocks: string[] = [];
@@ -223,7 +230,7 @@ function cleanOptionLine(line: string): string {
  */
 export function extractOptions(raw: string): string[] {
   // 先剥思维链/规划块：里面可能写着「<options>（4つの選択肢）を配置する。」
-  const source = stripMetaBlocks(raw);
+  const source = stripMetaBlocks(raw.replace(VARIABLE_BLOCK_RE, ''));
 
   const collectPrefixed = (body: string): string[] =>
     body
@@ -508,7 +515,7 @@ export function parseScript(raw: string, options: ParseOptions = {}): ScriptLine
       const speaker =
         pendingSpeaker ||
         inferSpeaker(quoteOnly[1], lastMentioned, lastSpeaker, defaultSpeaker, names, canon);
-      // 推断不出就留空 —— 不显示名字牌，好过挂一个错的（曾把卡名「恋喰者」当说话人）
+      // 推断不出就留空 —— 不显示名字牌，好过挂一个错的
       const resolved = speaker || defaultSpeaker || '';
       lines.push({
         type: 'dialog',

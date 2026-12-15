@@ -5,10 +5,11 @@ import { imagesFor, themeFor } from './locations';
 interface Props {
   location?: SceneLocation;
   playerName?: string;
+  deferPreload?: boolean;
 }
 
 /** 场景背景：优先用图床直链；没有图就退回昼夜渐变。 */
-export default function SceneBackground({ location, playerName }: Props) {
+export default function SceneBackground({ location, playerName, deferPreload }: Props) {
   const theme = themeFor(location, playerName);
   const images = imagesFor(location, playerName);
   const phase = location?.phase ?? '昼';
@@ -17,12 +18,13 @@ export default function SceneBackground({ location, playerName }: Props) {
 
   // 预加载昼/夜两张，切换场景时不闪空白
   useEffect(() => {
+    if (deferPreload) return;
     for (const url of [images.day, images.night]) {
       if (!url) continue;
       const img = new Image();
       img.src = url;
     }
-  }, [images.day, images.night]);
+  }, [images.day, images.night, deferPreload]);
 
   const layerStyle = image
     ? {

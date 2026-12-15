@@ -1,30 +1,122 @@
 export interface CharacterMeta {
   name: string;
-  /** 身份短标签，占位立绘上显示 */
+  slug: 'linqi' | 'xieshuangxu' | 'wenling' | 'jiangmian' | 'jiangwanzhao';
   role: string;
-  /** 占位色（有正式立绘后只留作界面点缀） */
+  style: string;
+  identity: string;
+  weakness: string;
   color: string;
-  /** 占位立绘上的大字 */
   initial: string;
+  portrait: string;
+  truePortrait: string;
 }
 
-function meta(name: string, role: string, color: string, initial: string): CharacterMeta {
-  return { name, role, color, initial };
+export type ExpressionKey =
+  | 'default'
+  | 'happy'
+  | 'angry'
+  | 'surprised'
+  | 'jealous'
+  | 'shy'
+  | 'sad'
+  | 'scared'
+  | 'disgust';
+
+const PORTRAIT_ROOT = 'https://cdn.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@main/assets/portraits/';
+
+const EMOTION_MAP: Record<string, ExpressionKey> = {
+  默认: 'default',
+  平静: 'default',
+  冷静: 'default',
+  开心: 'happy',
+  高兴: 'happy',
+  微笑: 'happy',
+  温柔: 'happy',
+  生气: 'angry',
+  愤怒: 'angry',
+  惊讶: 'surprised',
+  震惊: 'surprised',
+  吃醋: 'jealous',
+  害羞: 'shy',
+  脸红: 'shy',
+  犹豫: 'shy',
+  伤心: 'sad',
+  难过: 'sad',
+  担忧: 'sad',
+  低落: 'sad',
+  害怕: 'scared',
+  紧张: 'scared',
+  慌张: 'scared',
+  嫌弃: 'disgust',
+  无语: 'disgust',
+};
+
+export function resolveExpressionKey(emotion?: string): ExpressionKey {
+  if (!emotion) return 'default';
+  const clean = emotion.trim();
+  if (Object.hasOwn(EMOTION_MAP, clean)) return EMOTION_MAP[clean];
+  for (const [token, key] of Object.entries(EMOTION_MAP)) {
+    if (clean.includes(token)) return key;
+  }
+  return 'default';
 }
 
-/**
- * 角色表。key 同时接受全名与短名——世界书变量里写「藤枝心春」，
- * 正文台词里常写「心春」；解析器按原样保留说话人，这里负责兜住两种写法。
- */
-export const CHARACTERS: Record<string, CharacterMeta> = {
-  藤枝心春: meta('藤枝心春', '义妹', '#dd7a5f', '心'),
-  心春: meta('藤枝心春', '义妹', '#dd7a5f', '心'),
-  早瀬枫: meta('早瀬枫', '邻居', '#e0a95f', '枫'),
-  枫: meta('早瀬枫', '邻居', '#e0a95f', '枫'),
-  白瀬灯: meta('白瀬灯', '青梅', '#4f8a90', '灯'),
-  灯: meta('白瀬灯', '青梅', '#4f8a90', '灯'),
-  七海澄子: meta('七海澄子', '讲师', '#6f7fae', '澄'),
-  澄子: meta('七海澄子', '讲师', '#6f7fae', '澄'),
-  黒川涟: meta('黒川涟', '夜班', '#95749f', '涟'),
-  涟: meta('黒川涟', '夜班', '#95749f', '涟'),
+export function portraitFor(
+  meta: CharacterMeta,
+  emotion?: string,
+  options?: { trueForm?: boolean },
+): string {
+  if (options?.trueForm) return meta.truePortrait;
+  const key = resolveExpressionKey(emotion);
+  return `${PORTRAIT_ROOT}${meta.slug}/${key}.webp`;
+}
+
+export const HEROINES = {
+  林栖: {
+    name: '林栖', slug: 'linqi', role: '义妹 · 福运庇护', style: '福运庇护', identity: '文学院走读生',
+    weakness: '福运', color: '#d9785f', initial: '栖',
+    portrait: PORTRAIT_ROOT + 'linqi/default.webp',
+    truePortrait: PORTRAIT_ROOT + 'linqi/true.webp',
+  },
+  谢霜序: {
+    name: '谢霜序', slug: 'xieshuangxu', role: '鉴古 · 叠霜引爆', style: '叠霜引爆', identity: '古物鉴定师兼悬赏猎人',
+    weakness: '极寒', color: '#6c9db5', initial: '霜',
+    portrait: PORTRAIT_ROOT + 'xieshuangxu/default.webp',
+    truePortrait: PORTRAIT_ROOT + 'xieshuangxu/true.webp',
+  },
+  温绫: {
+    name: '温绫', slug: 'wenling', role: '店长 · 盖伏反制', style: '盖伏反制', identity: '织语咖啡馆老板娘',
+    weakness: '丝缚', color: '#9c6b4e', initial: '绫',
+    portrait: PORTRAIT_ROOT + 'wenling/default.webp',
+    truePortrait: PORTRAIT_ROOT + 'wenling/true.webp',
+  },
+  姜眠: {
+    name: '姜眠', slug: 'jiangmian', role: '贝斯 · 尾击拆械', style: '尾击拆械', identity: '夜巡线贝斯手',
+    weakness: '极速', color: '#c99b52', initial: '眠',
+    portrait: PORTRAIT_ROOT + 'jiangmian/default.webp',
+    truePortrait: PORTRAIT_ROOT + 'jiangmian/true.webp',
+  },
+  江晚照: {
+    name: '江晚照', slug: 'jiangwanzhao', role: '修书 · 般若卖蚀', style: '般若卖蚀', identity: '古籍书画修补师',
+    weakness: '破魔', color: '#866e94', initial: '照',
+    portrait: PORTRAIT_ROOT + 'jiangwanzhao/default.webp',
+    truePortrait: PORTRAIT_ROOT + 'jiangwanzhao/true.webp',
+  },
+} as const satisfies Record<string, CharacterMeta>;
+
+export type HeroId = keyof typeof HEROINES;
+export const HERO_IDS = Object.keys(HEROINES) as HeroId[];
+export const CHARACTER_ALIASES: Record<string, HeroId> = {
+  阿栖: '林栖', 霜序: '谢霜序', 谢小姐: '谢霜序', 温绫姐: '温绫',
+  阿眠: '姜眠', 晚照: '江晚照', 江姐: '江晚照',
+};
+
+export function canonicalHero(name: string): HeroId | undefined {
+  if (Object.hasOwn(HEROINES, name)) return name as HeroId;
+  return Object.hasOwn(CHARACTER_ALIASES, name) ? CHARACTER_ALIASES[name] : undefined;
+}
+
+export const CHARACTERS: Record<string, CharacterMeta | undefined> = {
+  ...HEROINES,
+  ...Object.fromEntries(Object.entries(CHARACTER_ALIASES).map(([alias, name]) => [alias, HEROINES[name]])),
 };

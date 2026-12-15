@@ -1,4 +1,5 @@
 import { useState, type CSSProperties } from 'react';
+import { playSfx } from '../audio';
 import {
   AUTO_LABEL,
   SPEED_LABEL,
@@ -34,7 +35,10 @@ function Segmented<T extends string>({ value, options, onChange }: SegmentedProp
           role="radio"
           aria-checked={optionValue === value}
           className={optionValue === value ? 'is-active' : ''}
-          onClick={() => onChange(optionValue)}
+          onClick={() => {
+            playSfx('click');
+            onChange(optionValue);
+          }}
         >
           {label}
         </button>
@@ -71,7 +75,10 @@ export default function SettingsPanel({ settings, onChange, onClose, onHome }: P
               type="button"
               className={tab === value ? 'is-active' : ''}
               aria-pressed={tab === value}
-              onClick={() => setTab(value)}
+              onClick={() => {
+                playSfx('click');
+                setTab(value);
+              }}
             >
               {label}
             </button>
@@ -198,7 +205,7 @@ export default function SettingsPanel({ settings, onChange, onClose, onHome }: P
               <div className="koi-settings__group koi-settings__group--row">
                 <div>
                   <p className="koi-settings__group-title">地点环境音</p>
-                  <p className="koi-settings__desc">按地点与昼夜切换：空调、虫鸣、冰柜、蒸汽、风铃等。</p>
+                  <p className="koi-settings__desc">按地点与昼夜柔和切换：室内暖风、夜雨轻叩、林间微风、远街与铜风铃等。</p>
                 </div>
                 <button
                   type="button"

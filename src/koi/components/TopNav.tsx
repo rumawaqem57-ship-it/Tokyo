@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import { playSfx } from '../audio';
 
 interface Props {
   onArchive: () => void;
+  onHunter: () => void;
   onChapters: () => void;
   onRegenerate: () => void;
   onFullscreen: () => void;
@@ -13,12 +15,19 @@ interface Props {
  * - 一体式深炭直角几何条 + 1px 细线分割 + 悬停直角标签提示；
  * - 电脑端按钮放大至 52×48px（图标 21px），大方易点。
  */
-export default function TopNav({ onArchive, onChapters, onRegenerate, onFullscreen, onSettings }: Props) {
+export default function TopNav({ onArchive, onHunter, onChapters, onRegenerate, onFullscreen, onSettings }: Props) {
   const [open, setOpen] = useState(true);
 
   return (
-    <div className={`koi-nav ${open ? 'is-open' : 'is-collapsed'}`} onClick={event => event.stopPropagation()}>
-      <div className="koi-nav__strip" aria-hidden={!open}>
+    <div
+      className={`koi-nav ${open ? 'is-open' : 'is-collapsed'}`}
+      onClick={event => {
+        event.stopPropagation();
+        if ((event.target as HTMLElement).closest('button')) playSfx('click');
+      }}
+    >
+      <div className="koi-nav__strip" inert={!open}>
+        <button type="button" className="koi-nav__btn koi-nav__hunter" onClick={onHunter}>守境手帐</button>
         <button type="button" className="koi-nav__btn" aria-label="角色档案" data-tip="角色档案" onClick={onArchive}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" aria-hidden>
             <circle cx="9" cy="8" r="3" />

@@ -7,6 +7,7 @@ interface Props {
   index: number;
   total: number;
   cps: number;
+  paused?: boolean;
   skipRef: MutableRefObject<boolean>;
   onTypingChange: (typing: boolean) => void;
 }
@@ -17,7 +18,7 @@ interface Props {
  * - 旁白模式自动隐藏说话人铭牌，切为纯净叙事排版；
  * - 深炭半透明底板确保白天/亮背景与夜景下均高对比易读。
  */
-export default function DialogueBox({ line, index, total, cps, skipRef, onTypingChange }: Props) {
+export default function DialogueBox({ line, index, total, cps, paused, skipRef, onTypingChange }: Props) {
   const isNarrator = line.type === 'narrator';
   const isUser = line.speaker === '<user>';
   const displayName = isUser ? '你' : line.speaker;
@@ -44,7 +45,15 @@ export default function DialogueBox({ line, index, total, cps, skipRef, onTyping
 
       <div className="koi-dialog__body">
         <p className={`koi-dialog__text ${line.type === 'thought' ? 'is-thought' : ''}`}>
-          <TypingText key={index} text={line.text} cps={cps} skipRef={skipRef} onTypingChange={onTypingChange} />
+          <TypingText
+            key={index}
+            text={line.text}
+            cps={cps}
+            paused={paused}
+            speaker={isNarrator ? undefined : displayName}
+            skipRef={skipRef}
+            onTypingChange={onTypingChange}
+          />
         </p>
         <span className="koi-dialog__next" aria-hidden />
       </div>

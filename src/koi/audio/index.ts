@@ -22,17 +22,26 @@ export type { AmbienceKey, BgmMood, SfxName };
 
 export { playSfx, setGenerating, setAmbience, setBgmMood, suspendAll, resumeAll };
 
-/** 地点主题 label → 环境音（昼 / 夜）。 */
+/** 地点主题 label → 环境音（昼 / 夜）。覆盖原 koi 与《守境夜行录》全部主题地点。 */
 const LABEL_AMBIENCE: Record<string, [AmbienceKey, AmbienceKey]> = {
   公寓: ['apartment-day', 'apartment-night'],
+  江晚照的公寓: ['apartment-day', 'apartment-night'],
+  暮川事务所: ['cafe-day', 'apartment-night'],
   大学: ['school-day', 'classroom-night'],
+  废弃疗养院: ['classroom-night', 'classroom-night'],
   便利店: ['store-day', 'store-night'],
+  商店街: ['street-day', 'store-night'],
   咖啡馆: ['cafe-day', 'cafe-night'],
+  温绫的咖啡馆: ['cafe-day', 'cafe-night'],
   家庭餐厅: ['restaurant-day', 'restaurant-night'],
   研究室: ['lab', 'lab'],
   活动室: ['club', 'club'],
   网吧: ['netcafe', 'netcafe'],
   神社: ['shrine-day', 'shrine-night'],
+  旧神社: ['shrine-day', 'shrine-night'],
+  公园: ['shrine-day', 'shrine-night'],
+  界境裂痕: ['shrine-night', 'shrine-night'],
+  车站: ['street-day', 'street-night'],
   街景: ['street-day', 'street-night'],
 };
 
@@ -41,7 +50,8 @@ export function ambienceForThemeLabel(label: string, phase?: ScenePhase): Ambien
   return phase === '夜' ? pair[1] : pair[0];
 }
 
-export function moodForPhase(phase?: ScenePhase): BgmMood {
+export function moodForPhase(phase?: ScenePhase, inCombat = false): BgmMood {
+  if (inCombat) return 'tension';
   return phase === '夜' ? 'daily-night' : 'daily-day';
 }
 

@@ -60,12 +60,24 @@ export default function App() {
   }, [view]);
 
   useEffect(() => {
+    const onFirstGesture = () => {
+      unlockAudio();
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
+    };
+    window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+    window.addEventListener('keydown', onFirstGesture);
+
     const onVisible = () => {
       if (document.hidden) suspendAll();
       else resumeAll();
     };
     document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   const updateSettings = useCallback((patch: Partial<KoiSettings>) => {

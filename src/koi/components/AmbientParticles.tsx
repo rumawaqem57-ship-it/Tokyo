@@ -3,6 +3,7 @@ import { isLiteMode } from '../liteMode';
 
 interface Props {
   density?: number;
+  paused?: boolean;
   tone?: 'warm' | 'cool';
   className?: string;
 }
@@ -13,6 +14,7 @@ interface Props {
  */
 export const AmbientParticles = memo(function AmbientParticles({
   density = 26,
+  paused = false,
   tone = 'warm',
   className,
 }: Props) {
@@ -21,7 +23,7 @@ export const AmbientParticles = memo(function AmbientParticles({
   const lite = useRef(isLiteMode()).current;
 
   useEffect(() => {
-    if (lite) return;
+    if (lite || paused) return;
     const canvas = ref.current;
     if (!canvas) return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
@@ -84,7 +86,7 @@ export const AmbientParticles = memo(function AmbientParticles({
       cancelAnimationFrame(raf);
       observer.disconnect();
     };
-  }, [density, tone, lite]);
+  }, [density, tone, lite, paused]);
 
   if (lite) return null;
   return <canvas ref={ref} className={`koi-particles ${className ?? ''}`} aria-hidden />;

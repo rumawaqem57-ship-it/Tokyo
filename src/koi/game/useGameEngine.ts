@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { parseScript, stripThinking } from '../script/parser';
+import { parseScript, stripThinking, VARIABLE_BLOCK_RE } from '../script/parser';
 import type { ScriptLine } from '../script/types';
 import { SAMPLE_FLOOR } from '../playback/sample';
 import { getIframeEvents, getTavernEvents, getTavernFn, getSillyTavernContext } from './api';
 import { clearRerollGuard } from '../session';
-import { CHARACTERS } from '../playback/characters';
+import { CHARACTERS, CHARACTER_ALIASES } from '../playback/characters';
 
 export const STORY_EVENT = 'koi_story_updated';
 
@@ -20,7 +20,7 @@ export interface GameEngine {
   isGenerating: boolean;
   storyKey: string;
   error: string | null;
-  send: (text: string) => Promise<void>;
+  send: (text: string, structured?: boolean) => Promise<boolean>;
   reroll: () => Promise<void>;
   gotoFloor: (id: number) => Promise<void>;
   prevFloor: () => void;
@@ -66,7 +66,7 @@ export function useGameEngine(): GameEngine {
 
   // 小说体预设不给说话人；用已知角色名 + 玩家 persona 做上下文推断。
   // 注意：不能把 name2（角色卡名）当人名 —— 多角色剧情卡的卡名常是世界/组织名
-  //（本卡就是「恋喰者」），一旦进候选表，正文提到它就会把所有对白都标成它。
+
   const parseOptions = useMemo(() => {
     const context = getSillyTavernContext<{ name1?: string; name2?: string }>();
     const playerName = typeof context?.name1 === 'string' ? context.name1.trim() : '';
@@ -74,15 +74,10 @@ export function useGameEngine(): GameEngine {
     const names = [
       ...new Set([...Object.keys(CHARACTERS), usablePlayer].filter(Boolean)),
     ];
-    // 别名 → 正式名：正文里「澄子」「七海澄子」混着写，不折叠会在立绘/名牌上变成两个人
-    const aliases: Record<string, string> = {};
-    for (const [key, meta] of Object.entries(CHARACTERS)) {
-      if (key !== meta.name) aliases[key] = meta.name;
-    }
     return {
       names,
       defaultSpeaker: usablePlayer || undefined,
-      aliases,
+      aliases: CHARACTER_ALIASES,
     };
   }, []);
 
@@ -193,14 +188,15 @@ export function useGameEngine(): GameEngine {
   }, [reload]);
 
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, structured = false) => {
       const content = text.trim();
-      if (!content) return;
+      if (!content || generatingRef.current) return false;
       const slash = getTavernFn<(command: string) => Promise<any>>('triggerSlash');
       if (!slash) {
         setError('未连接酒馆：当前为本地演示');
-        return;
+        return false;
       }
+      setError(null);
       generatingRef.current = true;
       setIsGenerating(true);
       if (viewingRef.current == null && lastFloorId != null) {
@@ -208,15 +204,26 @@ export function useGameEngine(): GameEngine {
         setViewingFloorId(lastFloorId);
       }
       try {
-        await slash(`/send ${content}`);
+        const create = structured ? getTavernFn<(messages: { role: 'user'; message: string }[]) => Promise<void>>('createChatMessages') : null;
+        if (create) await create([{ role: 'user', message: content }]);
+        else await slash('/send ' + content);
         await slash('/trigger await=true');
+        if (!getIframeEvents()?.GENERATION_ENDED) {
+          generatingRef.current = false;
+          setIsGenerating(false);
+          viewingRef.current = null;
+          setViewingFloorId(null);
+          await reload(true);
+        }
+        return true;
       } catch (e) {
         generatingRef.current = false;
         setIsGenerating(false);
         setError(String(e));
+        return false;
       }
     },
-    [lastFloorId],
+    [lastFloorId, reload],
   );
 
   /** 重 roll：静默生成 + 原地替换，不触发酒馆重渲染（iframe 不会退出）。 */
@@ -293,13 +300,15 @@ export function useGameEngine(): GameEngine {
       if (!text.trim()) {
         throw new Error('AI 返回了空响应：generate 与 generateRaw 都没有拿到正文');
       }
-      const filtered = stripThinking(text).trim();
+      const variableBlocks = [...text.matchAll(VARIABLE_BLOCK_RE)].map(match => match[0]);
+      const filtered = stripThinking(text.replace(VARIABLE_BLOCK_RE, '')).trim();
       if (!filtered) throw new Error('AI 只返回了思维链，没有正文');
 
       // refresh:'none' 是关键：不触发消息 iframe 重渲染，前端自己更新。
-      await setMsgs([{ message_id: last, message: filtered }], { refresh: 'none' });
-      setRaw(filtered);
-      lastRawRef.current = filtered;
+      const floor = [filtered, ...variableBlocks].join('\n');
+      await setMsgs([{ message_id: last, message: floor }], { refresh: 'none' });
+      setRaw(floor);
+      lastRawRef.current = floor;
       setStoryVersion(value => value + 1);
       setError(null);
     } catch (e) {

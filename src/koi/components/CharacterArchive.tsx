@@ -1,118 +1,78 @@
-import { useMemo, useState, type CSSProperties } from 'react';
-import { ARCHIVE_MEMBERS, bondRank } from '../archiveData';
+import { useState, type CSSProperties } from 'react';
+import { ARCHIVE_MEMBERS } from '../archiveData';
+import type { StatData } from '../game/mvuState';
+import { Portrait } from '../playback/CharacterStage';
+import { COMBAT_RULES } from '../battle/combat-engine.generated.mjs';
 
 interface Props {
   onClose: () => void;
+  statData: StatData;
 }
 
-/** 角色档案：现代构成主义两栏/三栏工作台布局，去除多余英文装饰。 */
-export default function CharacterArchive({ onClose }: Props) {
+export default function CharacterArchive({ onClose, statData }: Props) {
   const [selectedId, setSelectedId] = useState(ARCHIVE_MEMBERS[0].id);
-  const member = useMemo(
-    () => ARCHIVE_MEMBERS.find(item => item.id === selectedId) ?? ARCHIVE_MEMBERS[0],
-    [selectedId],
-  );
-  const bond = bondRank(member.favor);
-  const rankCn = bond.rank.split(' · ')[0];
+  const [trueForm, setTrueForm] = useState(false);
+  const member = ARCHIVE_MEMBERS.find(item => item.id === selectedId) ?? ARCHIVE_MEMBERS[0];
+  const hero = statData.女主[member.id];
   const accentStyle = { '--arc-accent': member.color } as CSSProperties;
 
   return (
-    <div className="koi-modal koi-arc" onClick={onClose}>
-      <section className="koi-panel koi-arc__panel" onClick={event => event.stopPropagation()} style={accentStyle}>
+    <div className="koi-modal koi-arc" onClick={event => { event.stopPropagation(); onClose(); }}>
+      <section className="koi-panel koi-arc__panel" role="dialog" aria-modal="true" aria-labelledby="koi-archive-title"
+        onClick={event => event.stopPropagation()} style={accentStyle}>
         <header className="koi-panel__head">
-          <div className="koi-panel__title">
-            <span className="koi-panel__idx">04</span>
-            <h2>人物档案</h2>
-          </div>
-          <button type="button" className="koi-panel__close" aria-label="关闭角色档案" onClick={onClose}>
-            ×
-          </button>
+          <div className="koi-panel__title"><h2 id="koi-archive-title">人物档案</h2></div>
+          <button type="button" className="koi-panel__close" aria-label="关闭角色档案" onClick={onClose}>×</button>
         </header>
-
         <div className="koi-arc__body">
           <aside className="koi-arc__roster">
-            <div className="koi-arc__list" role="listbox" aria-label="人物名册">
-              {ARCHIVE_MEMBERS.map(item => {
-                const active = item.id === member.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="option"
-                    aria-selected={active}
-                    className={`koi-arc__item ${active ? 'is-active' : ''}`}
-                    onClick={() => setSelectedId(item.id)}
-                  >
-                    <span className="koi-arc__avatar" style={{ background: item.color }}>
-                      {item.initial}
-                    </span>
-                    <span className="koi-arc__item-meta">
-                      <b>{item.name}</b>
-                      <i>{item.title.split(' · ')[0]} · 好感 {item.favor}</i>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </aside>
-
-          <div className="koi-arc__art">
-            <div className="koi-arc__sigil" aria-hidden>
-              {member.initial}
-            </div>
-            <p className="koi-arc__art-note">立绘待接入</p>
-          </div>
-
-          <article className="koi-arc__info">
-            <div className="koi-arc__name-row">
-              <h3>{member.name}</h3>
-              <span className="koi-arc__title">{member.title}</span>
-            </div>
-
-            <div className="koi-arc__bond">
-              <div className="koi-arc__bond-top">
-                <span>羁绊等级 · {rankCn}</span>
-                <b>{member.favor}%</b>
-              </div>
-              <div className="koi-arc__favor-bar" aria-label={`好感 ${member.favor}%`}>
-                <i style={{ width: `${member.favor}%` }} />
-              </div>
-            </div>
-
-            <div className="koi-arc__meta">
-              <div>
-                <span>性别</span>
-                <b>{member.gender}</b>
-              </div>
-              <div>
-                <span>年龄</span>
-                <b>{member.age}</b>
-              </div>
-              <div>
-                <span>生日</span>
-                <b>{member.birthday}</b>
-              </div>
-              <div>
-                <span>偏好</span>
-                <b>{member.hobby}</b>
-              </div>
-            </div>
-
-            <p className="koi-arc__bio">{member.desc}</p>
-
-            <div className="koi-arc__tags">
-              {member.tags.map(tag => (
-                <span key={tag}>#{tag}</span>
+            <div className="koi-arc__list" role="group" aria-label="人物名册">
+              {ARCHIVE_MEMBERS.map(item => (
+                <button key={item.id} type="button" aria-pressed={item.id === member.id}
+                  className={'koi-arc__item' + (item.id === member.id ? ' is-active' : '')}
+                  onClick={() => setSelectedId(item.id)}>
+                  <span className="koi-arc__avatar" style={{ background: item.color }}>{item.initial}</span>
+                  <span className="koi-arc__item-meta">
+                    <b>{item.name}</b><i>好感 {statData.女主[item.id].好感度}</i>
+                  </span>
+                </button>
               ))}
             </div>
+          </aside>
+          <div className="koi-arc__art">
+            <Portrait key={member.id} meta={member} trueForm={trueForm} />
+            <div className="koi-arc__form-toggle" role="group" aria-label="立绘形态">
+              <button type="button" className={!trueForm ? 'is-active' : ''} onClick={() => setTrueForm(false)}>日常</button>
+              <button type="button" className={trueForm ? 'is-active' : ''} onClick={() => setTrueForm(true)}>真身</button>
+            </div>
+          </div>
+          <article className="koi-arc__info">
+            <div className="koi-arc__name-row">
+              <h3>{member.name}</h3><span className="koi-arc__title">{member.identity} · {member.age} 岁</span>
+            </div>
+            <p className="koi-arc__bio">{member.desc}</p>
+            <div className="koi-arc__bond">
+              <div className="koi-arc__bond-top"><span>{hero.契约阶段}</span><b>好感 {hero.好感度}%</b></div>
+              <div className="koi-arc__favor-bar" role="meter" aria-label="好感度"
+                aria-valuenow={hero.好感度} aria-valuemin={0} aria-valuemax={100}>
+                <i style={{ width: hero.好感度 + '%' }} />
+              </div>
+            </div>
+            <div className="koi-arc__meta">
+              <div><span>流派</span><b>{member.style}</b></div>
+              <div><span>弱点属性</span><b>{member.weakness}</b></div>
+              <div><span>侵蚀度</span><b>{hero.侵蚀度} / {COMBAT_RULES.criticalErosion}</b></div>
+              <div><span>激情</span><b>{hero.激情} / {COMBAT_RULES.maxPassion}</b></div>
+            </div>
+            <dl className="koi-arc__runtime">
+              <div><dt>当前状态</dt><dd>{hero.当前状态}</dd></div>
+              <div><dt>共鸣战技</dt><dd>{hero.共鸣战技}</dd></div>
+            </dl>
           </article>
         </div>
-
         <footer className="koi-panel__foot">
           <span className="koi-arc__foot-note">共 {ARCHIVE_MEMBERS.length} 名角色</span>
-          <button type="button" className="koi-btn koi-btn--primary" onClick={onClose}>
-            返回游戏
-          </button>
+          <button type="button" className="koi-btn koi-btn--ghost" onClick={onClose}>返回游戏</button>
         </footer>
       </section>
     </div>
