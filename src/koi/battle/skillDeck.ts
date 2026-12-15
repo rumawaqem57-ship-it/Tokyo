@@ -1,19 +1,22 @@
 import {
-  COMBAT_RULES as R, ENEMIES, ENGRAVINGS, HEROES,
-  compileTacticalPrompt, createBattleState, formatCompactCombatTag, getAvailableCards, getEnemyIntent,
+  CARD_META, COMBAT_RULES as R, ENEMIES, ENEMY_PROFILES, ENGRAVINGS,
+  createBattleState, formatCompactCombatTag, getAvailableCards, getEnemyIntent,
+  previewCardEffect, previewTurnOutcome, resolveEnemyIdByName,
 } from './combat-engine.generated.mjs';
-import type { BattleAction, BattleCard, BattleState, EnemyId, EngravingId, HeroId } from './combat-engine.d.ts';
+import type { BattleAction, BattleCard, BattleState, CardPreview, CardPreviewOptions, EnemyId, EngravingId, HeroId } from './combat-engine.d.ts';
 import type { StatData } from '../game/mvuState.ts';
 import { canonicalHero } from '../playback/characters.ts';
 
-const ENEMY_ALIASES: Record<EnemyId, string> = {
-  street: '街头秽鬼', flower: '白桔梗花灵', platform: '末班报站灵',
-  mirror: '镜廊替身', high: '高位狂化恶妖', hunter: '灰烬退魔师猎手',
-};
-const ENEMY_IDS = Object.keys(ENEMIES) as EnemyId[];
-
 export const DEMO_PARTY: readonly HeroId[] = ['林栖', '谢霜序'];
 export const DEMO_LOCATION = { path: '界境裂痕/白桔梗花境', displayName: '白桔梗花境', phase: '夜' } as const;
+const DEMO_PARTIES: Readonly<Record<EnemyId, readonly HeroId[]>> = {
+  street: ['林栖', '姜眠'],
+  flower: DEMO_PARTY,
+  platform: ['谢霜序', '姜眠'],
+  mirror: ['温绫', '林栖'],
+  high: ['江晚照', '谢霜序'],
+  hunter: ['姜眠', '温绫', '江晚照'],
+};
 export const DEMO_LOCK_INTERACTION = '将信投进街尾邮筒';
 export const DEMO_LOCK_CLUES = '已找到邮筒下的铁皮信盒、未寄出的信，以及花房里的母株。';
 
@@ -37,7 +40,7 @@ export function readTurn(text: string): number | undefined {
 }
 
 export function identifyEnemy(name: string): EnemyId | undefined {
-  return ENEMY_IDS.find(id => name === ENEMIES[id].name || name.includes(ENEMY_ALIASES[id]));
+  return resolveEnemyIdByName(name) ?? undefined;
 }
 
 export function readEngraving(weapon: string): EngravingId | null {
@@ -109,12 +112,6 @@ export function cardKey(card: BattleCard): string {
   return [card.heroId, card.cardId, card.stars ?? '仪式'].join('/');
 }
 
-export function hitsWeakness(state: BattleState, card: BattleCard): boolean {
-  const weaknesses = ENEMIES[state.enemyId].weaknesses;
-  return card.effects.attack > 0 && (weaknesses.includes(HEROES[card.heroId].weakness) ||
-    (state.fortuneUntil >= state.turn && weaknesses.includes('福运')));
-}
-
 const ERRORS: Readonly<Record<string, string>> = {
   'Battle is already over': '战斗已经结束',
   'Use at most two action slots': '每轮最多使用两个行动槽',
@@ -128,40 +125,64 @@ const ERRORS: Readonly<Record<string, string>> = {
   'Not enough MP to prepay the turn': '灵力不足，无法预付本轮消耗',
 };
 
-export function planTurn(state: BattleState, action: BattleAction) {
-  const cards = availableCards(state, action.tuning);
-  const placed = action.slots?.flatMap(choice => {
-    if (!choice) return [];
-    const card = cards.find(entry => entry.heroId === choice.heroId && entry.cardId === choice.cardId &&
-      entry.stars === (choice.stars === undefined ? (entry.kind === 'ritual' ? null : 1) : choice.stars));
-    return card ? [card] : [];
-  }) ?? [];
-  const cost = action.retreat ? R.retreatCost : placed.reduce((sum, card) => sum + card.cost, action.tuning ? R.tuningCost : 0);
-  const synergy = placed.length === R.slots && new Set(placed.map(card => card.heroId)).size === R.slots ? R.synergyMp : 0;
-  let prompt: string | null = null;
-  let error: string | null = null;
-  try {
-    prompt = compileTacticalPrompt(state, action);
-  } catch (cause) {
-    const message = cause instanceof Error ? cause.message : '';
-    const slot = /^Card unavailable in slot (\d+)$/.exec(message)?.[1];
-    error = slot ? '槽' + slot + '的牌本轮不可用' : ERRORS[message] ?? '当前排轴无法结算';
-  }
-  return { cost, remaining: Math.max(0, state.mp - cost), synergy, prompt, error };
+function describePlanError(message: string | null) {
+  if (!message) return null;
+  const slot = /^Card unavailable in slot (\d+)$/.exec(message)?.[1];
+  return slot ? '槽' + slot + '的牌本轮不可用' : ERRORS[message] ?? '当前排轴无法结算';
 }
 
-export function makeDemoBattle(data: StatData, ruleLockActive = true): BattleState {
+export function planTurn(state: BattleState, action: BattleAction) {
+  const outcome = previewTurnOutcome(state, action);
+  return {
+    outcome,
+    cost: outcome.mpCost,
+    remaining: Math.max(0, state.mp - outcome.mpCost),
+    synergy: outcome.willTriggerSynergy ? R.synergyMp : 0,
+    prompt: outcome.valid ? outcome.promptText : null,
+    error: describePlanError(outcome.error),
+  };
+}
+
+export function previewHandCard(state: BattleState, card: BattleCard, options: CardPreviewOptions): {
+  meta: (typeof CARD_META)[string]; preview: CardPreview | null; error: string | null; single: boolean; description: string;
+} {
+  const meta = CARD_META[card.cardId];
+  let preview: CardPreview | null = null;
+  let error: string | null = null;
+  try {
+    preview = previewCardEffect(state, card, options);
+  } catch (cause) {
+    if (!(cause instanceof RangeError)) throw cause;
+    error = describePlanError(cause.message);
+    if (cause.message === 'Not enough MP to prepay the turn') {
+      preview = previewCardEffect({ ...state, mp: R.maxMp }, card, options);
+    } else if (options.priorSlots?.some(Boolean)) {
+      const { slotIndex, tuning } = options;
+      const singleTuning = tuning?.type === 'catalyze' && tuning.slotIndex !== slotIndex ? null : tuning;
+      return {
+        ...previewHandCard(state, card, { ...options, priorSlots: [], tuning: singleTuning }),
+        error,
+        single: true,
+      };
+    }
+  }
+  return { meta, preview, error, single: false, description: preview?.description ?? meta.description(card.effects) };
+}
+
+export function makeDemoBattle(data: StatData, ruleLockActive?: boolean, enemyId: EnemyId = 'flower'): BattleState {
+  const party = [...DEMO_PARTIES[enemyId]];
   return createBattleState({
-    party: [...DEMO_PARTY], enemyId: 'flower',
+    party, enemyId,
     hp: data.守境者.体力, mp: data.守境者.灵力, ruleLockActive,
-    favorByHero: Object.fromEntries(DEMO_PARTY.map(id => [id, data.女主[id].好感度])),
-    erosionByHero: Object.fromEntries(DEMO_PARTY.map(id => [id, data.女主[id].侵蚀度])),
+    favorByHero: Object.fromEntries(party.map(id => [id, data.女主[id].好感度])),
+    erosionByHero: Object.fromEntries(party.map(id => [id, data.女主[id].侵蚀度])),
     charmCount: data.守境者.战利品与灵材['守境旧护符']?.数量 ?? 0,
   });
 }
 
 export function demoStatData(defaults: StatData, state: BattleState): StatData {
   const enemy = ENEMIES[state.enemyId];
+  const profile = ENEMY_PROFILES[state.enemyId];
   const intent = getEnemyIntent(state);
   const loot = { ...defaults.守境者.战利品与灵材 };
   if (state.charmCount > 0 && loot.守境旧护符) loot.守境旧护符 = { ...loot.守境旧护符, 数量: state.charmCount };
@@ -172,7 +193,7 @@ export function demoStatData(defaults: StatData, state: BattleState): StatData {
     heroes[id] = {
       ...heroes[id], 侵蚀度: state.erosionByHero[id] ?? heroes[id].侵蚀度,
       激情: state.passionByHero[id] ?? 0,
-      当前状态: state.status === 'active' ? '白桔梗花境演练中' : '演练结束',
+      当前状态: state.status === 'active' ? profile.shortName + '演练中' : '演练结束',
     };
   }
   return {
@@ -181,15 +202,15 @@ export function demoStatData(defaults: StatData, state: BattleState): StatData {
       当前地点: state.status === 'active' ? DEMO_LOCATION.path : defaults.世界.当前地点,
       当前委托: {
         ...defaults.世界.当前委托,
-        怪异阶级: state.status === 'won' ? '已讨伐' : '规则怪谈',
-        规则锁状态: state.ruleLockActive ? '线索收集中' : '已勘破',
-        核心规则与弱点: DEMO_LOCK_CLUES,
-        进度: state.status === 'active' ? DEMO_LOCK_INTERACTION + '可破锁' :
+        怪异阶级: state.status === 'won' ? '已讨伐' : profile.tier,
+        规则锁状态: state.ruleLockActive ? '线索收集中' : enemy.ruleLock ? '已勘破' : '无需破锁',
+        核心规则与弱点: state.enemyId === 'flower' ? DEMO_LOCK_CLUES : profile.traitSummary,
+        进度: state.status === 'active' ? (state.ruleLockActive && state.enemyId === 'flower' ? DEMO_LOCK_INTERACTION + '可破锁' : '演练中') :
           ({ won: '讨伐完成', retreated: '已划裂撤离', lost: '体力耗尽' } as const)[state.status],
       },
     },
     战局: {
-      战斗中: state.status === 'active', 敌方名称: enemy.name, 敌方生命: state.enemyHp,
+      战斗中: state.status === 'active', 敌方名称: profile.shortName, 敌方生命: state.enemyHp,
       敌方最大生命: state.enemyMaxHp, 敌方护盾: state.enemyShield,
       敌方弱点: enemy.weaknesses.join(' / '), 在场搭档: state.party,
       下回合意图: intent ? '第' + state.turn + '轮 · ' + intent.name + '（' + intent.damage + '伤' +

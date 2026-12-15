@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  COMBAT_RULES as RULES, resolveTurn, runAiBattle, createBattleState, compileTacticalPrompt,
+  COMBAT_RULES as RULES, ENEMY_PROFILES, resolveTurn, runAiBattle, createBattleState, compileTacticalPrompt,
 } from './combat-engine.generated.mjs';
+import { ENEMY_ASSETS, resolveEnemyVisual } from './enemyAssets.ts';
 import type { BattleState, HeroId } from './combat-engine.d.ts';
 import { DEFAULT_STAT_DATA, normalizeStatData } from '../game/mvuState.ts';
 import {
-  availableCards, battleStateFromStatData, demoStatData, hitsWeakness,
-  makeDemoBattle, planTurn, readEngraving, readTurn, splitCombatIntent,
+  availableCards, battleStateFromStatData, demoStatData,
+  makeDemoBattle, planTurn, previewHandCard, readEngraving, readTurn, splitCombatIntent,
 } from './skillDeck.ts';
 
 function card(state: BattleState, hero: HeroId, id: string, stars: 1 | 2 | null = 1) {
@@ -86,8 +87,8 @@ test('花境规则锁、零灵互动、撤退与引擎胜利', () => {
   const start = makeDemoBattle(DEFAULT_STAT_DATA);
   const ward = card(start, '林栖', 'goldenWard');
   const spike = card(start, '谢霜序', 'frostSpike');
-  assert.ok(hitsWeakness(start, ward));
-  assert.ok(!hitsWeakness(start, card(start, '林栖', 'warmTea')));
+  assert.equal(previewHandCard(start, ward, {}).preview?.isWeaknessHit, true);
+  assert.equal(previewHandCard(start, card(start, '林栖', 'warmTea'), {}).preview?.isWeaknessHit, false);
   const state = { ...start, enemyHp: 1, enemyShield: 1 };
   const locked = resolveTurn(state, { slots: [ward, spike] });
   assert.equal(locked.enemyHp, 1);
@@ -165,4 +166,90 @@ test('缺少回合号时识别敌方意图，空置刻铭不把可选列表误�
   assert.deepEqual(splitCombatIntent('花雾\n态：福运、寒霜×2'), { intent: '花雾', tags: ['福运', '寒霜×2'] });
   assert.equal(battleStateFromStatData({ ...data, 战局: { ...data.战局, 下回合意图: '养根｜态：无' } })?.turn, 2);
   assert.equal(battleStateFromStatData({ ...data, 战局: { ...data.战局, 敌方名称: '新怪异' } }), null);
+});
+
+test('六类怪异接受引擎 ID、全名、短名与别名，未知怪异保留名称和雾化街头怪影', () => {
+  for (const profile of Object.values(ENEMY_PROFILES)) {
+    for (const input of [profile.id, profile.name, profile.shortName, ...profile.aliases]) {
+      const visual = resolveEnemyVisual(input);
+      assert.equal(visual.id, profile.id);
+      assert.equal(visual.name, profile.shortName);
+      assert.equal(visual.src, ENEMY_ASSETS[profile.id]);
+      assert.equal(visual.traitSummary, profile.traitSummary);
+    }
+    const demo = makeDemoBattle(DEFAULT_STAT_DATA, undefined, profile.id);
+    assert.equal(demo.enemyId, profile.id);
+    assert.equal(demoStatData(DEFAULT_STAT_DATA, demo).战局.敌方名称, profile.shortName);
+  }
+  const unknown = resolveEnemyVisual('长夜无名客');
+  assert.equal(unknown.id, null);
+  assert.equal(unknown.profile, null);
+  assert.equal(unknown.name, '长夜无名客');
+  assert.equal(unknown.src, ENEMY_ASSETS.street);
+});
+
+test('牌面预估反映护盾压伤、无盾原伤与易伤加成，催化和缺灵有对应状态', () => {
+  const start = createBattleState({ enemyId: 'flower', party: ['谢霜序'] });
+  const spike = card(start, '谢霜序', 'frostSpike');
+  const reduced = previewHandCard(start, spike, {}).preview;
+  const unshielded = { ...createBattleState({ enemyId: 'hunter', party: ['谢霜序'] }), enemyShield: 0 };
+  const normal = previewHandCard(unshielded, spike, {}).preview;
+  const boosted = previewHandCard({ ...unshielded, exposedUntil: unshielded.turn }, spike, {}).preview;
+  assert.equal(reduced?.damageDelta, 'reduced');
+  assert.equal(normal?.damageDelta, 'normal');
+  assert.equal(boosted?.damageDelta, 'boosted');
+  assert.match(reduced?.description ?? '', /削掉 2 层盾/);
+  assert.match(boosted?.description ?? '', new RegExp('造成 ' + boosted?.projectedDamage + ' 点伤害'));
+  const promoted = previewHandCard(start, spike, { tuning: { type: 'catalyze', slotIndex: 0 } });
+  assert.equal(promoted.preview?.effectiveCost, spike.cost + RULES.tuningCost);
+  assert.equal(promoted.preview?.effectiveStars, 2);
+  const poor = previewHandCard({ ...start, mp: 0 }, spike, {});
+  assert.match(poor.error ?? '', /灵力不足/);
+  assert.equal(poor.preview?.projectedDamage, reduced?.projectedDamage);
+});
+
+test('换槽改变姜眠双尾追击和福运增伤，手牌与双槽预估一致', () => {
+  const state = createBattleState({ enemyId: 'street', party: ['林栖', '姜眠'] });
+  const claw = card(state, '姜眠', 'twinClaw');
+  const ward = card(state, '林栖', 'goldenWard');
+  const first = planTurn(state, { slots: [ward, claw] }).outcome;
+  const swapped = planTurn(state, { slots: [claw, ward] }).outcome;
+  const hand = previewHandCard(state, claw, { slotIndex: 1, priorSlots: [ward] }).preview;
+  const tailAlone = previewHandCard(state, claw, { slotIndex: 1 }).preview;
+  assert.equal(first.perSlot[1]?.triggersPursuit, true);
+  assert.equal(swapped.perSlot[0]?.triggersPursuit, false);
+  assert.deepEqual(hand, first.perSlot[1]);
+  assert.ok(hand && tailAlone && hand.projectedDamage > tailAlone.projectedDamage);
+  assert.notEqual(first.totalDamage, swapped.totalDamage);
+});
+
+test('整轮预估与真实结算对齐，覆盖寒霜破防、格挡、协力、控灵和提前讨伐', () => {
+  const start = createBattleState({ enemyId: 'street', party: ['谢霜序', '林栖'], mp: 28 });
+  const state = { ...start, enemyShield: 2, frost: 2 };
+  const frost = card(state, '谢霜序', 'frostSpike');
+  const ward = card(state, '林栖', 'goldenWard');
+  for (const enemyHp of [state.enemyHp, 1]) {
+    const current = { ...state, enemyHp };
+    const action = { slots: [frost, ward], tuning: { type: 'catalyze', slotIndex: 0 } } as const;
+    const plan = planTurn(current, action);
+    const actual = resolveTurn(current, action);
+    const hits = actual.events.filter(event => ['card', 'pursuit', 'silkCounter', 'frostBurst'].includes(event.type));
+    const sum = (field: 'damage' | 'shieldDamage') => hits.reduce((total, event) => total + Number(event[field] ?? 0), 0);
+    assert.equal(plan.outcome.valid, true);
+    assert.equal(plan.outcome.totalDamage, sum('damage'));
+    assert.equal(plan.outcome.totalShieldBreak, sum('shieldDamage'));
+    assert.equal(plan.outcome.projectedEnemyHp, actual.enemyHp);
+    assert.equal(plan.outcome.projectedEnemyShield, actual.enemyShield);
+    assert.equal(plan.outcome.enemyHpLoss, current.enemyHp - actual.enemyHp);
+    assert.equal(plan.outcome.willBreakShield, actual.events.some(event => event.type === 'break'));
+    assert.equal(plan.outcome.willDefeatEnemy, actual.status === 'won');
+    assert.equal(plan.outcome.projectedPlayerHpAfter, actual.hp);
+    assert.equal(plan.outcome.mpNextTurn, actual.mp);
+    assert.equal(plan.outcome.mpCost, actual.events.find(event => event.type === 'prepay')?.cost);
+    assert.equal(plan.outcome.totalBlock, enemyHp === 1 ? 0 : ward.effects.block);
+    assert.equal(plan.outcome.mpAfterPlayerAction, current.mp - plan.cost + plan.synergy);
+    assert.equal(plan.outcome.perSlot[0]?.frostDetonateDamage, actual.events.find(event => event.type === 'frostBurst')?.damage);
+    assert.equal(plan.outcome.willTriggerSynergy, enemyHp !== 1);
+    assert.equal(plan.outcome.perSlot[1]?.willPlay, enemyHp !== 1);
+  }
 });

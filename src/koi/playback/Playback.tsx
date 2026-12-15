@@ -2,10 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ScriptLine } from '../script/types';
 import { HEROINES, canonicalHero, type HeroId } from './characters';
 import { DEFAULT_STAT_DATA, readMvuFloor, useMvuStatData, type MvuSnapshot } from '../game/mvuState';
-import { ENEMIES, resolveTurn } from '../battle/combat-engine.generated.mjs';
-import type { BattleAction, BattleState } from '../battle/combat-engine.d.ts';
+import { ENEMIES, ENEMY_PROFILES, resolveTurn } from '../battle/combat-engine.generated.mjs';
+import type { BattleAction, BattleState, EnemyId, TurnPreview } from '../battle/combat-engine.d.ts';
 import { battleStateFromStatData, demoStatData, DEMO_LOCATION, identifyEnemy, makeDemoBattle, readTurn, splitCombatIntent } from '../battle/skillDeck';
 import CombatTopBar from '../components/CombatTopBar';
+import EnemyStage, { ENEMY_IMPACT_MS, type EnemyImpact } from '../components/EnemyStage';
 import HunterHudModal from '../components/HunterHudModal';
 import SkillCardBar, { type TacticalResult } from '../components/SkillCardBar';
 import CharacterStage, { type CastMember } from './CharacterStage';
@@ -31,9 +32,29 @@ import { isLiteMode } from '../liteMode';
 import { imagesFor, themeFor } from './locations';
 
 const SPEED_ORDER: TextSpeed[] = ['instant', 'slow', 'normal', 'fast'];
-const DEMO_ENEMY = {
-  enemyName: ENEMIES.flower.name, weakness: ENEMIES.flower.weaknesses.join(' / '), highThreat: false,
-};
+function demoEnemy(id: EnemyId) {
+  return { enemyName: ENEMY_PROFILES[id].shortName, weakness: ENEMIES[id].weaknesses.join(' / '), highThreat: id === 'high' };
+}
+
+function demoImpact(state: BattleState): string[] {
+  let damage = 0;
+  let frost = 0;
+  let shields = 0;
+  let broke = false;
+  for (const event of state.events) {
+    if (event.type === 'card' || event.type === 'pursuit' || event.type === 'silkCounter') {
+      if (typeof event.damage === 'number') damage += event.damage;
+      if (typeof event.shieldDamage === 'number') shields += event.shieldDamage;
+    }
+    if (event.type === 'frostBurst' && typeof event.damage === 'number') frost += event.damage;
+    if (event.type === 'break') broke = true;
+  }
+  return [
+    ...(damage > 0 ? ['−' + damage] : []),
+    ...(broke ? ['破防!'] : shields > 0 ? ['削 ' + shields + ' 盾'] : []),
+    ...(frost > 0 ? ['寒霜引爆 −' + frost] : []),
+  ];
+}
 type LiveTurn = { enemy: string; floor: number; turn: number };
 
 function demoSummary(state: BattleState): string {
@@ -116,7 +137,7 @@ function computeCast(lines: ScriptLine[], index: number, battleParty?: readonly 
   return entries.map((id, i) => ({
     meta: HEROINES[id],
     emotion: seen.get(id) ?? '平静',
-    active: id === activeName,
+    active: Boolean(battleParty) || id === activeName,
     pos: entries.length === 1 ? 'center' : i === 0 ? 'left' : i === entries.length - 1 ? 'right' : 'center',
   }));
 }
@@ -160,6 +181,13 @@ export default function Playback({
   const [demoBattle, setDemoBattle] = useState<BattleState | null>(null);
   const [demoRun, setDemoRun] = useState(0);
   const [result, setResult] = useState<TacticalResult | null>(null);
+  const [turnPreview, setTurnPreview] = useState<TurnPreview | null>(null);
+  const [enemyImpact, setEnemyImpact] = useState<EnemyImpact | null>(null);
+  const [demoFinishing, setDemoFinishing] = useState(false);
+  const impactId = useRef(0);
+  const impactTimer = useRef(0);
+  const demoExitTimer = useRef(0);
+  const pendingHit = useRef<{ floor: number; enemyId: EnemyId; hp: number; shield: number } | null>(null);
   const hostTurn = useRef<LiveTurn | null>(null);
   const [renderedHost, setRenderedHost] = useState({ mvu, turn: undefined as number | undefined });
   const combatSignal = useMemo(() => {
@@ -206,6 +234,18 @@ export default function Playback({
   const overlayOpen =
     opening || inTransition || historyOpen || settingsOpen || archiveOpen || hunterOpen || inputOpen || chaptersOpen || saveMode !== null;
 
+  const showEnemyImpact = useCallback((labels: string[]) => {
+    if (!labels.length) return;
+    window.clearTimeout(impactTimer.current);
+    setEnemyImpact({ id: ++impactId.current, labels });
+    impactTimer.current = window.setTimeout(() => setEnemyImpact(null), ENEMY_IMPACT_MS);
+  }, []);
+
+  useEffect(() => () => {
+    window.clearTimeout(impactTimer.current);
+    window.clearTimeout(demoExitTimer.current);
+  }, []);
+
   const showToast = useCallback((message: string) => {
     setToast(message);
     window.clearTimeout(toastTimer.current);
@@ -215,6 +255,7 @@ export default function Playback({
   useEffect(() => {
     if (!engine.error) return;
     clearRerollGuard();
+    pendingHit.current = null;
     showToast(engine.error);
   }, [engine.error, showToast]);
 
@@ -267,6 +308,20 @@ export default function Playback({
     } else if (mvu.battleSignal === false && !historic) hostTurn.current = null;
     targetHost.current = { mvu, turn };
 
+    const hit = pendingHit.current;
+    if (hit && !historic && floor !== null && floor > hit.floor && (mvu.canPlan || mvu.battleSignal === false)) {
+      pendingHit.current = null;
+      const battle = mvu.statData.战局;
+      if (identifyEnemy(battle.敌方名称) === hit.enemyId && battle.敌方最大生命 > 0) {
+        const damage = hit.hp - battle.敌方生命;
+        const shields = hit.shield - battle.敌方护盾;
+        showEnemyImpact([
+          ...(damage > 0 ? ['−' + damage] : []),
+          ...(shields > 0 ? [battle.敌方护盾 === 0 ? '破防!' : '削 ' + shields + ' 盾'] : []),
+        ]);
+      }
+    }
+
     if (!previous.ready || opening || previous.opening || restoring.current) {
       pendingTransition.current = null;
       setBattleTransition(null);
@@ -281,7 +336,7 @@ export default function Playback({
     } else if (!pendingTransition.current || pendingTransition.current.id === cutId.current) {
       commitStage(incomingStory, next);
     }
-  }, [incomingStory, mvu, engine.available, engine.floors, combatSignal, opening, ready, commitStage, startBattleTransition]);
+  }, [incomingStory, mvu, engine.available, engine.floors, combatSignal, opening, ready, commitStage, startBattleTransition, showEnemyImpact]);
 
   const cutBattleStage = useCallback((id: number) => {
     if (pendingTransition.current?.id !== id || cutId.current === id) return;
@@ -312,10 +367,11 @@ export default function Playback({
       setDemoRun(id => id + 1);
       setResult(null);
     }
+    const enemy = kind === 'enter' ? demoEnemy('flower') : targetBattle.current;
     const battle: BattleSnapshot = {
-      enemyName: meta?.enemyName || DEMO_ENEMY.enemyName,
-      weakness: meta?.weakness === undefined ? DEMO_ENEMY.weakness : meta.weakness,
-      highThreat: meta?.highThreat ?? DEMO_ENEMY.highThreat,
+      enemyName: meta?.enemyName || enemy.enemyName,
+      weakness: meta?.weakness === undefined ? enemy.weakness : meta.weakness,
+      highThreat: meta?.highThreat ?? enemy.highThreat,
       signal: kind === 'enter',
       exitOutcome: kind === 'exit-disengage' ? 'disengage' : 'victory',
     };
@@ -340,26 +396,47 @@ export default function Playback({
     };
   }, [engine.available, renderedCombat, battleTransition, triggerDemo]);
 
-  const resetDemo = useCallback(() => {
-    setDemoBattle(makeDemoBattle(DEFAULT_STAT_DATA));
-    setDemoRun(id => id + 1);
+  function resetDemo(id: EnemyId = demoBattle?.enemyId ?? 'flower') {
+    const battle = { ...targetBattle.current, ...demoEnemy(id) };
+    targetBattle.current = battle;
+    setRenderedBattle(battle);
+    setDemoBattle(makeDemoBattle(DEFAULT_STAT_DATA, undefined, id));
+    setDemoRun(run => run + 1);
     setResult(null);
-  }, []);
+    setTurnPreview(null);
+    setEnemyImpact(null);
+    window.clearTimeout(impactTimer.current);
+  }
 
   async function confirmTactics(action: BattleAction, prompt: string): Promise<boolean> {
-    if (inTransition || !activeBattle || engine.isGenerating) return false;
+    if (inTransition || demoFinishing || !activeBattle || engine.isGenerating) return false;
     if (engine.available) {
-      if (!mvu.canPlan || engine.floorId !== engine.floors.at(-1)) return false;
-      return engine.send(prompt, true);
+      const floor = engine.floorId;
+      if (!mvu.canPlan || floor === null || floor !== engine.floors.at(-1)) return false;
+      const hit = { floor, enemyId: activeBattle.enemyId, hp: activeBattle.enemyHp, shield: activeBattle.enemyShield };
+      pendingHit.current = action.retreat ? null : hit;
+      const sent = await engine.send(prompt, true);
+      if (!sent && pendingHit.current === hit) pendingHit.current = null;
+      return sent;
     }
     try {
       const next = resolveTurn(activeBattle, action);
       const summary = demoSummary(next);
       setResult({ prompt, summary });
-      setDemoBattle(next);
-      if (next.status !== 'active') {
-        triggerDemo(next.status === 'won' ? 'exit-victory' : 'exit-disengage');
-        showToast(summary);
+      const labels = demoImpact(next);
+      showEnemyImpact(labels);
+      if (next.status === 'active') setDemoBattle(next);
+      else {
+        const exit = () => {
+          setDemoFinishing(false);
+          setDemoBattle(next);
+          triggerDemo(next.status === 'won' ? 'exit-victory' : 'exit-disengage');
+          showToast(summary);
+        };
+        if (labels.length) {
+          setDemoFinishing(true);
+          demoExitTimer.current = window.setTimeout(exit, ENEMY_IMPACT_MS);
+        } else exit();
       }
       return true;
     } catch (cause) {
@@ -588,12 +665,19 @@ export default function Playback({
         {!engine.available && !opening && (
           <div className="koi-battle-demo" role="group" aria-label="战斗演练" onClick={event => event.stopPropagation()}>
             {renderedCombat ? <>
-              <button type="button" disabled={inTransition} onClick={resetDemo}>重置演练</button>
+              <select aria-label="演练怪异" value={demoBattle?.enemyId ?? 'flower'} disabled={inTransition || demoFinishing}
+                onChange={event => {
+                  const id = identifyEnemy(event.target.value);
+                  if (id) resetDemo(id);
+                }}>
+                {Object.values(ENEMY_PROFILES).map(profile => <option key={profile.id} value={profile.id}>{profile.shortName}</option>)}
+              </select>
+              <button type="button" disabled={inTransition || demoFinishing} onClick={() => resetDemo()}>重置演练</button>
               <details className="koi-battle-demo__transitions">
                 <summary>退场演示</summary>
                 <div>
-                  <button type="button" disabled={inTransition} onClick={() => triggerDemo('exit-victory')}>讨伐结束</button>
-                  <button type="button" disabled={inTransition} onClick={() => triggerDemo('exit-disengage')}>撤离结束</button>
+                  <button type="button" disabled={inTransition || demoFinishing} onClick={() => triggerDemo('exit-victory')}>讨伐结束</button>
+                  <button type="button" disabled={inTransition || demoFinishing} onClick={() => triggerDemo('exit-disengage')}>撤离结束</button>
                 </div>
               </details>
             </> : <>
@@ -638,7 +722,12 @@ export default function Playback({
         ready={!engine.available || renderedHost.mvu.ready}
       />}
 
-      <CharacterStage cast={cast} battleParty={renderedCombat ? statData.女主 : undefined} />
+      {renderedCombat ? (
+        <div className="koi-battle-stage">
+          <CharacterStage cast={cast} battleParty={statData.女主} />
+          <EnemyStage enemy={activeBattle?.enemyId ?? renderedBattle.enemyName} preview={turnPreview} impact={enemyImpact} demo={!engine.available} />
+        </div>
+      ) : <CharacterStage cast={cast} />}
 
       {!current && !renderedCombat && <div className="koi-loading">等待楼层内容…</div>}
       {showChoices && <ChoiceBar options={options} onPick={pickOption} />}
@@ -652,7 +741,8 @@ export default function Playback({
           playerName={playerName}
           demo={!engine.available}
           result={result}
-          blocked={inTransition ? '切屏中…' : engine.isGenerating ? '正在生成新楼层…' :
+          onPreview={setTurnPreview}
+          blocked={inTransition ? '切屏中…' : demoFinishing ? '演练结算中…' : engine.isGenerating ? '正在生成新楼层…' :
             engine.available && !mvu.checked ? '战局同步中…' :
             engine.available && !activeBattle && renderedHost.mvu.canPlan ? '当前敌方尚无引擎档案' : null}
           onFollow={engine.available && engine.floorId !== engine.floors.at(-1) ? engine.followLatest : undefined}

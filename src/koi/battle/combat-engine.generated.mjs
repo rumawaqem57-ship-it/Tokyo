@@ -1,4 +1,4 @@
-// AUTO-SYNCED FROM combat-engine.mjs (sha256: eac7e7107e70f1ca892089991b3193d02e079c76e38392ecfa699e766734fae3)
+// AUTO-SYNCED FROM combat-engine.mjs (sha256: 03c5b1a0cf4540caa701760d1ecd6f95ece18daaf8a7f30a0555cff579426201)
 // Do not edit manually; re-run node scripts/sync-shoujing-engine.mjs after updating worldbook combat engine.
 
 // V4.4 路线 A. The worldbook's 04, 05 and 30–35 entries define the rules and panels.
@@ -180,12 +180,137 @@ export const ENEMIES = freezeTree({
   },
 });
 
+function enemyProfile(id, shortName, aliases, tier, traitSummary) {
+  return { id, name: ENEMIES[id].name, shortName, aliases, tier, traitSummary };
+}
+
+const { periodicDamage: trainShock } = ENEMIES.platform;
+const { reflection } = ENEMIES.mirror;
+export const ENEMY_PROFILES = freezeTree({
+  street: enemyProfile("street", "街头秽鬼", ["秽鬼", "街头鬼"], "街头秽鬼",
+    "会用吞影补盾，极寒和极速攻击更容易削掉护盾。"),
+  flower: enemyProfile("flower", "白桔梗花灵", ["白桔梗花灵", "白桔梗", "花灵", "白桔梗花境"], "规则怪谈",
+    "解锁前最后 1 层盾削不掉，花灵应答后还会补盾。"),
+  platform: enemyProfile("platform", "末班报站灵", ["末班报站灵", "报站灵", "第四站台", "第4站台"], "规则怪谈",
+    `解锁前保留最后 1 层盾，从第 ${trainShock.firstTurn} 轮起每隔 ${trainShock.every} 轮有车震，应答额外加 ${trainShock.damage} 点伤害。`),
+  mirror: enemyProfile("mirror", "镜廊替身", ["镜廊", "镜中替身", "旧廊镜中替身"], "规则怪谈",
+    `解锁前保留最后 1 层盾，单段主攻打出至少 ${reflection.threshold} 点伤害时会被折射反伤 ${reflection.damage} 点。`),
+  high: enemyProfile("high", "高位狂化恶妖", ["高位恶妖", "狂化恶妖", "高位狂化"], "高位恶妖",
+    "解锁前保留最后 1 层盾，打断崩裂起势能减轻下一次崩裂释放的伤害。"),
+  hunter: enemyProfile("hunter", "灰烬退魔师猎手", ["灰烬猎手", "陆烬", "灰烬退魔师"], "灰烬退魔师",
+    "器械盯住回合开始时侵蚀最高的搭档，破械能减轻伤害和侵蚀。"),
+});
+
+function normalizeEnemyName(name) {
+  return name.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+const enemyNames = Object.values(ENEMY_PROFILES).map(({ id, name, shortName, aliases }) =>
+  [id, [name, shortName, ...aliases].map(normalizeEnemyName)]);
+
+export function resolveEnemyIdByName(name) {
+  if (typeof name !== "string") return null;
+  const query = normalizeEnemyName(name);
+  if (query.length < 2) return null;
+  let match = null;
+  let best = 0;
+  for (const [id, names] of enemyNames) {
+    if (id === query || names.includes(query)) return id;
+    const score = Math.max(...names.map(candidate => {
+      if (query.includes(candidate)) return candidate.length;
+      return candidate.includes(query) ? query.length : 0;
+    }));
+    if (score > best) {
+      best = score;
+      match = id;
+    } else if (score === best) {
+      match = null;
+    }
+  }
+  return match;
+}
+
 const R = COMBAT_RULES;
 // This order also breaks hunter focus ties and assigns 镇魂纹 charges on a team hit.
 const HERO_ORDER = Object.keys(HEROES);
 const clamp = (value, max, fallback = 0) =>
   Math.min(max, Math.max(0, Number.isFinite(value) ? Math.trunc(value) : fallback));
 const partyMap = (party, value) => Object.fromEntries(party.map(id => [id, value(id)]));
+
+function describeCard(effects, preview) {
+  if (preview?.willPlay === false) return "轮到这张牌时战斗已结束，本槽已预付灵力。";
+  const {
+    attack = 0, shield = 0, block, heal, mp, selfErosion, teamCleanse, frost,
+    weak, fortune, trap, exposed, thread, pursuit, deviceErosionReduction, executeBonus, clearPressure,
+  } = effects;
+  const opening = [];
+  if (attack) {
+    const damage = preview?.projectedDamage ?? attack;
+    const base = preview?.baseAttack ?? attack;
+    const notes = [];
+    if (damage !== base) notes.push(`基础 ${base}`);
+    if (preview?.frostDetonateDamage) notes.push(`含寒霜引爆 ${preview.frostDetonateDamage} 点`);
+    opening.push(`造成 ${damage} 点伤害${notes.length ? `（${notes.join("，")}）` : ""}`);
+  }
+  if (shield) {
+    const removed = preview?.projectedShieldBreak ?? shield;
+    opening.push(removed ? `削掉 ${removed} 层盾` : "这次削不到盾");
+  }
+  if (frost) {
+    const gain = preview?.frostGain ?? frost;
+    opening.push(gain ? `叠 ${gain} 层寒霜` : "寒霜已叠满");
+  }
+  if (block) opening.push(`获得 ${block} 点格挡`);
+  if (heal) opening.push(`回复最多 ${heal} 点体力`);
+  if (mp) opening.push(`回最多 ${mp} 灵`);
+  if (teamCleanse) opening.push(`每位搭档减 ${teamCleanse} 点侵蚀`);
+
+  const lines = [opening.join("，")];
+  if (preview?.willBreakShield) lines.push("这张牌会打破敌盾，敌方跳过本轮应答");
+  if (frost) lines.push(`破防或寒霜仪式会引爆寒霜，每层造成 ${R.frostDamage} 点固定伤害`);
+  if (weak) lines.push("使敌人本轮应答伤害降低四分之一");
+  if (fortune) lines.push(`留下一次福运，下轮结束前的下一次主攻增加 ${R.fortuneDamage} 点基础伤害和 ${R.fortuneShield} 层削盾`);
+  if (trap) lines.push(`布下 ${trap}★ 丝阵，敌方应答前先反击，可打断蓄力和普通释放，也可阻止回盾`);
+  if (exposed) lines.push(exposed === 1 ? "使敌人本轮更容易受伤，本击也受益" : "使敌人从本击起到下轮结束更容易受伤");
+  if (thread) lines.push(`${thread === 1 ? "本轮内" : "下轮结束前"}的下一次主攻多削 1 层盾`);
+  if (pursuit) lines.push(preview?.triggersPursuit ? "本击接上了双尾追击" : "放在第 2 槽且主攻后敌人仍存活，就会接上双尾追击");
+  if (deviceErosionReduction) lines.push(`若敌人本轮使用器械，应答伤害减半，侵蚀少 ${deviceErosionReduction} 点`);
+  if (executeBonus) lines.push(`削盾后若敌人已破防或体力只剩四分之一及以下，基础伤害再加 ${executeBonus} 点`);
+  if (clearPressure) lines.push("清掉全队的压迫");
+  if (selfErosion) lines.push(`自身${selfErosion > 0 ? "增加" : "减少"} ${Math.abs(selfErosion)} 点侵蚀`);
+  if (preview?.triggersSynergy) lines.push(`两位搭档都完成行动，协力回 ${R.synergyMp} 灵`);
+  return `${lines.join("。")}。`;
+}
+
+function cardMeta(heroId, cardId, category, emblem, tagLine, subtype) {
+  const hero = HEROES[heroId];
+  const { name, ranks } = category === "ritual" ? hero.ritual : hero.cards[cardId];
+  return {
+    cardId, heroId, name, category, emblem, tagLine, ...(subtype && { subtype }),
+    description(effects, preview) {
+      const effectiveEffects = preview && ranks ? ranks[preview.effectiveStars - 1] : null;
+      return describeCard(effectiveEffects ?? effects, preview);
+    },
+  };
+}
+
+export const CARD_META = freezeTree({
+  goldenWard: cardMeta("林栖", "goldenWard", "attack", "fortune", "护宅赋能", "攻防"),
+  warmTea: cardMeta("林栖", "warmTea", "skill", "fortune", "回气净蚀"),
+  fortuneRitual: cardMeta("林栖", "fortuneRitual", "ritual", "fortune", "护阵回生"),
+  frostSpike: cardMeta("谢霜序", "frostSpike", "attack", "frost", "叠霜破盾"),
+  frostWard: cardMeta("谢霜序", "frostWard", "attack", "frost", "虚弱防线", "攻防"),
+  blizzard: cardMeta("谢霜序", "blizzard", "ritual", "frost", "吹雪引霜"),
+  silkCounter: cardMeta("温绫", "silkCounter", "attack", "silk", "盖伏反制"),
+  silkLure: cardMeta("温绫", "silkLure", "attack", "silk", "易伤牵丝"),
+  webRitual: cardMeta("温绫", "webRitual", "ritual", "silk", "天罗锁敌"),
+  twinClaw: cardMeta("姜眠", "twinClaw", "attack", "speed", "双尾追击"),
+  disarm: cardMeta("姜眠", "disarm", "attack", "speed", "拆械减蚀", "攻防"),
+  twinSoul: cardMeta("姜眠", "twinSoul", "ritual", "speed", "双尾收势"),
+  heavyCleave: cardMeta("江晚照", "heavyCleave", "attack", "hannya", "借蚀重斩"),
+  ogreMight: cardMeta("江晚照", "ogreMight", "attack", "hannya", "减蚀镇压", "攻防"),
+  hannyaRitual: cardMeta("江晚照", "hannyaRitual", "ritual", "hannya", "破魔重斩"),
+});
 
 export function createBattleState({
   party, enemyId, hp = R.maxHp, mp = R.maxMp, erosionByHero = {}, favorByHero = {},
@@ -225,7 +350,8 @@ export function createBattleState({
 }
 
 function cardVariant(heroId, cardId, name, stars, cost, effects) {
-  return { heroId, cardId, name, stars, cost, kind: stars === null ? "ritual" : "normal", effects };
+  const { category, emblem, tagLine } = CARD_META[cardId];
+  return { heroId, cardId, name, stars, cost, kind: stars === null ? "ritual" : "normal", effects, category, emblem, tagLine };
 }
 
 // A card entry can be put directly into action.slots. The optional tuning previews an inspired ritual.
@@ -526,7 +652,8 @@ function finishBattle(state, status) {
 
 // Input and output are ready-to-act snapshots. On a surviving turn the return value
 // already includes the next turn's MP recovery and any scheduled opening shield refill.
-export function resolveTurn(state, action = {}) {
+// The optional internal trace records player-phase results for the preview APIs.
+export function resolveTurn(state, action = {}, trace) {
   const plan = planTurn(state, action);
   const next = {
     ...state, party: [...state.party], favorByHero: { ...state.favorByHero }, erosionByHero: { ...state.erosionByHero },
@@ -535,7 +662,14 @@ export function resolveTurn(state, action = {}) {
   };
   gainMp(next, -plan.cost);
   next.events.push({ type: "prepay", cost: plan.cost });
+  if (trace) {
+    trace.plan = plan;
+    trace.slots = [];
+    trace.block = 0;
+    trace.synergy = false;
+  }
   if (action.retreat) {
+    if (trace) trace.mpAfterPlayerAction = trace.mpAfterResponse = next.mp;
     next.events.push({ type: "retreat" });
     return finishBattle(next, "retreated");
   }
@@ -570,14 +704,29 @@ export function resolveTurn(state, action = {}) {
   for (const [slotIndex, card] of plan.slots.entries()) {
     if (next.hp === 0 || next.enemyHp === 0) break;
     if (!card) continue;
+    const before = trace && { eventCount: next.events.length, frost: next.frost, enemyHp: next.enemyHp };
     playCard(next, round, card, slotIndex, action);
+    if (trace) {
+      const events = next.events.slice(before.eventCount);
+      const frostBurst = events.find(event => event.type === "frostBurst");
+      trace.slots[slotIndex] = {
+        events, frostGain: (frostBurst?.layers ?? next.frost) - before.frost,
+        enemyHpLoss: before.enemyHp - next.enemyHp,
+      };
+    }
     played.push(card.heroId);
   }
   if (played.length === R.slots && new Set(played).size === R.slots) {
     gainMp(next, R.synergyMp);
     next.events.push({ type: "synergy", mp: R.synergyMp });
+    if (trace) trace.synergy = true;
   }
+  if (trace) trace.mpAfterPlayerAction = next.mp;
   if (next.hp > 0 && next.enemyHp > 0 && !brokeThisTurn(next)) respond(next, round, intent, action);
+  if (trace) {
+    trace.mpAfterResponse = next.mp;
+    trace.block = round.block;
+  }
   if (next.hp === 0) return finishBattle(next, "lost");
   if (next.enemyHp === 0) return finishBattle(next, "won");
 
@@ -592,6 +741,118 @@ export function resolveTurn(state, action = {}) {
     next.events.push({ type: "shieldRestored", shield: next.enemyShield });
   }
   return next;
+}
+
+// Damage is the resolved hit total, including fixed damage and overkill. Shield damage
+// is deducted shield layers, even if shields are later restored during the same turn.
+function outgoingEffects(events) {
+  let damage = 0;
+  let shieldBreak = 0;
+  let frostDamage = 0;
+  let willBreakShield = false;
+  for (const event of events) {
+    if (["card", "pursuit", "frostBurst", "silkCounter"].includes(event.type)) {
+      damage += event.damage;
+      shieldBreak += event.shieldDamage ?? 0;
+    }
+    if (event.type === "frostBurst") frostDamage += event.damage;
+    if (event.type === "break") willBreakShield = true;
+  }
+  return { damage, shieldBreak, frostDamage, willBreakShield };
+}
+
+// Standalone previews validate the proposed prefix like a real action. A catalyst
+// aimed at a later, unfilled slot has no effect on this card's standalone preview.
+export function previewCardEffect(state, card, options = {}, trace) {
+  const { slotIndex = 0, tuning = null, priorSlots = [], ...emergency } = options;
+  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= R.slots) {
+    throw new RangeError("Preview requires a valid slot index");
+  }
+  if (!card) throw new RangeError("Preview requires a card");
+  if (!trace) {
+    const slots = Array.from({ length: slotIndex }, (_, index) => priorSlots[index] ?? null);
+    slots.push(card);
+    const pendingCatalyst = tuning?.type === "catalyze" && tuning.slotIndex === 1 && slotIndex === 0;
+    trace = {};
+    resolveTurn(state, { ...emergency, slots, tuning: pendingCatalyst ? null : tuning }, trace);
+  }
+
+  const planned = trace.plan.slots[slotIndex];
+  const { cardId, heroId, name, kind, category, emblem, tagLine, effects, catalyzed } = planned;
+  const effectiveStars = planned.stars;
+  const stars = catalyzed ? 1 : effectiveStars;
+  const baseEffects = catalyzed ? HEROES[heroId].cards[cardId].ranks[0] : effects;
+  const baseAttack = baseEffects.attack;
+  const slot = trace.slots[slotIndex];
+  const events = slot?.events ?? [];
+  const { damage, shieldBreak, frostDamage, willBreakShield } = outgoingEffects(events);
+  const isWeaknessHit = events.some(event => event.type === "card" && event.weakPoint);
+  const triggersPursuit = events.some(event => event.type === "pursuit");
+  const triggersSynergy = slotIndex === R.slots - 1 && trace.synergy;
+  const cardCost = planned.cost;
+  const tuningExtraCost = catalyzed ? TUNING_ACTIONS.catalyze.cost : 0;
+  const badges = [];
+  if (catalyzed) badges.push(`催化合星 +${tuningExtraCost}灵`);
+  if (isWeaknessHit) badges.push(`弱点 +${R.weaknessDamage}伤/+${R.weaknessShield}盾`);
+  if (triggersPursuit) badges.push("槽2尾击追击");
+  if (willBreakShield) badges.push("预计破防");
+  if (frostDamage) badges.push(`引爆寒霜 ${frostDamage}伤`);
+  if (triggersSynergy) badges.push(`协力 +${R.synergyMp}灵`);
+  if (!slot) badges.push("战斗提前结束");
+
+  const preview = {
+    cardId, heroId, name, stars, kind, category, emblem, tagLine, effectiveStars,
+    cardCost, tuningExtraCost, effectiveCost: cardCost + tuningExtraCost,
+    willPlay: Boolean(slot),
+    baseAttack, projectedDamage: damage, enemyHpLoss: slot?.enemyHpLoss ?? 0,
+    damageDelta: damage > baseAttack ? "boosted" : damage < baseAttack ? "reduced" : "normal",
+    baseShield: baseEffects.shield, projectedShieldBreak: shieldBreak, willBreakShield,
+    isWeaknessHit, triggersPursuit, triggersSynergy, frostDetonateDamage: frostDamage,
+    // These amounts describe the effective rank; caps and critical events affect the turn totals.
+    block: slot ? effects.block ?? 0 : 0, heal: slot ? effects.heal ?? 0 : 0,
+    mpGain: slot ? effects.mp ?? 0 : 0, selfErosion: slot ? effects.selfErosion ?? 0 : 0,
+    teamCleanse: slot ? effects.teamCleanse ?? 0 : 0, frostGain: slot?.frostGain ?? 0,
+    badges,
+  };
+  return { ...preview, description: CARD_META[cardId].description(effects, preview) };
+}
+
+export function previewTurnOutcome(state, action = {}) {
+  const trace = {};
+  let result;
+  try {
+    result = resolveTurn(state, action, trace);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return {
+      valid: false, error: error.message,
+      mpCost: 0, tuningCost: 0, slotsCost: 0, retreatCost: 0,
+      projectedMpAfter: state.mp, mpAfterPlayerAction: state.mp, mpNextTurn: state.mp,
+      totalDamage: 0, enemyHpLoss: 0, totalShieldBreak: 0,
+      projectedEnemyHp: state.enemyHp, projectedEnemyShield: state.enemyShield,
+      willBreakShield: false, willDefeatEnemy: false, willTriggerSynergy: false,
+      totalBlock: 0, projectedPlayerHpAfter: state.hp, perSlot: [null, null], promptText: "",
+    };
+  }
+
+  const tuningCost = action.tuning ? TUNING_ACTIONS[action.tuning.type].cost : 0;
+  const retreatCost = action.retreat ? R.retreatCost : 0;
+  const mpCost = trace.plan.cost;
+  const { damage, shieldBreak, willBreakShield } = outgoingEffects(result.events);
+  const perSlot = Array.from({ length: R.slots }, (_, slotIndex) => {
+    const card = action.slots?.[slotIndex];
+    return card == null ? null : previewCardEffect(state, card, { slotIndex }, trace);
+  });
+  return {
+    valid: true, error: null,
+    mpCost, tuningCost, slotsCost: mpCost - tuningCost - retreatCost, retreatCost,
+    projectedMpAfter: trace.mpAfterResponse, mpAfterPlayerAction: trace.mpAfterPlayerAction, mpNextTurn: result.mp,
+    totalDamage: damage, enemyHpLoss: state.enemyHp - result.enemyHp, totalShieldBreak: shieldBreak,
+    projectedEnemyHp: result.enemyHp, projectedEnemyShield: result.enemyShield,
+    willBreakShield, willDefeatEnemy: result.status === "won", willTriggerSynergy: trace.synergy,
+    totalBlock: trace.block, projectedPlayerHpAfter: result.hp, perSlot,
+    promptText: compileTacticalPrompt(state, action),
+  };
 }
 
 export function formatCompactCombatTag(state) {

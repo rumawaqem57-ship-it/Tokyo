@@ -26,6 +26,14 @@ export interface Enemy {
   readonly devicePressureThreshold?: number;
   readonly intents: readonly Intent[];
 }
+export interface EnemyProfile {
+  readonly id: EnemyId;
+  readonly name: string;
+  readonly shortName: string;
+  readonly aliases: readonly string[];
+  readonly tier: '街头秽鬼' | '规则怪谈' | '高位恶妖' | '灰烬退魔师';
+  readonly traitSummary: string;
+}
 export interface CardEffects {
   readonly attack: number;
   readonly shield: number;
@@ -66,6 +74,15 @@ export interface BattleCard extends CardChoice {
   readonly kind: 'normal' | 'ritual';
   readonly cost: number;
   readonly effects: CardEffects;
+  readonly category: CardCategory;
+  readonly emblem: CardEmblem;
+  readonly tagLine: string;
+}
+export type CardCategory = 'attack' | 'skill' | 'ritual';
+export type CardEmblem = 'fortune' | 'frost' | 'silk' | 'speed' | 'hannya';
+export interface CardMeta extends Pick<BattleCard, 'cardId' | 'heroId' | 'name' | 'category' | 'emblem' | 'tagLine'> {
+  readonly subtype?: string;
+  description(effects: CardEffects, preview?: CardPreview): string;
 }
 export type Tuning =
   | { type: 'catalyze'; slotIndex: 0 | 1 }
@@ -79,6 +96,59 @@ export interface BattleAction {
   useCharmOnCritical?: boolean;
   useMirrorOnCritical?: boolean;
   violateTaboo?: boolean;
+}
+export interface CardPreviewOptions extends Omit<BattleAction, 'slots' | 'retreat'> {
+  slotIndex?: 0 | 1;
+  priorSlots?: readonly (CardChoice | null)[];
+}
+export interface CardPreview extends Omit<BattleCard, 'cost' | 'effects'> {
+  readonly effectiveStars: 1 | 2 | null;
+  readonly cardCost: number;
+  readonly tuningExtraCost: number;
+  readonly effectiveCost: number;
+  readonly willPlay: boolean;
+  readonly baseAttack: number;
+  readonly projectedDamage: number;
+  readonly enemyHpLoss: number;
+  readonly damageDelta: 'boosted' | 'reduced' | 'normal';
+  readonly baseShield: number;
+  readonly projectedShieldBreak: number;
+  readonly willBreakShield: boolean;
+  readonly isWeaknessHit: boolean;
+  readonly triggersPursuit: boolean;
+  readonly triggersSynergy: boolean;
+  readonly frostDetonateDamage: number;
+  readonly block: number;
+  readonly heal: number;
+  readonly mpGain: number;
+  readonly selfErosion: number;
+  readonly teamCleanse: number;
+  readonly frostGain: number;
+  readonly badges: readonly string[];
+  readonly description: string;
+}
+export interface TurnPreview {
+  readonly valid: boolean;
+  readonly error: string | null;
+  readonly mpCost: number;
+  readonly tuningCost: number;
+  readonly slotsCost: number;
+  readonly retreatCost: number;
+  readonly projectedMpAfter: number;
+  readonly mpAfterPlayerAction: number;
+  readonly mpNextTurn: number;
+  readonly totalDamage: number;
+  readonly enemyHpLoss: number;
+  readonly totalShieldBreak: number;
+  readonly projectedEnemyHp: number;
+  readonly projectedEnemyShield: number;
+  readonly willBreakShield: boolean;
+  readonly willDefeatEnemy: boolean;
+  readonly willTriggerSynergy: boolean;
+  readonly totalBlock: number;
+  readonly projectedPlayerHpAfter: number;
+  readonly perSlot: readonly [CardPreview | null, CardPreview | null];
+  readonly promptText: string;
 }
 export interface BattleEvent {
   readonly type: string;
@@ -143,6 +213,11 @@ export const ENGRAVINGS: Readonly<{
 }>;
 export const HEROES: Readonly<Record<HeroId, Hero>>;
 export const ENEMIES: Readonly<Record<EnemyId, Enemy>>;
+export const ENEMY_PROFILES: Readonly<Record<EnemyId, EnemyProfile>>;
+export const CARD_META: Readonly<Record<string, CardMeta>>;
+export function resolveEnemyIdByName(name: string): EnemyId | null;
+export function previewCardEffect(state: BattleState, card: CardChoice, options?: CardPreviewOptions): CardPreview;
+export function previewTurnOutcome(state: BattleState, action?: BattleAction): TurnPreview;
 export function createBattleState(setup: BattleSetup): BattleState;
 export function getAvailableCards(state: BattleState, options?: { tuning?: Tuning | null }): BattleCard[];
 export function getEnemyIntent(state: BattleState): (Intent & { erosion: number; focus: HeroId | null }) | null;
