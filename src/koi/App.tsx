@@ -1,16 +1,30 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIframeHeight } from './useIframeHeight';
 import TitleScreen from './TitleScreen';
 import Playback from './playback/Playback';
 import { readSession, writeSession, readRerollGuard, clearRerollGuard } from './session';
 import { loadSettings, saveSettings, type KoiSettings } from './settings';
 import { useGameEngine } from './game/useGameEngine';
+import { getTavernFn } from './game/api';
 import type { ChapterSave } from './saves';
 import PlayerNameModal from './components/PlayerNameModal';
-import { readPlayerName, writePlayerName } from './playerName';
+import { readPlayerName, readTavernUserName, writePlayerName } from './playerName';
 import { configureAudio, resumeAll, setAudioVolume, setBgmMood, suspendAll, unlockAudio } from './audio';
 import { useDisplayMode } from './display';
 import { applyLiteMode } from './liteMode';
+
+function detectInitialFloorId(): number | null {
+  try {
+    const getCur = getTavernFn<() => number | Promise<number>>('getCurrentMessageId');
+    if (getCur) {
+      const value = getCur();
+      if (typeof value === 'number' && Number.isFinite(value)) return value;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
 
 export default function App() {
   const [boot] = useState(() => {
@@ -19,6 +33,10 @@ export default function App() {
       clearRerollGuard();
       return { v: 1 as const, page: 'play' as const, index: guard.index };
     }
+    const curFloor = detectInitialFloorId();
+    if (curFloor != null && curFloor > 0) {
+      return { v: 1 as const, page: 'play' as const, index: 0 };
+    }
     return readSession();
   });
   const [view, setView] = useState<'title' | 'play'>(() => (boot?.page === 'play' ? 'play' : 'title'));
@@ -26,11 +44,34 @@ export default function App() {
   const [settings, setSettings] = useState<KoiSettings>(() => loadSettings());
   const [playKey, setPlayKey] = useState(0);
   const [playOpening, setPlayOpening] = useState(false);
-  const [playerName, setPlayerName] = useState(() => readPlayerName());
+  const [playerName, setPlayerName] = useState(() => {
+    const resolved = readPlayerName();
+    if (resolved) return resolved;
+    const curFloor = detectInitialFloorId();
+    return curFloor != null && curFloor > 0 ? '守境者' : '';
+  });
   const [pendingStart, setPendingStart] = useState<{ from: number; opening: boolean } | null>(null);
+  const manualTitleRef = useRef(false);
   const engine = useGameEngine();
   useIframeHeight();
   useDisplayMode(settings.display);
+
+  // 酒馆非开场楼层（#1 及以上）自动进入播放/战斗页，避免每生成新一楼都弹回标题页。
+  useEffect(() => {
+    if (!engine.available) return;
+    if (!playerName) {
+      const tavernName = readTavernUserName();
+      if (tavernName) setPlayerName(tavernName);
+    }
+    if (engine.floorId != null && engine.floorId > 0 && view === 'title' && !manualTitleRef.current) {
+      if (!playerName && !readTavernUserName()) {
+        setPlayerName('守境者');
+      }
+      setPlayOpening(false);
+      setIndex(0);
+      setView('play');
+    }
+  }, [engine.available, engine.floorId, playerName, view]);
 
   useEffect(() => {
     applyLiteMode();
@@ -89,6 +130,7 @@ export default function App() {
   }, []);
 
   const exitToTitle = useCallback((nextIndex: number) => {
+    manualTitleRef.current = true;
     clearRerollGuard();
     setPlayOpening(false);
     setIndex(nextIndex);
@@ -97,6 +139,7 @@ export default function App() {
   }, []);
 
   const begin = useCallback((from: number, opening = false) => {
+    manualTitleRef.current = false;
     unlockAudio(); // 必须在这里：这是真实用户手势（开始/继续按钮）
     setPlayOpening(opening);
     setIndex(from);

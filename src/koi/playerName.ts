@@ -1,11 +1,21 @@
+import { getSillyTavernContext } from './game/api';
+
 const KEY = 'koi-player-name';
+
+export function readTavernUserName(): string {
+  const ctx = getSillyTavernContext<{ name1?: string }>();
+  const raw = typeof ctx?.name1 === 'string' ? ctx.name1.trim() : '';
+  return raw;
+}
 
 export function readPlayerName(): string {
   try {
-    return (localStorage.getItem(KEY) || '').trim();
+    const saved = (localStorage.getItem(KEY) || '').trim();
+    if (saved) return saved;
   } catch {
-    return '';
+    // ignore
   }
+  return readTavernUserName();
 }
 
 export function writePlayerName(name: string): void {

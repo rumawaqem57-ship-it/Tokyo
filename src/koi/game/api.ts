@@ -30,6 +30,8 @@ export function getTavernFn<T extends (...args: any[]) => any>(name: string): T 
     try {
       const fn = scope?.[name];
       if (typeof fn === 'function') return fn.bind(scope) as T;
+      const helperFn = scope?.TavernHelper?.[name];
+      if (typeof helperFn === 'function') return helperFn.bind(scope.TavernHelper) as T;
     } catch {
       /* ignore */
     }
