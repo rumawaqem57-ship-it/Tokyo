@@ -3,12 +3,12 @@ import type { ScriptLine } from '../script/types';
 import { HEROINES, canonicalHero, type HeroId } from './characters';
 import { DEFAULT_STAT_DATA, readMvuFloor, useMvuStatData, type MvuSnapshot } from '../game/mvuState';
 import { ENEMIES, ENEMY_PROFILES, resolveTurn } from '../battle/combat-engine.generated.mjs';
-import type { BattleAction, BattleState, EnemyId, TurnPreview } from '../battle/combat-engine.d.ts';
-import { battleStateFromStatData, demoStatData, DEMO_LOCATION, identifyEnemy, makeDemoBattle, readTurn, splitCombatIntent } from '../battle/skillDeck';
+import type { BattleAction, BattleState, EnemyId } from '../battle/combat-engine.d.ts';
+import { battleStateFromStatData, demoStatData, DEMO_LOCATION, identifyEnemy, makeDemoBattle, readTurn, splitCombatIntent, tacticalPromptForDisplay } from '../battle/skillDeck';
 import CombatTopBar from '../components/CombatTopBar';
 import EnemyStage, { ENEMY_IMPACT_MS, type EnemyImpact } from '../components/EnemyStage';
 import HunterHudModal from '../components/HunterHudModal';
-import SkillCardBar, { type TacticalResult } from '../components/SkillCardBar';
+import SkillCardBar, { type CombatAim, type TacticalResult } from '../components/SkillCardBar';
 import CharacterStage, { type CastMember } from './CharacterStage';
 import DialogueBox from './DialogueBox';
 import ChoiceBar from './ChoiceBar';
@@ -181,7 +181,7 @@ export default function Playback({
   const [demoBattle, setDemoBattle] = useState<BattleState | null>(null);
   const [demoRun, setDemoRun] = useState(0);
   const [result, setResult] = useState<TacticalResult | null>(null);
-  const [turnPreview, setTurnPreview] = useState<TurnPreview | null>(null);
+  const [combatAim, setCombatAim] = useState<CombatAim | null>(null);
   const [enemyImpact, setEnemyImpact] = useState<EnemyImpact | null>(null);
   const [demoFinishing, setDemoFinishing] = useState(false);
   const impactId = useRef(0);
@@ -235,8 +235,11 @@ export default function Playback({
     opening || inTransition || historyOpen || settingsOpen || archiveOpen || hunterOpen || inputOpen || chaptersOpen || saveMode !== null;
 
   const showEnemyImpact = useCallback((labels: string[]) => {
-    if (!labels.length) return;
     window.clearTimeout(impactTimer.current);
+    if (!labels.length) {
+      setEnemyImpact(null);
+      return;
+    }
     setEnemyImpact({ id: ++impactId.current, labels });
     impactTimer.current = window.setTimeout(() => setEnemyImpact(null), ENEMY_IMPACT_MS);
   }, []);
@@ -403,18 +406,19 @@ export default function Playback({
     setDemoBattle(makeDemoBattle(DEFAULT_STAT_DATA, undefined, id));
     setDemoRun(run => run + 1);
     setResult(null);
-    setTurnPreview(null);
+    setCombatAim(null);
     setEnemyImpact(null);
     window.clearTimeout(impactTimer.current);
   }
 
   async function confirmTactics(action: BattleAction, prompt: string): Promise<boolean> {
     if (inTransition || demoFinishing || !activeBattle || engine.isGenerating) return false;
+    const struck = Boolean(action.slots?.some(Boolean));
     if (engine.available) {
       const floor = engine.floorId;
       if (!mvu.canPlan || floor === null || floor !== engine.floors.at(-1)) return false;
       const hit = { floor, enemyId: activeBattle.enemyId, hp: activeBattle.enemyHp, shield: activeBattle.enemyShield };
-      pendingHit.current = action.retreat ? null : hit;
+      pendingHit.current = action.retreat || struck ? null : hit;
       const sent = await engine.send(prompt, true);
       if (!sent && pendingHit.current === hit) pendingHit.current = null;
       return sent;
@@ -422,14 +426,13 @@ export default function Playback({
     try {
       const next = resolveTurn(activeBattle, action);
       const summary = demoSummary(next);
-      setResult({ prompt, summary });
+      setResult({ details: tacticalPromptForDisplay(prompt), summary });
       const labels = demoImpact(next);
-      showEnemyImpact(labels);
-      if (next.status === 'active') setDemoBattle(next);
-      else {
+      if (!struck && labels.length) showEnemyImpact(labels);
+      setDemoBattle(next);
+      if (next.status !== 'active') {
         const exit = () => {
           setDemoFinishing(false);
-          setDemoBattle(next);
           triggerDemo(next.status === 'won' ? 'exit-victory' : 'exit-disengage');
           showToast(summary);
         };
@@ -683,8 +686,8 @@ export default function Playback({
             </> : <>
               <button type="button" disabled={inTransition} onClick={() => triggerDemo('enter')}>进战</button>
               {result && <details className="koi-battle-demo__transitions">
-                <summary>上次排轴</summary>
-                <pre className="koi-battle-demo__prompt">{result.prompt}</pre>
+                <summary>上次行动</summary>
+                <pre className="koi-battle-demo__prompt">{result.details}</pre>
               </details>}
             </>}
           </div>
@@ -713,19 +716,14 @@ export default function Playback({
       />
       </header>
 
-      {renderedCombat && <CombatTopBar
-        statData={statData}
-        state={activeBattle}
-        enemyName={renderedBattle.enemyName}
-        weakness={renderedBattle.weakness}
-        highThreat={renderedBattle.highThreat}
-        ready={!engine.available || renderedHost.mvu.ready}
-      />}
-
       {renderedCombat ? (
         <div className="koi-battle-stage">
+          <CombatTopBar turn={activeBattle?.turn} lines={lines} playerName={playerName} result={result} />
           <CharacterStage cast={cast} battleParty={statData.女主} />
-          <EnemyStage enemy={activeBattle?.enemyId ?? renderedBattle.enemyName} preview={turnPreview} impact={enemyImpact} demo={!engine.available} />
+          <EnemyStage enemy={activeBattle?.enemyId ?? renderedBattle.enemyName} statData={statData} state={activeBattle}
+            weakness={renderedBattle.weakness} highThreat={renderedBattle.highThreat} ready={!engine.available || renderedHost.mvu.ready}
+            committed={combatAim?.committed ?? null} preview={combatAim?.preview ?? null} targeted={combatAim?.targeted ?? false}
+            impact={enemyImpact} />
         </div>
       ) : <CharacterStage cast={cast} />}
 
@@ -737,11 +735,10 @@ export default function Playback({
       {renderedCombat ? (
         <SkillCardBar key={engine.available ? story.storyKey + ':' + activeBattle?.turn : demoRun + ':' + activeBattle?.turn}
           state={activeBattle}
-          lines={lines}
-          playerName={playerName}
           demo={!engine.available}
           result={result}
-          onPreview={setTurnPreview}
+          onPreview={setCombatAim}
+          onCardStrike={showEnemyImpact}
           blocked={inTransition ? '切屏中…' : demoFinishing ? '演练结算中…' : engine.isGenerating ? '正在生成新楼层…' :
             engine.available && !mvu.checked ? '战局同步中…' :
             engine.available && !activeBattle && renderedHost.mvu.canPlan ? '当前敌方尚无引擎档案' : null}

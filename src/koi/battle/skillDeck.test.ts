@@ -8,7 +8,7 @@ import type { BattleState, HeroId } from './combat-engine.d.ts';
 import { DEFAULT_STAT_DATA, normalizeStatData } from '../game/mvuState.ts';
 import {
   availableCards, battleStateFromStatData, demoStatData, hasPlayableFollowup,
-  makeDemoBattle, planTurn, previewHandCard, readEngraving, readTurn, splitCombatIntent,
+  makeDemoBattle, planTurn, previewHandCard, readEngraving, readTurn, splitCombatIntent, tacticalPromptForDisplay,
 } from './skillDeck.ts';
 
 function card(state: BattleState, hero: HeroId, id: string, stars: 1 | 2 | null = 1) {
@@ -37,8 +37,23 @@ test('两槽限同名牌和一张合星，可用灵力须先预付', () => {
   assert.match(planTurn(state, { slots: [merged, frost] }).error ?? '', /限用一张 2★/);
   assert.match(planTurn(state, { slots: [ward, frost], tuning: { type: 'catalyze', slotIndex: 0 } }).error ?? '', /2★/);
   assert.match(planTurn({ ...state, mp: 0 }, { slots: [ward] }).error ?? '', /灵力不足/);
-  assert.match(planTurn(state, { slots: [ward, frost, ward] }).error ?? '', /两个行动槽/);
-  assert.equal(planTurn(state, { slots: [{ heroId: '<user>' as HeroId, cardId: 'sword' }] }).prompt, null);
+  assert.match(planTurn(state, { slots: [ward, frost, ward] }).error ?? '', /最多打出两张牌/);
+  const unavailable = planTurn(state, { slots: [{ heroId: '<user>' as HeroId, cardId: 'sword' }] });
+  assert.equal(unavailable.prompt, null);
+  assert.equal(unavailable.error, '这张牌本轮不可用');
+});
+
+test('行动回顾只显示打出的牌，宿主提交仍保留引擎协议', () => {
+  const state = makeDemoBattle(DEFAULT_STAT_DATA);
+  const spike = card(state, '谢霜序', 'frostSpike');
+  const action = { slots: [spike], unlockLock: true };
+  const { prompt } = planTurn(state, action);
+  assert.ok(prompt);
+  assert.equal(prompt, compileTacticalPrompt(state, action));
+  const details = tacticalPromptForDisplay(prompt);
+  assert.match(details, new RegExp('第 1 张.*' + spike.name));
+  assert.match(details, /应急行动：破锁互动/);
+  assert.doesNotMatch(details, /槽|第 2 张|V4\.4/);
 });
 
 test('催化合星消耗 5 灵，并以 6 灵的一星牌升格', () => {

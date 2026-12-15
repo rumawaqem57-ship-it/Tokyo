@@ -114,10 +114,10 @@ export function cardKey(card: BattleCard): string {
 
 const ERRORS: Readonly<Record<string, string>> = {
   'Battle is already over': '战斗已经结束',
-  'Use at most two action slots': '每轮最多使用两个行动槽',
+  'Use at most two action slots': '每轮最多打出两张牌',
   'Retreat is a standalone action': '划裂撤退须单独执行',
   'Not enough MP to retreat': '灵力不足，划裂撤退需要 15 灵',
-  'Catalyze requires a filled slot': '请先把一张 1★ 牌排入槽位',
+  'Catalyze requires a filled slot': '催化需要打出一张 1★ 牌',
   'Catalyze requires a 1-star card': '催化合星只适用于 1★ 牌',
   'Tuning requires a present heroine': '守境律调需要选择在场搭档',
   'The same card name may only be used once per turn': '同轮同名牌限用一张',
@@ -127,8 +127,18 @@ const ERRORS: Readonly<Record<string, string>> = {
 
 function describePlanError(message: string | null) {
   if (!message) return null;
-  const slot = /^Card unavailable in slot (\d+)$/.exec(message)?.[1];
-  return slot ? '槽' + slot + '的牌本轮不可用' : ERRORS[message] ?? '当前排轴无法结算';
+  if (/^Card unavailable in slot \d+$/.test(message)) return '这张牌本轮不可用';
+  return ERRORS[message] ?? '本轮行动无法结算';
+}
+
+export function tacticalPromptForDisplay(prompt: string): string {
+  return prompt.split('\n')
+    .filter(line => !/^【本回合战术排轴】|^- 槽[12]：空$|^请按 V4\.4/.test(line))
+    .map(line => line.replace(/^- 槽([12])/, '- 第 $1 张')
+      .replace('2槽触发双尾追击', '第二张触发双尾追击')
+      .replace('两槽均完成', '两张牌均打出')
+      .replace('牌槽外应急', '应急行动'))
+    .join('\n');
 }
 
 export function planTurn(state: BattleState, action: BattleAction) {
@@ -181,7 +191,10 @@ export function previewHandCard(state: BattleState, card: BattleCard, options: C
       };
     }
   }
-  return { meta, preview, error, single: false, description: preview?.description ?? meta.description(card.effects) };
+  const description = (preview?.description ?? meta.description(card.effects))
+    .replace('放在第 2 槽', '作为第二张打出')
+    .replace('本槽已预付灵力', '此牌已预付灵力');
+  return { meta, preview, error, single: false, description };
 }
 
 export function makeDemoBattle(data: StatData, ruleLockActive?: boolean, enemyId: EnemyId = 'flower'): BattleState {

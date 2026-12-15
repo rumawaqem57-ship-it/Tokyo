@@ -1,64 +1,65 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { COMBAT_RULES as RULES, TUNING_ACTIONS } from '../battle/combat-engine.generated.mjs';
-import type { BattleAction, BattleCard, BattleState, CardEmblem, HeroId, Tuning, TurnPreview } from '../battle/combat-engine.d.ts';
+import { COMBAT_RULES as RULES } from '../battle/combat-engine.generated.mjs';
+import type { BattleAction, BattleCard, BattleState, CardEmblem, CardPreview, Tuning, TurnPreview } from '../battle/combat-engine.d.ts';
 import { availableCards, cardKey, hasPlayableFollowup, planTurn, previewHandCard } from '../battle/skillDeck';
 import { playSfx } from '../audio';
 import { HEROINES } from '../playback/characters';
-import type { ScriptLine } from '../script/types';
+import TargetingArrow from './TargetingArrow';
 
 export interface TacticalResult {
-  prompt: string;
+  details: string;
   summary: string;
+}
+
+export interface CombatAim {
+  committed: TurnPreview | null;
+  preview: TurnPreview | null;
+  targeted: boolean;
 }
 
 interface Props {
   state: BattleState | null;
-  lines: ScriptLine[];
-  playerName: string;
   blocked: string | null;
   result: TacticalResult | null;
   demo: boolean;
   onFollow?: () => void;
-  onPreview: (preview: TurnPreview | null) => void;
+  onPreview: (aim: CombatAim | null) => void;
+  onCardStrike: (labels: string[]) => void;
   onConfirm: (action: BattleAction, prompt: string) => Promise<boolean>;
 }
 
-type Slot = 0 | 1;
-type Slots = [BattleCard | null, BattleCard | null];
-type Popup = Tuning['type'] | 'emergency' | null;
-type DropTarget = Slot | 'enemy' | null;
-type Drag = { card: BattleCard; x: number; y: number; target: DropTarget };
-const SLOT_IDS = [0, 1] as const;
-const TUNING_LABELS = {
-  catalyze: TUNING_ACTIONS.catalyze.name,
-  inspire: '渡灵+1激',
-  purify: '净浊−' + RULES.purifyErosion + '蚀',
-} as const;
-const TUNING_IDS = Object.keys(TUNING_LABELS) as Tuning['type'][];
+type HeroTuning = Exclude<Tuning, { type: 'catalyze' }>;
+type Popup = HeroTuning['type'] | 'emergency' | null;
+type Drag = { key: string; x: number; y: number; anchorX: number; anchorY: number; locked: boolean };
+type Press = { id: number; x: number; y: number; anchorX: number; anchorY: number; moved: boolean };
+type HandEntry = ReturnType<typeof previewHandCard> & { card: BattleCard; tuning: Tuning | null };
 
-function headline(line: ScriptLine, name: string) {
-  const who = line.speaker === '<user>' ? name : line.speaker;
-  return (who ? who + ' · ' : '') + line.text.replaceAll('<user>', name);
+const PLAY_THRESHOLD = 70;
+const AUTO_CONFIRM_MS = 260;
+
+function strikeLabels(card: BattleCard, hit: CardPreview): string[] {
+  const labels = [
+    ...(hit.enemyHpLoss > 0 ? ['−' + hit.enemyHpLoss] : []),
+    ...(hit.willBreakShield ? ['破防！'] : hit.projectedShieldBreak > 0 ? ['削 ' + hit.projectedShieldBreak + ' 盾'] : []),
+    ...(hit.frostDetonateDamage > 0 ? ['寒霜引爆'] : hit.frostGain > 0 ? ['寒霜 +' + hit.frostGain] : []),
+    ...(hit.block > 0 ? ['格挡 +' + hit.block] : []),
+    ...(hit.mpGain > 0 ? ['回灵 +' + hit.mpGain] : []),
+  ];
+  return labels.length ? labels.slice(0, 3) : [card.name];
+}
+
+function lockedAt(event: PointerEvent<HTMLButtonElement>, start: Press) {
+  if (start.y - event.clientY >= PLAY_THRESHOLD) return true;
+  const element = event.currentTarget.ownerDocument.elementFromPoint(event.clientX, event.clientY);
+  const target = element?.closest('[data-enemy-drop]');
+  return Boolean(target && event.currentTarget.closest('.koi-play')?.contains(target));
 }
 
 export default function SkillCardBar(props: Props) {
-  const { state, lines, playerName, blocked, result, onFollow } = props;
-  const recent = [...lines].reverse().find(line => line.type === 'dialog') ?? lines.at(-1);
-
+  const { state, blocked, result, onFollow } = props;
   return (
-    <section className="koi-tactics" aria-label="战斗排轴" onClick={event => event.stopPropagation()}>
-      <details className="koi-tactics__story">
-        <summary>
-          <b>本楼最新台词</b>
-          <span>{result?.summary || (recent ? headline(recent, playerName) : '本楼暂无台词')}</span>
-          <i aria-hidden>⌄</i>
-        </summary>
-        <div className="koi-tactics__story-body">
-          {result && <><p>{result.summary}</p><pre>{result.prompt}</pre></>}
-          {lines.map((line, index) => <p key={index}>{headline(line, playerName)}</p>)}
-        </div>
-      </details>
+    <section className="koi-tactics" aria-label="战斗操作" onClick={event => event.stopPropagation()}>
       {state?.status === 'active' && !onFollow ? <TacticalControls {...props} state={state} /> : (
         <div className="koi-tactics__waiting" role="status">
           <span>{blocked ?? result?.summary ?? '等待有效战局数据…'}</span>
@@ -69,231 +70,67 @@ export default function SkillCardBar(props: Props) {
   );
 }
 
-function TacticalControls({ state, blocked, demo, onConfirm, onPreview }: Props & { state: BattleState }) {
-  const [slots, setSlots] = useState<Slots>([null, null]);
-  const [focusedSlot, setFocusedSlot] = useState<Slot | null>(null);
+function TacticalControls({ state, blocked, demo, onConfirm, onPreview, onCardStrike }: Props & { state: BattleState }) {
+  const [played, setPlayed] = useState<BattleCard[]>([]);
   const [tuning, setTuning] = useState<Tuning | null>(null);
   const [catalyzeArmed, setCatalyzeArmed] = useState(false);
   const [popup, setPopup] = useState<Popup>(null);
   const [unlockLock, setUnlockLock] = useState(false);
   const [charm, setCharm] = useState(false);
   const [sending, setSending] = useState(false);
-  const [autoFiring, setAutoFiring] = useState(false);
+  const [autoCancelled, setAutoCancelled] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const press = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
+  const press = useRef<Press | null>(null);
   const suppressClick = useRef(false);
   const confirmLock = useRef(false);
   const autoTimer = useRef<number | null>(null);
   const disabled = Boolean(blocked) || sending;
-  const cards = useMemo(() => availableCards(state, tuning), [state, tuning]);
+  const full = played.length >= RULES.slots;
   const action = useMemo<BattleAction>(() => ({
-    slots, tuning, unlockLock: unlockLock && state.ruleLockActive,
+    slots: played, tuning, unlockLock: unlockLock && state.ruleLockActive,
     useCharmOnFatal: charm && state.charmCount > 0, useCharmOnCritical: charm && state.charmCount > 0,
-  }), [slots, tuning, unlockLock, charm, state]);
+  }), [played, tuning, unlockLock, charm, state.ruleLockActive, state.charmCount]);
   const plan = useMemo(() => planTurn(state, action), [state, action]);
-  const targetSlot = focusedSlot ?? SLOT_IDS.find(index => slots[index] === null);
-  const hasAction = Boolean(unlockLock || tuning || slots.some(Boolean) || charm);
-  const hand = useMemo(() => cards.map(card => {
-    const selected = SLOT_IDS.find(index => slots[index] && cardKey(slots[index]) === cardKey(card));
-    const index = selected ?? targetSlot ?? 1;
-    const settled = selected === undefined ? null : plan.outcome.perSlot[selected];
-    const previewTuning = selected === undefined && catalyzeArmed && card.stars === 1
-      ? ({ type: 'catalyze', slotIndex: index } as const)
-      : tuning;
-    const model = previewHandCard(state, card, {
-      ...action, tuning: previewTuning, unlockLock: unlockLock && state.ruleLockActive, slotIndex: index, priorSlots: slots.slice(0, index),
+  const outcome = plan.outcome;
+  const shouldConfirm = useMemo(() => played.length > 0 && Boolean(plan.prompt) &&
+    (full || outcome.willDefeatEnemy || !hasPlayableFollowup(state, action)),
+  [state, action, played.length, full, plan.prompt, outcome.willDefeatEnemy]);
+  const autoFiring = !disabled && !autoCancelled && shouldConfirm;
+  const acceptingCards = !disabled && !full && !outcome.willDefeatEnemy && !autoFiring;
+  const hand = useMemo(() => {
+    const cards = availableCards(state, tuning).filter(card => !played.some(used => used.name === card.name));
+    if (full || outcome.willDefeatEnemy) return [];
+    const slotIndex = played.length === 0 ? 0 : 1;
+    return cards.map(card => {
+      const nextTuning = catalyzeArmed && card.stars === 1 ? { type: 'catalyze', slotIndex } as const : tuning;
+      const model = previewHandCard(state, card, { ...action, tuning: nextTuning, slotIndex, priorSlots: played });
+      return { ...model, card, tuning: nextTuning };
     });
-    return { ...model, card, selected, preview: settled ?? model.preview, description: settled?.description ?? model.description };
-  }), [cards, slots, targetSlot, plan.outcome, state, action, tuning, catalyzeArmed, unlockLock]);
+  }, [state, tuning, played, full, outcome.willDefeatEnemy, catalyzeArmed, action]);
+  const [lastHand, setLastHand] = useState<HandEntry[]>([]);
+  const displayedHand = full || outcome.willDefeatEnemy ? lastHand : hand;
+  const aimedKey = drag?.key ?? hovered ?? focused;
+  const aimedCard = acceptingCards ? hand.find(entry => cardKey(entry.card) === aimedKey && !entry.error) : undefined;
+  const preview = useMemo(() => {
+    if (!aimedCard) return null;
+    const projected = planTurn(state, { ...action, slots: [...played, aimedCard.card], tuning: aimedCard.tuning }).outcome;
+    return projected.valid ? projected : null;
+  }, [state, action, played, aimedCard]);
+  const committed = played.length > 0 && outcome.valid ? outcome : null;
+  const targeted = acceptingCards && Boolean(drag?.locked);
+  const mp = outcome.valid && (played.length > 0 || tuning) ? outcome.mpAfterPlayerAction : state.mp;
 
-  function cancelAutoFire() {
-    if (autoTimer.current !== null) {
-      window.clearTimeout(autoTimer.current);
-      autoTimer.current = null;
-    }
-    setAutoFiring(false);
-  }
+  useLayoutEffect(() => {
+    onPreview({ committed, preview, targeted });
+  }, [onPreview, committed, preview, targeted]);
+  useLayoutEffect(() => () => onPreview(null), [onPreview]);
 
-  useEffect(() => cancelAutoFire, []);
-
-  useEffect(() => {
-    const outcome = plan.outcome;
-    onPreview((slots.some(Boolean) || action.unlockLock) && outcome.valid ? outcome : null);
-    return () => onPreview(null);
-  }, [action.unlockLock, onPreview, plan, slots]);
-
-  async function submitAction(nextAction: BattleAction, prompt: string) {
-    if (confirmLock.current || disabled) return;
-    cancelAutoFire();
-    confirmLock.current = true;
-    setSending(true);
-    setPopup(null);
-    cancelDrag();
-    try {
-      if (await onConfirm(nextAction, prompt)) {
-        setSlots([null, null]);
-        setTuning(null);
-        setCatalyzeArmed(false);
-        setUnlockLock(false);
-        setCharm(false);
-        setFocusedSlot(null);
-        setProblem(null);
-      }
-    } finally {
-      confirmLock.current = false;
-      setSending(false);
-    }
-  }
-
-  function scheduleAutoFire(nextAction: BattleAction, prompt: string) {
-    cancelAutoFire();
-    setAutoFiring(true);
-    const delay = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 80 : 260;
-    autoTimer.current = window.setTimeout(() => {
-      autoTimer.current = null;
-      setAutoFiring(false);
-      void submitAction(nextAction, prompt);
-    }, delay);
-  }
-
-  function acceptSlots(next: Slots, validate = true, explicitTuning?: Tuning | null): { ok: boolean; action: BattleAction; prompt: string | null; outcome: TurnPreview } | null {
-    let nextTuning = explicitTuning !== undefined ? explicitTuning : tuning;
-    if (explicitTuning === undefined && tuning?.type === 'catalyze') {
-      const promoted = slots[tuning.slotIndex];
-      const index = promoted && SLOT_IDS.find(i => next[i] && cardKey(next[i]) === cardKey(promoted));
-      nextTuning = index == null ? null : { ...tuning, slotIndex: index };
-    }
-    const nextAction: BattleAction = {
-      slots: next,
-      tuning: nextTuning,
-      unlockLock: unlockLock && state.ruleLockActive,
-      useCharmOnFatal: charm && state.charmCount > 0,
-      useCharmOnCritical: charm && state.charmCount > 0,
-    };
-    const candidate = planTurn(state, nextAction);
-    if (validate && candidate.error) {
-      setProblem(candidate.error);
-      return null;
-    }
-    setSlots(next);
-    setTuning(nextTuning);
-    if (explicitTuning !== undefined) setCatalyzeArmed(false);
-    setProblem(null);
-    return { ok: true, action: nextAction, prompt: candidate.prompt, outcome: candidate.outcome };
-  }
-
-  function setTuningChoice(next: Tuning | null) {
-    cancelAutoFire();
-    setTuning(next);
-    setCatalyzeArmed(false);
-    setPopup(null);
-    setProblem(null);
-    const allowed = availableCards(state, next);
-    setSlots(slots.map(card => card && allowed.some(candidate => cardKey(candidate) === cardKey(card)) ? card : null) as Slots);
-  }
-
-  function chooseSlot(index: Slot) {
-    cancelAutoFire();
-    if (slots[index]) {
-      const next: Slots = [...slots];
-      next[index] = null;
-      acceptSlots(next, false);
-    }
-    setFocusedSlot(index);
-  }
-
-  function placeCard(card: BattleCard, destination?: Slot) {
-    if (disabled) return;
-    cancelAutoFire();
-    const existing = SLOT_IDS.find(index => slots[index] && cardKey(slots[index]) === cardKey(card));
-    if (existing !== undefined && destination === undefined) {
-      chooseSlot(existing);
-      playSfx('click');
-      return;
-    }
-    const index = destination ?? targetSlot;
-    if (index === undefined || index === existing) return;
-    const next: Slots = [...slots];
-    if (existing !== undefined) next[existing] = next[index];
-    next[index] = card;
-    const explicitTuning: Tuning | null | undefined =
-      catalyzeArmed && card.stars === 1
-        ? { type: 'catalyze', slotIndex: index }
-        : undefined;
-    const accepted = acceptSlots(next, true, explicitTuning);
-    if (accepted) {
-      setFocusedSlot(null);
-      setPopup(null);
-      playSfx('click');
-      const full = next[0] !== null && next[1] !== null;
-      const shouldFire = Boolean(
-        accepted.prompt && (
-          full ||
-          accepted.outcome.willDefeatEnemy ||
-          !hasPlayableFollowup(state, accepted.action)
-        ),
-      );
-      if (shouldFire && accepted.prompt) {
-        scheduleAutoFire(accepted.action, accepted.prompt);
-      }
-    }
-  }
-
-  function swapSlots() {
-    cancelAutoFire();
-    if (acceptSlots([slots[1], slots[0]])) {
-      setFocusedSlot(null);
-      playSfx('click');
-    }
-  }
-
-  function applyTuning(next: Tuning) {
-    cancelAutoFire();
-    const candidate = planTurn(state, { ...action, tuning: next });
-    if (candidate.error && !candidate.error.endsWith('的牌本轮不可用')) {
-      setProblem(candidate.error);
-      return;
-    }
-    setTuningChoice(next);
-  }
-
-  function triggerRetreat() {
-    const retreatAction: BattleAction = { retreat: true };
-    const candidate = planTurn(state, retreatAction);
-    if (candidate.error || !candidate.prompt) {
-      setProblem(candidate.error ?? '当前无法撤退');
-      return;
-    }
-    playSfx('click');
-    void submitAction(retreatAction, candidate.prompt);
-  }
-
-  function targetAt(event: PointerEvent<HTMLButtonElement>): DropTarget {
-    const element = event.currentTarget.ownerDocument.elementFromPoint(event.clientX, event.clientY);
-    const stage = event.currentTarget.closest('.koi-play');
-    if (!element || !stage?.contains(element)) return null;
-    const slot = element.closest<HTMLElement>('[data-drop-slot]')?.dataset.dropSlot;
-    if (slot === '0' || slot === '1') return slot === '0' ? 0 : 1;
-    return element.closest('[data-enemy-drop]') && targetSlot !== undefined ? 'enemy' : null;
-  }
-
-  function beginDrag(event: PointerEvent<HTMLButtonElement>) {
-    if (!event.isPrimary || event.button !== 0 || disabled) return;
-    suppressClick.current = false;
-    press.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }
-
-  function moveDrag(event: PointerEvent<HTMLButtonElement>, card: BattleCard) {
-    const start = press.current;
-    if (start?.id !== event.pointerId) return;
-    const dx = event.clientX - start.x;
-    const dy = event.clientY - start.y;
-    if (!start.moved && (event.pointerType === 'touch' ? -dy < 9 || Math.abs(dx) > -dy : Math.hypot(dx, dy) < 8)) return;
-    start.moved = true;
-    suppressClick.current = true;
-    setDrag({ card, x: event.clientX, y: event.clientY, target: targetAt(event) });
+  function stopAuto() {
+    if (autoTimer.current !== null) window.clearTimeout(autoTimer.current);
+    autoTimer.current = null;
   }
 
   function cancelDrag() {
@@ -301,202 +138,281 @@ function TacticalControls({ state, blocked, demo, onConfirm, onPreview }: Props 
     setDrag(null);
   }
 
-  function finishDrag(event: PointerEvent<HTMLButtonElement>, card: BattleCard) {
-    if (press.current?.id !== event.pointerId) return;
-    const target = press.current.moved ? targetAt(event) : null;
+  async function submitAction(nextAction: BattleAction, prompt: string) {
+    if (confirmLock.current || disabled) return;
+    stopAuto();
+    confirmLock.current = true;
+    setAutoCancelled(true);
+    setSending(true);
+    setPopup(null);
     cancelDrag();
-    if (target !== null) placeCard(card, target === 'enemy' ? targetSlot : target);
+    let accepted = false;
+    try {
+      accepted = await onConfirm(nextAction, prompt);
+    } finally {
+      if (!accepted) {
+        confirmLock.current = false;
+        setSending(false);
+      }
+    }
   }
 
-  async function confirm() {
-    if (!plan.prompt) return;
-    await submitAction(action, plan.prompt);
+  const submitPlanned = useEffectEvent((turnAction: BattleAction, prompt: string) => {
+    void submitAction(turnAction, prompt);
+  });
+
+  useEffect(() => {
+    if (!autoFiring || !plan.prompt) return;
+    const prompt = plan.prompt;
+    autoTimer.current = window.setTimeout(() => submitPlanned(action, prompt), AUTO_CONFIRM_MS);
+    return stopAuto;
+  }, [autoFiring, plan.prompt, action]);
+
+  function recall(remaining: number) {
+    stopAuto();
+    setAutoCancelled(true);
+    setPlayed(played.slice(0, remaining));
+    if (tuning?.type === 'catalyze' && tuning.slotIndex >= remaining) {
+      setTuning(null);
+      setCatalyzeArmed(true);
+    }
+    setHovered(null);
+    setFocused(null);
+    setProblem(null);
+    cancelDrag();
+    onCardStrike([]);
   }
 
-  const note = blocked ?? problem ?? plan.error;
-  const ghost = drag && hand.find(entry => entry.card === drag.card);
-  const outcome = plan.outcome;
-  return (
-    <div className="koi-tactics__body" data-autofiring={autoFiring || undefined} onKeyDown={event => {
-      if (event.key !== 'Escape' || (!popup && !drag && !autoFiring && !catalyzeArmed)) return;
-      event.stopPropagation();
-      cancelAutoFire();
+  const escape = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || disabled) return;
+    if (press.current) cancelDrag();
+    else if (popup) setPopup(null);
+    else if (autoFiring || played.length > 0) recall(Math.max(0, played.length - 1));
+    else if (catalyzeArmed) setCatalyzeArmed(false);
+    else return;
+    event.preventDefault();
+  });
+
+  useEffect(() => {
+    const handleEscape = (event: KeyboardEvent) => escape(event);
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, []);
+
+  function playCard(entry: HandEntry) {
+    if (!acceptingCards || confirmLock.current) return;
+    const next = [...played, entry.card];
+    const candidate = planTurn(state, { ...action, slots: next, tuning: entry.tuning });
+    const hit = candidate.outcome.perSlot[played.length];
+    if (candidate.error || !hit?.willPlay) {
+      setProblem(candidate.error ?? '当前无法打出这张牌');
+      return;
+    }
+    setLastHand(hand.filter(item => item.card.name !== entry.card.name));
+    setPlayed(next);
+    setTuning(entry.tuning);
+    if (entry.tuning?.type === 'catalyze') setCatalyzeArmed(false);
+    setAutoCancelled(false);
+    setPopup(null);
+    setProblem(null);
+    setHovered(null);
+    setFocused(null);
+    playSfx('click');
+    onCardStrike(strikeLabels(entry.card, hit));
+  }
+
+  function applyTuning(next: Tuning | null) {
+    const candidate = planTurn(state, { ...action, tuning: next });
+    if (candidate.error) {
+      setProblem(candidate.error);
+      return false;
+    }
+    setTuning(next);
+    setCatalyzeArmed(false);
+    setPopup(null);
+    setProblem(null);
+    playSfx('click');
+    return true;
+  }
+
+  function armCatalyze() {
+    if (catalyzeArmed) {
       setCatalyzeArmed(false);
-      setPopup(null);
-      cancelDrag();
-    }}>
-      <div className="koi-tactics__action">
+      return;
+    }
+    if (state.mp < outcome.slotsCost + RULES.tuningCost) {
+      setProblem('灵力不足，催化需要 ' + RULES.tuningCost + ' 灵');
+      return;
+    }
+    if (tuning?.type !== 'catalyze' && applyTuning(null)) setCatalyzeArmed(true);
+  }
+
+  function triggerRetreat() {
+    const retreat: BattleAction = { retreat: true };
+    const candidate = planTurn(state, retreat);
+    if (candidate.error || !candidate.prompt) {
+      setProblem(candidate.error ?? '当前无法撤退');
+      return;
+    }
+    playSfx('click');
+    void submitAction(retreat, candidate.prompt);
+  }
+
+  function beginDrag(event: PointerEvent<HTMLButtonElement>, entry: HandEntry) {
+    if (!event.isPrimary || event.button !== 0 || !acceptingCards || entry.error) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    suppressClick.current = false;
+    press.current = {
+      id: event.pointerId, x: event.clientX, y: event.clientY,
+      anchorX: rect.left + rect.width / 2, anchorY: rect.top + 12, moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveDrag(event: PointerEvent<HTMLButtonElement>, entry: HandEntry) {
+    const start = press.current;
+    if (start?.id !== event.pointerId) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (!start.moved && (event.pointerType === 'touch' ? -dy < 9 || Math.abs(dx) > -dy : Math.hypot(dx, dy) < 8)) return;
+    start.moved = true;
+    suppressClick.current = true;
+    setDrag({
+      key: cardKey(entry.card), x: event.clientX, y: event.clientY,
+      anchorX: start.anchorX, anchorY: start.anchorY, locked: lockedAt(event, start),
+    });
+  }
+
+  function finishDrag(event: PointerEvent<HTMLButtonElement>, entry: HandEntry) {
+    const start = press.current;
+    if (start?.id !== event.pointerId) return;
+    const moved = start.moved || Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 8;
+    cancelDrag();
+    if (moved) {
+      suppressClick.current = true;
+      if (lockedAt(event, start)) playCard(entry);
+    }
+  }
+
+  const toolsDisabled = disabled || autoFiring || full;
+  const note = blocked ?? problem ?? plan.error ?? (autoFiring ? '即将自动出击 · Esc 撤回' : null);
+  const ghost = drag && hand.find(entry => cardKey(entry.card) === drag.key);
+  return (
+    <div className="koi-tactics__body">
+      <div className="koi-tactics__left">
+        <div className="koi-tactics__energy">
+          <div className="koi-tactics__orb" aria-label={'灵力 ' + mp + ' / ' + RULES.maxMp}
+            style={{ '--energy': mp / RULES.maxMp * 100 + '%' } as CSSProperties}>
+            <b>{mp}</b><span>/{RULES.maxMp} 灵</span>
+          </div>
+          <div className="koi-tactics__crystals" aria-label={`剩余出牌 ${RULES.slots - played.length} / ${RULES.slots}`}>
+            {Array.from({ length: RULES.slots }, (_, index) => <i key={index} data-full={index < RULES.slots - played.length} aria-hidden>◆</i>)}
+          </div>
+        </div>
         <div className="koi-tactics__tunings" role="group" aria-label="守境律调">
           <span className="koi-tactics__label">守境律调 · {RULES.tuningCost}灵</span>
-          {TUNING_IDS.map(type => {
-            const pressed = type === 'catalyze' ? (catalyzeArmed || tuning?.type === 'catalyze') : tuning?.type === type;
-            return (
-              <button type="button" key={type} className="koi-tactics__chip" disabled={disabled}
-                title={type === 'catalyze' ? '先点催化再打出任意 1★ 牌，或催化已入槽的 1★ 牌' : TUNING_ACTIONS[type].name}
-                aria-expanded={popup === type} aria-pressed={pressed}
-                onClick={() => {
-                  setProblem(null);
-                  cancelAutoFire();
-                  if (type === 'catalyze') {
-                    if (tuning?.type === 'catalyze') {
-                      setTuningChoice(null);
-                      return;
-                    }
-                    if (catalyzeArmed) {
-                      setCatalyzeArmed(false);
-                      setPopup(null);
-                      return;
-                    }
-                    const hasSlottedOneStar = SLOT_IDS.some(index => slots[index]?.stars === 1);
-                    if (hasSlottedOneStar) {
-                      setPopup(popup === 'catalyze' ? null : 'catalyze');
-                    } else {
-                      setTuning(null);
-                      setCatalyzeArmed(true);
-                      setPopup(null);
-                      playSfx('click');
-                    }
-                    return;
-                  }
-                  setCatalyzeArmed(false);
-                  if (tuning?.type === type) setTuningChoice(null);
-                  else setPopup(popup === type ? null : type);
-                }}>
-                {type === 'catalyze' && catalyzeArmed ? '催化就绪' : TUNING_LABELS[type]}
-              </button>
-            );
-          })}
-        </div>
-        <div className="koi-tactics__queue" role="group" aria-label="两个行动槽">
-          {SLOT_IDS.map(index => {
-            const card = slots[index];
-            const catalyzed = tuning?.type === 'catalyze' && tuning.slotIndex === index;
-            return (
-              <Fragment key={index}>
-                <button type="button" disabled={disabled} className="koi-tactics__slot"
-                  data-target={targetSlot === index} data-drop-slot={index} data-drop-hover={drag?.target === index}
-                  aria-label={'槽' + (index + 1) + (card ? '，撤下' + card.name : '，选择此行动槽')}
-                  onClick={() => chooseSlot(index)}>
-                  <b>槽{index + 1}</b>
-                  <span key={card ? cardKey(card) : 'empty'} className={card ? 'is-slotted' : undefined}>
-                    {card ? (catalyzed ? '2★ ' : '') + card.name : '空'}
-                  </span>
-                </button>
-                {index === 0 && (
-                  <button type="button" className="koi-tactics__swap" aria-label="交换槽 1 和槽 2"
-                    title="交换槽 1 和槽 2" disabled={disabled || !slots.some(Boolean)} onClick={swapSlots}>⇄</button>
-                )}
-              </Fragment>
-            );
-          })}
-        </div>
-        <div className="koi-tactics__budget" aria-live="polite">
-          {autoFiring ? (
-            <span className="koi-tactics__firing">即将自动出击（点槽可撤回）…</span>
-          ) : catalyzeArmed ? (
-            <span className="koi-tactics__firing">点击或拖出任意 1★ 牌将以 2★ 催化打出</span>
-          ) : outcome.valid && (slots.some(Boolean) || tuning || unlockLock || charm) ? <>
-            <span>预计 <b>{outcome.totalDamage}</b> 伤</span>
-            {outcome.willBreakShield && <b>破防</b>}
-            {outcome.willDefeatEnemy && <b>讨伐</b>}
-            {outcome.totalBlock > 0 && <span>格挡 <b>{outcome.totalBlock}</b></span>}
-            {plan.synergy > 0 && <span>协力 <b>+{plan.synergy}</b> 灵</span>}
-            <span>耗 <b>{plan.cost}</b> 灵</span>
-            <span>行动后 <b>{outcome.mpAfterPlayerAction}</b>
-              {!outcome.willDefeatEnemy && outcome.projectedPlayerHpAfter > 0 && <> · 下轮 <b>{outcome.mpNextTurn}</b></>} 灵
-            </span>
-            {slots.filter(Boolean).length === 1 && <span className="koi-tactics__hint">再打 1 张自动出击</span>}
-          </> : <span>当前 <b>{state.mp}</b> 灵 · 点牌或拖牌直接出击（每轮 2 张）</span>}
-        </div>
-        <div className="koi-tactics__controls">
+          <button type="button" className="koi-tactics__chip" disabled={toolsDisabled || tuning?.type === 'catalyze'}
+            title="将下一张打出的 1★ 牌升为 2★" aria-pressed={catalyzeArmed || tuning?.type === 'catalyze'}
+            onClick={armCatalyze}>催化</button>
+          {(['inspire', 'purify'] as const).map(type => (
+            <button type="button" key={type} className="koi-tactics__chip" disabled={toolsDisabled || tuning?.type === 'catalyze'}
+              title={type === 'inspire' ? '渡灵：激情 +1' : '净浊：侵蚀 −' + RULES.purifyErosion}
+              aria-expanded={popup === type} aria-pressed={tuning?.type === type}
+              onClick={() => {
+                setProblem(null);
+                if (tuning?.type === type) applyTuning(null);
+                else setPopup(popup === type ? null : type);
+              }}>{type === 'inspire' ? '渡灵' : '净浊'}</button>
+          ))}
           <button type="button" aria-expanded={popup === 'emergency'} className="koi-tactics__chip"
-            data-selected={Boolean(action.unlockLock || action.useCharmOnCritical)} disabled={disabled}
+            data-selected={Boolean(action.unlockLock || action.useCharmOnCritical)} disabled={toolsDisabled}
             onClick={() => { setProblem(null); setPopup(popup === 'emergency' ? null : 'emergency'); }}>应急</button>
-          <button type="button" className="koi-tactics__chip koi-tactics__endturn"
-            disabled={disabled || autoFiring || Boolean(plan.error)}
-            title={hasAction ? '不再打第二张牌，直接结算本回合' : '本回合不出牌，直接等待下一轮'}
-            onClick={() => void confirm()}>
-            {sending ? '出击中…' : hasAction ? '提前结束' : '结束回合'}
-          </button>
         </div>
-        {popup && (
+        {popup && !disabled && (
           <div className="koi-tactics__popup" role="group"
-            aria-label={popup === 'emergency' ? '应急行动' : TUNING_ACTIONS[popup].name}>
+            aria-label={popup === 'emergency' ? '应急行动' : popup === 'inspire' ? '渡灵' : '净浊'}>
             {popup === 'emergency' ? <>
-              <button type="button" disabled={disabled || !state.ruleLockActive} aria-pressed={unlockLock && state.ruleLockActive}
-                onClick={() => { setUnlockLock(!unlockLock); setPopup(null); }}>
-                {state.ruleLockActive ? '破锁互动 0灵' : '无需破锁'}
-              </button>
-              <button type="button" disabled={disabled || state.charmCount === 0} aria-pressed={charm}
+              <button type="button" disabled={!state.ruleLockActive} aria-pressed={action.unlockLock}
+                onClick={() => { setUnlockLock(!unlockLock); setPopup(null); }}>破锁互动 0灵</button>
+              <button type="button" disabled={state.charmCount === 0} aria-pressed={charm}
                 onClick={() => { setCharm(!charm); setPopup(null); }}>授权旧护符 ×{state.charmCount}</button>
-              <button type="button" disabled={disabled || state.mp < RULES.retreatCost} onClick={triggerRetreat}>
-                划裂撤退 {RULES.retreatCost}灵（立即执行）
+              <button type="button" disabled={state.mp < RULES.retreatCost} onClick={triggerRetreat}>
+                划裂撤退 {RULES.retreatCost}灵
               </button>
               {state.ruleLockActive && <small>{demo && state.enemyId === 'flower' ? '演练证据已齐，可投递旧信。' : '证据齐备后可执行破锁互动。'}</small>}
-            </> : popup === 'catalyze' ? <>
-              {SLOT_IDS.map(index => slots[index]?.stars === 1 && (
-                <button type="button" key={index} disabled={disabled} onClick={() => applyTuning({ type: 'catalyze', slotIndex: index })}>
-                  催化槽{index + 1} · {slots[index]?.name}
-                </button>
-              ))}
-              <button type="button" disabled={disabled} onClick={() => { setCatalyzeArmed(true); setPopup(null); playSfx('click'); }}>
-                催化下一张 1★ 牌
-              </button>
-            </> :
-              state.party.map((heroId: HeroId) => (
-                <button type="button" key={heroId} disabled={disabled} onClick={() => applyTuning({ type: popup, heroId })}>{heroId}</button>
-              ))
-            }
+            </> : state.party.map(heroId => (
+              <button type="button" key={heroId} onClick={() => applyTuning({ type: popup, heroId })}>{heroId}</button>
+            ))}
             <button type="button" className="koi-tactics__popup-close" aria-label="关闭选项" onClick={() => setPopup(null)}>×</button>
           </div>
         )}
-        {note && <p className="koi-tactics__notice" role="status">{note}</p>}
       </div>
-      <div className="koi-tactics__cards" role="group" aria-label="在场搭档技能牌"
-        data-dragging={Boolean(drag)} data-drop={drag?.target ?? undefined}
-        data-enemy-available={Boolean(drag) && targetSlot !== undefined}
-        style={{ '--card-overlap': Math.min(112, Math.max(7, (hand.length - 5) * 24)) + 'px' } as CSSProperties}>
-        {hand.map((entry, index) => {
-          const distance = hand.length > 1 ? (2 * index / (hand.length - 1)) - 1 : 0;
-          return (
-            <button type="button" key={cardKey(entry.card)} className="koi-skill"
-              {...cardAttributes(entry)}
-              style={{
-                ...cardStyle(entry),
-                '--card-angle': distance * 5 + 'deg',
-                '--card-arc': distance ** 2 * 8 + 'px',
-              } as CSSProperties}
-              data-drag-source={drag?.card === entry.card} title={entry.error ?? undefined}
-              disabled={disabled} aria-pressed={entry.selected !== undefined}
-              onPointerDown={beginDrag}
-              onPointerMove={event => moveDrag(event, entry.card)}
-              onPointerUp={event => finishDrag(event, entry.card)}
-              onPointerCancel={cancelDrag}
-              onLostPointerCapture={cancelDrag}
-              onClick={event => {
-                if (event.detail !== 0 && suppressClick.current) {
+
+      <div className="koi-tactics__hand">
+        {(played[0] || note || catalyzeArmed) && (
+          <div className="koi-tactics__above-hand">
+            {played[0] && <button type="button" className="koi-tactics__recall" disabled={disabled}
+              aria-label={'撤回 ' + played[0].name} onClick={() => recall(0)}>
+              <span>已出：{played[0].name}</span> <b aria-hidden>×</b>
+            </button>}
+            {(note || catalyzeArmed) && <span className="koi-tactics__notice" role="status">
+              {note ?? '催化就绪 · 下一张 1★'}
+            </span>}
+          </div>
+        )}
+        <div className="koi-tactics__cards" role="group" aria-label="在场搭档技能牌" data-dragging={Boolean(drag)}
+          data-dense={displayedHand.length > 5 || undefined}
+          style={{ '--hand-count': displayedHand.length || 1 } as CSSProperties}>
+          {displayedHand.map((entry, index) => {
+            const key = cardKey(entry.card);
+            const distance = displayedHand.length > 1 ? 2 * index / (displayedHand.length - 1) - 1 : 0;
+            return (
+              <button type="button" key={key} className="koi-skill" {...cardAttributes(entry)}
+                style={{ ...cardStyle(entry), '--card-angle': distance * 5 + 'deg', '--card-arc': distance ** 2 * 9 + 'px' } as CSSProperties}
+                data-drag-source={drag?.key === key} title={entry.error ?? entry.description}
+                disabled={!acceptingCards} aria-disabled={Boolean(entry.error) || undefined}
+                onPointerEnter={event => { if (event.pointerType !== 'touch') setHovered(key); }}
+                onPointerLeave={() => setHovered(value => value === key ? null : value)}
+                onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setFocused(key); }}
+                onBlur={() => setFocused(value => value === key ? null : value)}
+                onPointerDown={event => {
                   suppressClick.current = false;
-                  return;
-                }
-                placeCard(entry.card);
-              }}>
-              <CardFace entry={entry} />
-            </button>
-          );
-        })}
+                  beginDrag(event, entry);
+                }}
+                onPointerMove={event => moveDrag(event, entry)}
+                onPointerUp={event => finishDrag(event, entry)}
+                onPointerCancel={cancelDrag}
+                onLostPointerCapture={cancelDrag}
+                onClick={event => {
+                  if (event.detail !== 0 && suppressClick.current) {
+                    suppressClick.current = false;
+                    return;
+                  }
+                  playCard(entry);
+                }}>
+                <CardFace entry={entry} />
+              </button>
+            );
+          })}
+        </div>
       </div>
-      {ghost && drag && createPortal(
-        <div className="koi-skill koi-skill--drag" aria-hidden {...cardAttributes(ghost)}
-          style={{ ...cardStyle(ghost), left: drag.x, top: drag.y }}>
-          <CardFace entry={ghost} />
-        </div>, document.body
+
+      <button type="button" className="koi-tactics__endturn" disabled={disabled || Boolean(plan.error)}
+        onClick={() => { if (plan.prompt) void submitAction(action, plan.prompt); }}>
+        {sending ? '出击中…' : '结束回合'}{!sending && played.length > 0 && <small> · {played.length}/{RULES.slots}</small>}
+      </button>
+      {ghost && drag && acceptingCards && createPortal(
+        <>
+          <div className="koi-skill koi-skill--drag" aria-hidden {...cardAttributes(ghost)}
+            style={{ ...cardStyle(ghost), left: drag.anchorX, top: drag.anchorY }}>
+            <CardFace entry={ghost} />
+          </div>
+          <TargetingArrow {...drag} />
+        </>, document.body
       )}
     </div>
   );
 }
-
-type HandEntry = ReturnType<typeof previewHandCard> & { card: BattleCard; selected?: Slot };
-
 function cardStyle({ card }: HandEntry): CSSProperties {
   return { '--card-accent': HEROINES[card.heroId].color } as CSSProperties;
 }
@@ -510,7 +426,7 @@ function cardAttributes({ card, preview, error }: HandEntry) {
   };
 }
 
-function CardFace({ entry: { card, meta, preview, description, selected, single } }: { entry: HandEntry }) {
+function CardFace({ entry: { card, meta, preview, description, single } }: { entry: HandEntry }) {
   const rank = card.kind === 'ritual' ? '真名仪式' : (preview?.effectiveStars ?? card.stars) === 2 ? '2★ 合星' :
     meta.category === 'attack' ? '1★ 攻击' : '1★ 防辅';
   const value = preview && (meta.category === 'attack' || card.effects.attack > 0 ?
@@ -519,7 +435,8 @@ function CardFace({ entry: { card, meta, preview, description, selected, single 
     preview.mpGain > 0 ? { label: '回灵', amount: preview.mpGain } : null);
   const badges = [
     ...(single ? ['单牌预估'] : []),
-    ...(preview?.badges.filter(badge => !badge.startsWith('弱点') && !badge.startsWith('催化')) ?? []),
+    ...(preview?.badges.filter(badge => !badge.startsWith('弱点') && !badge.startsWith('催化'))
+      .map(badge => badge.replace(/^槽\d尾击追击$/, '双尾追击')) ?? []),
   ].slice(0, 2);
   return (
     <>
@@ -535,7 +452,6 @@ function CardFace({ entry: { card, meta, preview, description, selected, single 
         {value && <span className="koi-skill__value" data-delta={preview?.damageDelta}>
           <span>{value.label}</span><b>{value.amount}</b>
         </span>}
-        {selected !== undefined && <span className="koi-skill__placed">已入槽 {selected + 1}</span>}
       </span>
       <strong className="koi-skill__name">{card.name}</strong>
       <span className="koi-skill__description">{description}</span>

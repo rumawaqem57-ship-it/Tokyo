@@ -1,64 +1,35 @@
-import { ENEMIES } from '../battle/combat-engine.generated.mjs';
-import type { BattleState } from '../battle/combat-engine.d.ts';
-import { identifyEnemy, splitCombatIntent } from '../battle/skillDeck';
-import type { StatData } from '../game/mvuState';
+import type { ScriptLine } from '../script/types';
+import type { TacticalResult } from './SkillCardBar';
 
 interface Props {
-  statData: StatData;
-  state: BattleState | null;
-  enemyName: string;
-  weakness: string | null;
-  highThreat: boolean;
-  ready: boolean;
+  turn?: number;
+  lines: ScriptLine[];
+  playerName: string;
+  result: TacticalResult | null;
 }
 
-export default function CombatTopBar({ statData, state, enemyName, weakness, highThreat, ready }: Props) {
-  const battle = statData.战局;
-  const quest = statData.世界.当前委托;
-  const enemyId = identifyEnemy(enemyName);
-  const shields = battle.敌方护盾;
-  const shieldMax = state?.enemyMaxShield ?? Math.max(shields, enemyId ? ENEMIES[enemyId].shield : 0);
-  const lock = state?.ruleLockActive ?? Boolean(enemyId && ENEMIES[enemyId].ruleLock &&
-    quest.规则锁状态 !== '已勘破' && quest.规则锁状态 !== '无需破锁');
-  const lockBadge = lock ? '锁' : shields === 0 && shieldMax > 0 ? '已破防' :
-    quest.规则锁状态 === '已勘破' ? '已破锁' : null;
-  const { intent, tags } = splitCombatIntent(battle.下回合意图);
-  const maxHp = battle.敌方最大生命;
-  const hp = battle.敌方生命;
+function headline(line: ScriptLine, name: string) {
+  const who = line.speaker === '<user>' ? name : line.speaker;
+  return (who ? who + ' · ' : '') + line.text.replaceAll('<user>', name);
+}
+
+export default function CombatTopBar({ turn, lines, playerName, result }: Props) {
+  const recent = [...lines].reverse().find(line => line.type === 'dialog') ?? lines.at(-1);
 
   return (
-    <section className="koi-combat-top" aria-label="战况" onClick={event => event.stopPropagation()}>
-      <div className="koi-combat-top__enemy">
-        <span className="koi-combat-top__flag" data-threat={highThreat}>{highThreat ? '高危' : '战斗'}</span>
-        <strong>{enemyName}</strong>
-        {state && <span className="koi-combat-top__round">第 {state.turn} 轮</span>}
-      </div>
-      <div className="koi-combat-top__meters">
-        {ready && maxHp > 0 ? (
-          <div className="koi-combat-top__hp">
-            <progress max={maxHp} value={hp} aria-label={enemyName + '生命'} />
-            <b>{hp} / {maxHp}</b>
-          </div>
-        ) : <span className="koi-combat-top__muted">生命待同步</span>}
-        {ready && shieldMax > 0 && (
-          <div className="koi-combat-top__shield">
-            <span className="koi-combat-top__pips" aria-label={'护盾 ' + shields + ' / ' + shieldMax}>
-              {Array.from({ length: Math.min(6, shieldMax) }, (_, index) => (
-                <i key={index} data-full={index < shields} aria-hidden />
-              ))}
-              {shieldMax > 6 && <b>{shields}/{shieldMax}</b>}
-            </span>
-            {lockBadge && <span className="koi-combat-tag" data-lock={lock}>{lockBadge}</span>}
-          </div>
-        )}
-      </div>
-      <div className="koi-combat-top__details">
-        <span className="koi-combat-top__weak">{weakness ? '弱点 ' + weakness : '弱点未明'}</span>
-        <span className="koi-combat-top__intent">
-          <span>下回合意图</span> {ready && intent && intent !== '非战斗状态' ? intent : '待同步'}
-        </span>
-        {tags.length > 0 && <div className="koi-combat-top__tags">{tags.map(tag => <span className="koi-combat-tag" key={tag}>{tag}</span>)}</div>}
-      </div>
-    </section>
+    <div className="koi-combat-top" onClick={event => event.stopPropagation()}>
+      <span className="koi-combat-top__round">{turn ? `第 ${turn} 轮` : '战斗中'}</span>
+      <details className="koi-combat-story">
+        <summary>
+          <b>本楼最新台词</b>
+          <span>{result?.summary || (recent ? headline(recent, playerName) : '本楼暂无台词')}</span>
+          <i aria-hidden>⌄</i>
+        </summary>
+        <div className="koi-combat-story__body">
+          {result && <><p>{result.summary}</p><pre>{result.details}</pre></>}
+          {lines.map((line, index) => <p key={index}>{headline(line, playerName)}</p>)}
+        </div>
+      </details>
+    </div>
   );
 }
