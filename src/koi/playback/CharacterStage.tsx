@@ -117,11 +117,15 @@ export default function CharacterStage({ cast, battleParty }: Props) {
             <div className="koi-char__body">
               <Portrait meta={member.meta} emotion={member.emotion} trueForm={Boolean(partner)} />
             </div>
-            <div className="koi-char__plate">
-              <span className="koi-char__name">{member.meta.name}</span>
-              <span className="koi-char__role">{partner ? member.meta.style : member.meta.role + ' · ' + member.emotion}</span>
-            </div>
-            {partner && <PartnerStatus name={member.meta.name} state={partner} />}
+            {partner && (
+              <div className="koi-char__hud">
+                <div className="koi-char__plate">
+                  <span className="koi-char__name">{member.meta.name}</span>
+                  <span className="koi-char__role">{member.meta.style}</span>
+                </div>
+                <PartnerStatus name={member.meta.name} state={partner} />
+              </div>
+            )}
           </div>
         );
       })}
