@@ -741,10 +741,12 @@ export default function Playback({
           <CombatTopBar turn={activeBattle?.turn} lines={lines} playerName={playerName} result={result} />
           <div className="koi-battle-stage__scene">
             <BattleForeground party={party} active={foregroundHero} state={activeBattle} statData={statData}
-              impulseKey={impact?.id} onSelect={setSelectedHero} />
+              impulseKey={impact?.id} attacking={Boolean(impact?.card && impact.card.heroId === foregroundHero)}
+              onSelect={setSelectedHero} />
             <EnemyStage enemy={activeBattle?.enemyId ?? renderedBattle.enemyName} statData={statData} state={activeBattle}
               weakness={renderedBattle.weakness} highThreat={renderedBattle.highThreat} ready={!engine.available || renderedHost.mvu.ready}
-              committed={combatAim?.committed ?? null} preview={combatAim?.preview ?? null} targeted={combatAim?.targeted ?? false} />
+              committed={combatAim?.committed ?? null} preview={combatAim?.preview ?? null} targeted={combatAim?.targeted ?? false}
+              impulseKey={impact?.id} />
             {impact && <CombatVfxLayer key={impact.id} impact={impact} />}
           </div>
         </div>
@@ -764,6 +766,9 @@ export default function Playback({
           onPreview={setCombatAim}
           onHeroFocus={setSelectedHero}
           onCardStrike={showEnemyImpact}
+          onDeckSwap={!engine.available && demoBattle ? (heroId, nextDeck) => {
+            setDemoBattle(prev => prev ? { ...prev, deckByHero: { ...prev.deckByHero, [heroId]: nextDeck } } : prev);
+          } : undefined}
           blocked={inTransition ? '切屏中…' : demoFinishing ? '演练结算中…' : engine.isGenerating ? '正在生成新楼层…' :
             engine.available && !mvu.checked ? '战局同步中…' :
             engine.available && !activeBattle && renderedHost.mvu.canPlan ? '当前敌方尚无引擎档案' : null}

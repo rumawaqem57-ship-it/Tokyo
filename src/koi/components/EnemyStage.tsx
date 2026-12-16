@@ -1,9 +1,10 @@
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ENEMIES } from '../battle/combat-engine.generated.mjs';
 import type { BattleState, TurnPreview } from '../battle/combat-engine.d.ts';
 import { ENEMY_ASSETS, resolveEnemyVisual } from '../battle/enemyAssets';
 import { identifyEnemy, splitCombatIntent } from '../battle/skillDeck';
 import type { StatData } from '../game/mvuState';
+import Live2DSprite from './Live2DSprite';
 
 interface Props {
   enemy: string;
@@ -15,9 +16,62 @@ interface Props {
   committed: TurnPreview | null;
   preview: TurnPreview | null;
   targeted: boolean;
+  impulseKey?: number;
 }
 
-export default function EnemyStage({ enemy, statData, state, weakness, highThreat, ready, committed, preview, targeted }: Props) {
+interface StatusBadge {
+  text: string;
+  tone: 'frost' | 'warn' | 'debuff' | 'boss' | 'neutral';
+  title: string;
+}
+
+function collectMonsterStatuses(state: BattleState | null): StatusBadge[] {
+  if (!state) return [];
+  const badges: StatusBadge[] = [];
+  if (state.phase === 2) {
+    badges.push({ text: '二阶段·狂暴', tone: 'boss', title: '血量跌破半血进入二阶段：敌我攻势同步升级' });
+  }
+  if (state.shadowShell > 0) {
+    badges.push({ text: `影壳 ×${state.shadowShell}`, tone: 'warn', title: '单段攻击最多只削 1 层影壳且伤害减半；多段/寒霜/丝缚可快速撕碎' });
+  }
+  if (state.deviceHp > 0) {
+    const label = state.deviceMode === 'lock' ? '封妖铁索' : '引浊钉桩';
+    badges.push({ text: `${label} ×${state.deviceHp}`, tone: 'warn', title: '器械在场会封牌或增蚀；用破械或削盾拆毁可令猎手失衡' });
+  }
+  if (state.flowerMist && state.ruleLockActive) {
+    badges.push({ text: '花雾', tone: 'warn', title: '本轮仅出 0～1 张牌时，下轮灵力 -3' });
+  }
+  if (state.withered) {
+    badges.push({ text: '凋萎·永易伤', tone: 'debuff', title: '规则锁已破：花灵永久易伤且无法再补盾' });
+  }
+  if (state.charged) {
+    badges.push({ text: '蓄力倒计时', tone: 'boss', title: '削盾 ≥ 2 或触发温绫丝阵可打断蓄力并令其眩晕' });
+  }
+  if (state.stunnedUntil >= state.turn) {
+    badges.push({ text: '已打断', tone: 'debuff', title: '本轮行动已被打断' });
+  }
+  if (state.mimicTag) {
+    badges.push({
+      text: state.mimicTag === 'shield' ? '拟态·回盾' : '拟态·侵蚀',
+      tone: 'warn',
+      title: '镜廊替身复制了上一张高费牌特性',
+    });
+  }
+  if (state.frozenUntil >= state.turn || state.frozenBurst) {
+    badges.push({ text: '冻结', tone: 'frost', title: '本轮敌伤减半，下一次碎冰引爆伤害大幅提升' });
+  } else if (state.frost > 0) {
+    badges.push({ text: `寒霜 ×${state.frost}`, tone: 'frost', title: '叠满 5 层触发冻结，破防或碎冰时每层造成固定伤害' });
+  }
+  if (state.exposedUntil >= state.turn) {
+    badges.push({ text: '易伤 +50%', tone: 'debuff', title: '持续期间受到伤害提高 50%' });
+  }
+  if (state.threadUntil >= state.turn) {
+    badges.push({ text: '悬丝', tone: 'debuff', title: '我方后续攻击额外削 1 层护盾' });
+  }
+  return badges;
+}
+
+export default function EnemyStage({ enemy, statData, state, weakness, highThreat, ready, committed, preview, targeted, impulseKey }: Props) {
   const visual = resolveEnemyVisual(enemy);
 
   const battle = statData.战局;
@@ -35,9 +89,11 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
   const liveShield = Math.max(0, shields - (committed?.totalShieldBreak ?? 0));
   const hoverShield = Math.max(0, shields - (preview?.totalShieldBreak ?? (shields - liveShield)));
   const showsHover = preview !== null;
+  const statuses = useMemo(() => collectMonsterStatuses(state), [state]);
 
   return (
-    <section className="koi-enemy-stage" aria-label={visual.name} data-enemy-drop data-targeted={targeted}>
+    <section className="koi-enemy-stage" aria-label={visual.name} data-enemy-drop data-targeted={targeted}
+      data-phase={state?.phase ?? 1}>
       <div className="koi-enemy__art">
         <div className="koi-enemy__intent" title={[intentText, ...tags].join(' · ')}>
           <span className="koi-enemy__intent-text">{intentText}</span>
@@ -47,7 +103,7 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
         </div>
         <div className="koi-enemy__float">
           <div className="koi-enemy__recoil">
-            <EnemyPortrait key={visual.src + visual.id} visual={visual} />
+            <EnemyPortrait key={visual.src + visual.id} visual={visual} impulseKey={impulseKey} />
           </div>
         </div>
       </div>
@@ -72,6 +128,15 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
             ))}
             {maxShield > 6 && <b>{liveShield}/{maxShield}{showsHover && hoverShield !== liveShield ? ' → ' + hoverShield : ''}</b>}
           </div>}
+          {statuses.length > 0 && (
+            <div className="koi-enemy__statuses" aria-label="敌方机制与状态">
+              {statuses.map(badge => (
+                <span key={badge.text} className="koi-enemy__status" data-tone={badge.tone} title={badge.title}>
+                  {badge.text}
+                </span>
+              ))}
+            </div>
+          )}
         </> : <small>生命待同步</small>}
       </div>
     </section>
@@ -102,25 +167,41 @@ function expandEnemyMirrors(urls: string[]): string[] {
   return out;
 }
 
-function EnemyPortrait({ visual }: { visual: ReturnType<typeof resolveEnemyVisual> }) {
-  const sources = expandEnemyMirrors(
-    visual.id && visual.id !== 'street'
-      ? [visual.src, ENEMY_ASSETS.street]
-      : [visual.src],
+function EnemyPortrait({ visual, impulseKey }: { visual: ReturnType<typeof resolveEnemyVisual>; impulseKey?: number }) {
+  const sources = useMemo(
+    () => expandEnemyMirrors(visual.id && visual.id !== 'street' ? [visual.src, ENEMY_ASSETS.street] : [visual.src]),
+    [visual.id, visual.src],
   );
   const [source, setSource] = useState(0);
   const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    setSource(0);
+    setReady(false);
+  }, [sources]);
+
   const src = sources[source];
   const mist = !visual.id || (Boolean(src?.endsWith('/street.webp')) && visual.id !== 'street');
   return (
     <div className="koi-enemy__portrait" role="img" aria-label={visual.name} data-ready={ready} data-mist={mist}>
       <span className="koi-enemy__silhouette" aria-hidden />
-      {src && <img key={source} alt="" src={src} decoding="async" draggable={false}
-        ref={node => {
-          if (node && node.complete && node.naturalWidth > 0 && !ready) setReady(true);
-        }}
-        onLoad={() => setReady(true)}
-        onError={() => { setReady(false); setSource(source + 1); }} />}
+      {src && (
+        <Live2DSprite
+          key={src}
+          src={src}
+          mode="vn-front"
+          active
+          impulseKey={impulseKey ? `enemy:${impulseKey}` : visual.id ?? 'enemy'}
+          featherBottom={0}
+          alignX={0.5}
+          scale={1}
+          onReady={() => setReady(true)}
+          onError={() => {
+            setReady(false);
+            setSource(current => (current === source ? current + 1 : current));
+          }}
+        />
+      )}
     </div>
   );
 }

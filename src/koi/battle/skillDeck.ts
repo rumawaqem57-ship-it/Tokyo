@@ -3,7 +3,10 @@ import {
   createBattleState, formatCompactCombatTag, getAvailableCards, getEnemyIntent,
   previewCardEffect, previewTurnOutcome, resolveEnemyIdByName,
 } from './combat-engine.generated.mjs';
-import type { BattleAction, BattleCard, BattleState, CardPreview, CardPreviewOptions, EnemyId, EngravingId, HeroId } from './combat-engine.d.ts';
+import type {
+  BattleAction, BattleCard, BattleState, CardAvailabilityOptions, CardChoice, CardId, CardPreview,
+  CardPreviewOptions, EnemyId, EngravingId, HeroId, RegularCardId,
+} from './combat-engine.d.ts';
 import type { StatData } from '../game/mvuState.ts';
 import { canonicalHero } from '../playback/characters.ts';
 
@@ -20,7 +23,7 @@ const DEMO_PARTIES: Readonly<Record<EnemyId, readonly HeroId[]>> = {
 export const DEMO_LOCK_INTERACTION = '将信投进街尾邮筒';
 export const DEMO_LOCK_CLUES = '已找到邮筒下的铁皮信盒、未寄出的信，以及花房里的母株。';
 
-const COMBAT_TAG = /^(?:福运|丝线|易伤|蓄力|破防待回盾|破防\d+轮后回满盾|寒霜\s*[×xX*]\s*\d+)$/;
+const COMBAT_TAG = /^(?:福运|丝线|易伤(?:×\d+)?|蓄力|破防待回盾|破防\d+轮后回满盾|寒霜\s*[×xX*]\s*\d+|冻结|冻裂待引爆|影壳×\d+|花雾|凋萎|释放被打断|拟态回盾|拟态侵蚀|镜记回盾|镜记侵蚀|(?:封妖铁索|引浊钉桩)×\d+|封牌 \w+|二阶段)$/;
 const HERO_COMBAT_TAG = /^(.*?)\s*(明镜已用|逼近临界)$/;
 
 export function splitCombatIntent(value: string): { intent: string; tags: string[] } {
@@ -61,11 +64,35 @@ function applyCompactTags(state: BattleState, tags: readonly string[]): void {
     if (tag === '福运') state.fortuneUntil = state.turn;
     else if (tag === '丝线') state.threadUntil = state.turn;
     else if (tag === '易伤') state.exposedUntil = state.turn;
+    else if (tag === '冻结') state.frozenUntil = state.turn;
+    else if (tag === '冻裂待引爆') state.frozenBurst = true;
     else if (tag === '蓄力') state.charged = true;
     else if (tag === '破防待回盾') state.shieldReturnTurn = state.turn + 1;
+    else if (tag === '花雾' && state.ruleLockActive) state.flowerMist = true;
+    else if (tag === '凋萎' && state.enemyId === 'flower' && !state.ruleLockActive) state.withered = true;
+    else if (tag === '释放被打断' && state.turn > 1) state.stunnedUntil = state.turn - 1;
+    else if (tag === '拟态回盾') state.mimicTag = 'shield';
+    else if (tag === '拟态侵蚀') state.mimicTag = 'erosion';
+    else if (tag === '镜记回盾') state.lastHighCostTag = 'shield';
+    else if (tag === '镜记侵蚀') state.lastHighCostTag = 'erosion';
+    else if (tag === '二阶段' && state.enemyId === 'high') state.phase = 2;
     else {
       const frost = /^寒霜\s*[×xX*]\s*(\d+)$/.exec(tag);
       if (frost) state.frost = Math.min(R.maxFrost, Number(frost[1]));
+      const exposure = /^易伤×(\d+)$/.exec(tag);
+      if (exposure) state.exposedUntil = state.turn + Number(exposure[1]) - 1;
+      const shell = /^影壳×(\d+)$/.exec(tag);
+      if (shell) state.shadowShell = Math.min(R.shadowShellLayers, Number(shell[1]));
+      const device = /^(封妖铁索|引浊钉桩)×(\d+)$/.exec(tag);
+      if (device) {
+        state.deviceHp = Math.min(R.deviceMaxHp, Number(device[2]));
+        state.deviceMode = device[1] === '封妖铁索' ? 'lock' : 'erosion';
+      }
+      const locked = /^封牌 (\w+)$/.exec(tag)?.[1];
+      if (locked && Object.hasOwn(CARD_META, locked)) {
+        const meta = CARD_META[locked as CardId];
+        if (meta.kind === 'normal' && state.party.includes(meta.heroId)) state.deviceLockedCard = locked as RegularCardId;
+      }
       const refill = /^破防(\d+)轮后回满盾$/.exec(tag);
       if (refill) state.shieldReturnTurn = state.turn + Number(refill[1]);
       const heroTag = /^(.*?)\s*明镜已用$/.exec(tag);
@@ -96,7 +123,7 @@ export function battleStateFromStatData(data: StatData, trackedTurn?: number): B
   const intentIndex = ENEMIES[enemyId].intents.findIndex(entry => intent.includes(entry.name));
   state.turn = readTurn(intent) ?? trackedTurn ?? (intentIndex >= 0 ? intentIndex + 1 : 1);
   // 楼层灵力已经结算，保留合法的 0，不再套用引擎新开战时的提振。
-  state.mp = hunter.灵力;
+  state.mp = Math.max(0, Math.min(R.maxMp, hunter.灵力));
   state.mpFloorApplied = false;
   state.enemyHp = battle.敌方生命;
   state.enemyMaxHp = battle.敌方最大生命;
@@ -104,29 +131,29 @@ export function battleStateFromStatData(data: StatData, trackedTurn?: number): B
   state.enemyMaxShield = Math.max(state.enemyMaxShield, state.enemyShield);
   state.passionByHero = Object.fromEntries(party.map(id => [id, data.女主[id].激情]));
   if (state.enemyHp === 0 && state.enemyMaxHp > 0 && state.hp > 0) state.status = 'won';
+  if (enemyId === 'high' && state.enemyMaxHp > 0 && state.enemyHp <= state.enemyMaxHp * R.phaseTwoHpFraction) state.phase = 2;
   applyCompactTags(state, tags);
   return state;
 }
 
-export function availableCards(state: BattleState, tuning?: BattleAction['tuning']): BattleCard[] {
-  return getAvailableCards(state, { tuning });
+export function availableCards(state: BattleState, options?: CardAvailabilityOptions | BattleAction['tuning']): BattleCard[] {
+  return getAvailableCards(state, options ?? {});
 }
 
 export function cardKey(card: BattleCard): string {
-  return [card.heroId, card.cardId, card.stars ?? '仪式'].join('/');
+  return [card.heroId, card.cardId, card.stars ?? (card.kind === 'ritual' ? '仪式' : '临时')].join('/');
 }
 
 const ERRORS: Readonly<Record<string, string>> = {
   'Battle is already over': '战斗已经结束',
-  'Use at most two action slots': '每轮最多打出两张牌',
+  'Use at most four action slots': '每轮最多打出四张牌',
   'Retreat is a standalone action': '划裂撤退须单独执行',
-  'Not enough MP to retreat': '灵力不足，划裂撤退需要 15 灵',
+  'Not enough MP to retreat': '灵力不足，划裂撤退需要 12 灵',
   'Catalyze requires a filled slot': '催化需要打出一张 1★ 牌',
   'Catalyze requires a 1-star card': '催化合星只适用于 1★ 牌',
   'Tuning requires a present heroine': '守境律调需要选择在场搭档',
   'The same card name may only be used once per turn': '同轮同名牌限用一张',
-  'Only one 2-star card may be used per turn': '全队每轮限用一张 2★ 牌',
-  'Not enough MP to prepay the turn': '灵力不足，无法预付本轮消耗',
+  'Not enough MP to play the turn': '灵力不足，无法按顺序打出这些牌',
 };
 
 function describePlanError(message: string | null) {
@@ -137,10 +164,8 @@ function describePlanError(message: string | null) {
 
 export function tacticalPromptForDisplay(prompt: string): string {
   return prompt.split('\n')
-    .filter(line => !/^【本回合战术排轴】|^- 槽[12]：空$|^请按 V4\.[45]/.test(line))
-    .map(line => line.replace(/^- 槽([12])/, '- 第 $1 张')
-      .replace('2槽触发双尾追击', '第二张触发双尾追击')
-      .replace('两槽均完成', '两张牌均打出')
+    .filter(line => !/^【本回合战术排轴】|^- 槽[1-4]：空$|^请按 V[45]\./.test(line))
+    .map(line => line.replace(/^- 槽([1-4])/, '- 第 $1 张')
       .replace('牌槽外应急', '应急行动'))
     .join('\n');
 }
@@ -150,26 +175,30 @@ export function planTurn(state: BattleState, action: BattleAction) {
   return {
     outcome,
     cost: outcome.mpCost,
-    remaining: Math.max(0, state.mp - outcome.mpCost),
+    remaining: outcome.mpAfterPlayerAction,
     synergy: outcome.willTriggerSynergy ? R.synergyMp : 0,
     prompt: outcome.valid ? outcome.promptText : null,
     error: describePlanError(outcome.error),
   };
 }
 
-/** 判断当前单槽已排牌后，是否还能往空槽合法打出第二张牌（用于决定是否直接自动出击）。 */
+/** 空槽仍能合法出牌时继续等候，包括刚刚生成的 0 灵牌。 */
 export function hasPlayableFollowup(state: BattleState, action: BattleAction): boolean {
-  const slots = action.slots ?? [null, null];
-  const emptyIndex: 0 | 1 | -1 = slots[0] == null ? 0 : slots[1] == null ? 1 : -1;
-  if (emptyIndex === -1) return false;
-  const pool = availableCards(state, action.tuning);
-  return pool.some(card => {
-    const nextSlots = [
-      emptyIndex === 0 ? card : (slots[0] ?? null),
-      emptyIndex === 1 ? card : (slots[1] ?? null),
-    ];
-    return previewTurnOutcome(state, { ...action, slots: nextSlots }).valid;
-  });
+  const { slots = [], retreat, ...options } = action;
+  if (retreat || slots.length > R.slots) return false;
+  for (let index = 0; index < R.slots; index++) {
+    if (slots[index] != null) continue;
+    const priorSlots = slots.slice(0, index);
+    const pool = availableCards(state, { ...options, priorSlots });
+    for (const card of pool) {
+      const nextSlots: (CardChoice | null)[] = [...slots];
+      while (nextSlots.length < index) nextSlots.push(null);
+      nextSlots[index] = card;
+      const outcome = previewTurnOutcome(state, { ...action, slots: nextSlots });
+      if (outcome.valid && outcome.perSlot[index]?.willPlay) return true;
+    }
+  }
+  return false;
 }
 
 export function previewHandCard(state: BattleState, card: BattleCard, options: CardPreviewOptions): {
@@ -184,15 +213,12 @@ export function previewHandCard(state: BattleState, card: BattleCard, options: C
   } catch (cause) {
     if (!(cause instanceof RangeError)) throw cause;
     error = describePlanError(cause.message);
-    if (cause.message === 'Not enough MP to prepay the turn') {
-      preview = previewCardEffect({ ...state, mp: R.maxMp }, card, options);
-    } else if (options.priorSlots?.some(Boolean)) {
-      const { slotIndex, tuning } = options;
-      const singleTuning = tuning?.type === 'catalyze' && tuning.slotIndex !== slotIndex ? null : tuning;
-      return {
-        ...previewHandCard(state, card, { ...options, priorSlots: [], tuning: singleTuning }),
-        error,
-      };
+    if (cause.message === 'Not enough MP to play the turn' && state.mp < R.maxMp) {
+      try {
+        preview = previewCardEffect({ ...state, mp: R.maxMp }, card, options);
+      } catch (fallbackError) {
+        if (!(fallbackError instanceof RangeError)) throw fallbackError;
+      }
     }
   }
   return {

@@ -2,132 +2,155 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   COMBAT_RULES as RULES, ENEMY_PROFILES, KEYWORD_GLOSSARY, UNLOCK_CATALOG,
-  applyStandardRest, resolveTurn, runAiBattle, createBattleState, compileTacticalPrompt,
+  applyStandardRest, resolveTurn, createBattleState, compileTacticalPrompt,
 } from './combat-engine.generated.mjs';
 import { ENEMY_ASSETS, resolveEnemyVisual } from './enemyAssets.ts';
-import type { BattleState, HeroId } from './combat-engine.d.ts';
+import type { BattleState, CardId } from './combat-engine.d.ts';
 import { DEFAULT_STAT_DATA, normalizeStatData } from '../game/mvuState.ts';
 import { HEROINES, HERO_IDS, portraitFor } from '../playback/characters.ts';
 import {
-  availableCards, battleStateFromStatData, demoStatData, hasPlayableFollowup,
+  availableCards, battleStateFromStatData, cardKey, demoStatData, hasPlayableFollowup,
   makeDemoBattle, planTurn, previewHandCard, readEngraving, readTurn, splitCombatIntent, tacticalPromptForDisplay,
 } from './skillDeck.ts';
 
-function card(state: BattleState, hero: HeroId, id: string, stars: 1 | null = 1) {
-  const result = availableCards(state).find(entry => entry.heroId === hero && entry.cardId === id && entry.stars === stars);
-  assert.ok(result, hero + ' ' + id + ' ' + stars);
+function card(state: BattleState, id: CardId, options?: Parameters<typeof availableCards>[1]) {
+  const result = availableCards(state, options).find(entry => entry.cardId === id);
+  assert.ok(result, id);
   return result;
 }
 
-test('奇偶轮都只有每位在场搭档的两张一星牌，满激情时额外开放仪式', () => {
-  const start = makeDemoBattle(DEFAULT_STAT_DATA);
-  const odd = availableCards(start);
-  assert.equal(odd.length, 4);
-  assert.deepEqual([...new Set(odd.map(entry => entry.heroId))], ['林栖', '谢霜序']);
-  assert.ok(odd.every(entry => entry.stars === 1 && entry.cost === RULES.normalCost));
-  const next = resolveTurn(start, { slots: [odd[0]] });
-  assert.equal(next.turn, 2);
-  assert.deepEqual(availableCards(next), odd);
+test('牌组每位搭档默认四张牌，明确费用，满激情额外开放仪式', () => {
+  const state = makeDemoBattle(DEFAULT_STAT_DATA);
+  assert.equal(state.mp, RULES.maxMp);
+  const hand = availableCards(state);
+  assert.equal(hand.length, 8);
+  for (const hero of state.party) {
+    assert.deepEqual(hand.filter(entry => entry.heroId === hero).map(entry => entry.cost).sort(), [3, 6, 6, 9]);
+  }
+  const next = resolveTurn(state, { slots: [hand[0]] });
+  assert.deepEqual(availableCards(next), hand);
   next.passionByHero.谢霜序 = RULES.maxPassion;
-  const ready = availableCards(next);
-  assert.deepEqual(ready.filter(entry => entry.kind === 'normal'), odd);
-  assert.deepEqual(ready.filter(entry => entry.kind === 'ritual').map(entry => entry.heroId), ['谢霜序']);
+  const ritual = card(next, 'blizzard');
+  assert.equal(ritual.kind, 'ritual');
+  assert.equal(ritual.cost, 12);
+  assert.match(cardKey(ritual), /仪式$/);
 });
 
-test('每轮限两张不同牌，合星必须来自催化，可用灵力须先预付', () => {
-  const state = { ...makeDemoBattle(DEFAULT_STAT_DATA), turn: 2 };
-  const ward = card(state, '林栖', 'goldenWard');
-  const frost = card(state, '谢霜序', 'frostSpike');
+test('同名限一、上限四张、灵力不足、撤退与催化错误显示为中文', () => {
+  const state = makeDemoBattle(DEFAULT_STAT_DATA);
+  const ward = card(state, 'goldenWard');
+  const frost = card(state, 'frostSpike');
   assert.match(planTurn(state, { slots: [ward, ward] }).error ?? '', /同名/);
   assert.equal(planTurn(state, { slots: [{ ...frost, stars: 2 }] }).error, '这张牌本轮不可用');
   assert.match(planTurn({ ...state, mp: 0 }, { slots: [ward] }).error ?? '', /灵力不足/);
-  assert.match(planTurn(state, { slots: [ward, frost, ward] }).error ?? '', /最多打出两张牌/);
-  const unavailable = planTurn(state, { slots: [{ heroId: '<user>' as HeroId, cardId: 'sword' }] });
-  assert.equal(unavailable.prompt, null);
-  assert.equal(unavailable.error, '这张牌本轮不可用');
+  assert.match(planTurn(state, { slots: [ward, frost, null, null, null] }).error ?? '', /最多打出四张牌/);
+  assert.equal(planTurn(state, { slots: [ward], tuning: { type: 'catalyze', slotIndex: 3 } }).prompt, null);
+  assert.equal(planTurn(state, { retreat: true }).cost, 12);
+  assert.match(planTurn(state, { retreat: true, slots: [ward] }).error ?? '', /单独/);
+  assert.match(planTurn({ ...state, mp: 11 }, { retreat: true }).error ?? '', /12 灵/);
 });
 
-test('行动回顾只显示打出的牌，宿主提交仍保留引擎协议', () => {
+test('四槽预估、手牌预估、实际结算和排轴文案用同一组数值', () => {
   const state = makeDemoBattle(DEFAULT_STAT_DATA);
-  const spike = card(state, '谢霜序', 'frostSpike');
-  const action = { slots: [spike], unlockLock: true };
-  const { prompt } = planTurn(state, action);
+  const tuning = { type: 'catalyze', slotIndex: 3 } as const;
+  const tea = card(state, 'warmTea');
+  const slip = card(state, 'luckySlip', { priorSlots: [tea] });
+  const bell = card(state, 'bellPrayer');
+  const frost = card(state, 'frostTouch');
+  const priorSlots = [tea, slip, bell];
+  const action = { slots: [...priorSlots, frost], unlockLock: true, tuning };
+  const { outcome, prompt, cost, remaining, synergy } = planTurn(state, action);
   assert.ok(prompt);
   assert.equal(prompt, compileTacticalPrompt(state, action));
-  const details = tacticalPromptForDisplay(prompt);
-  assert.match(details, new RegExp('第 1 张.*' + spike.name));
-  assert.match(details, /应急行动：破锁互动/);
-  assert.doesNotMatch(details, /槽|第 2 张|V4\.5/);
+  assert.equal(cost, 13);
+  assert.equal(synergy, 2);
+  assert.equal(remaining, outcome.mpAfterPlayerAction);
+  assert.equal(outcome.perSlot.length, 4);
+  assert.deepEqual(outcome.perSlot[3], previewHandCard(state, frost, { priorSlots, tuning, unlockLock: true }).preview);
+  assert.equal(outcome.perSlot[3]?.effectiveStars, 2);
+  assert.equal(outcome.perSlot[3]?.discount, 3);
+  assert.equal(JSON.stringify(outcome.result), JSON.stringify(resolveTurn(state, action)));
+  const text = tacticalPromptForDisplay(prompt);
+  assert.match(text, /第 4 张.*凝霜指/);
+  assert.match(text, /应急行动：破锁互动/);
+  assert.doesNotMatch(text, /槽|V5\.0/);
+  const one = planTurn(state, { slots: [tea] }).prompt;
+  assert.ok(one);
+  assert.doesNotMatch(tacticalPromptForDisplay(one), /第 [234] 张/);
 });
 
-test('奇偶轮每张普通牌均可催化，总费用 11 灵', () => {
-  for (const heroId of HERO_IDS) {
-    for (const turn of [1, 2]) {
-      const state = { ...createBattleState({ enemyId: 'flower', party: [heroId] }), turn };
-      for (const entry of availableCards(state)) {
-        const tuning = { type: 'catalyze', slotIndex: 0 } as const;
-        const action = { slots: [entry], tuning };
-        const plan = planTurn(state, action);
-        assert.equal(plan.cost, 11);
-        assert.equal(plan.cost, RULES.catalyzeTotalCost);
-        assert.equal(plan.prompt, compileTacticalPrompt(state, action));
-        assert.match(plan.prompt ?? '', /\[2星合星\]/);
-        assert.equal(plan.outcome.perSlot[0]?.effectiveStars, 2);
-        assert.equal(resolveTurn(state, action).passionByHero[heroId], 2);
-        assert.match(planTurn({ ...state, mp: 10 }, action).error ?? '', /灵力不足/);
-      }
-    }
-  }
+test('缺灵时仍可展示牌面估算，超过满灵可支付的排轴也有退路', () => {
+  const state = makeDemoBattle(DEFAULT_STAT_DATA);
+  const spike = card(state, 'frostSpike');
+  const poor = previewHandCard({ ...state, mp: 0 }, spike, {});
+  assert.match(poor.error ?? '', /灵力不足/);
+  assert.deepEqual(poor.shortLines, previewHandCard(state, spike, {}).shortLines);
+  const jiang = createBattleState({ enemyId: 'high', party: ['江晚照', '谢霜序'] });
+  jiang.passionByHero.江晚照 = 5;
+  jiang.passionByHero.谢霜序 = 5;
+  const priorSlots = [card(jiang, 'hannyaRitual'), card(jiang, 'blizzard'), card(jiang, 'heavyCleave')];
+  const result = previewHandCard(jiang, card(jiang, 'shatterLance'), { priorSlots });
+  assert.equal(result.preview, null);
+  assert.match(result.error ?? '', /灵力不足/);
+  assert.ok(result.shortLines.length);
 });
 
-test('渡灵可将四点激情推满，仪式结算清空激情；净浊削蚀 23', () => {
-  const start = makeDemoBattle(DEFAULT_STAT_DATA);
-  const state = { ...start, passionByHero: { ...start.passionByHero, 林栖: 4 }, erosionByHero: { 林栖: 15, 谢霜序: 36 } };
-  assert.ok(!availableCards(state).some(entry => entry.kind === 'ritual'));
+test('自动续牌在剩 0 灵时仍收取新生成的吉签和猫影爪，第四槽满后停止', () => {
+  const start = createBattleState({ enemyId: 'high', party: ['林栖', '姜眠'] });
+  const state = { ...start, mp: 3 };
+  const tea = card(state, 'warmTea');
+  const step = card(state, 'shadowStep');
+  assert.equal(planTurn(state, { slots: [tea] }).remaining, 0);
+  assert.equal(hasPlayableFollowup(state, { slots: [tea, null, null, null] }), true);
+  assert.equal(hasPlayableFollowup(state, { slots: [step] }), true);
+  const slip = card(state, 'luckySlip', { priorSlots: [tea] });
+  assert.equal(cardKey(slip), '林栖/luckySlip/临时');
+  assert.equal(hasPlayableFollowup(state, { slots: [tea, slip] }), true);
+  const cat = card(state, 'catClaw', { priorSlots: [tea, slip, step] });
+  assert.equal(hasPlayableFollowup(state, { slots: [tea, slip, step] }), true);
+  assert.equal(hasPlayableFollowup(state, { slots: [tea, slip, step, cat] }), false);
+  const f = { ...makeDemoBattle(DEFAULT_STAT_DATA), mp: 6 };
+  const frost = card(f, 'frostSpike');
+  assert.equal(hasPlayableFollowup(f, { slots: [frost, null] }), false);
+  assert.equal(hasPlayableFollowup(f, { retreat: true }), false);
+  assert.equal(hasPlayableFollowup({ ...f, ruleLockActive: false, enemyHp: 1 }, { slots: [frost] }), false);
+});
+
+test('适配器既接收独立律调，也接收已排好的前缀和自选牌组', () => {
+  const state = createBattleState({
+    enemyId: 'flower', party: ['林栖'],
+    deckByHero: { 林栖: ['fortuneLantern', 'goldenWard', 'bellPrayer', 'wardBanner'] },
+  });
+  state.passionByHero.林栖 = 4;
   const tuning = { type: 'inspire', heroId: '林栖' } as const;
-  const ritual = availableCards(state, tuning).find(entry => entry.kind === 'ritual');
-  assert.ok(ritual);
-  assert.equal(ritual.cost, RULES.ritualCost);
-  assert.equal(planTurn(state, { slots: [ritual], tuning }).cost, 17);
-  assert.equal(resolveTurn(state, { slots: [ritual], tuning }).passionByHero.林栖, 0);
-  const purify = resolveTurn(state, { tuning: { type: 'purify', heroId: '谢霜序' } });
-  assert.ok(purify.events.some(event => event.type === 'erosion' && event.amount === -23 && event.source === 'purify'));
+  const ritual = card(state, 'fortuneRitual', tuning);
+  assert.ok(card(state, 'fortuneLantern'));
+  assert.ok(!availableCards(state).some(entry => entry.cardId === 'warmTea'));
+  const slip = card(state, 'luckySlip', { tuning, priorSlots: [ritual] });
+  assert.equal(slip.kind === 'ephemeral' && slip.copies, 2);
+  const last = card(state, 'luckySlip', { tuning, priorSlots: [ritual, slip] });
+  assert.equal(last.kind === 'ephemeral' && last.copies, 1);
+  assert.equal(planTurn(state, { tuning, slots: [ritual, slip, last] }).outcome.valid, true);
 });
 
-test('双人协力只在两名搭档均完成出牌时由引擎返还；姜眠只在第二张追击', () => {
-  const state = createBattleState({ enemyId: 'street', party: ['姜眠', '谢霜序'] });
-  const claw = card(state, '姜眠', 'twinClaw');
-  const spike = card(state, '谢霜序', 'frostSpike');
-  const plan = planTurn(state, { slots: [spike, claw] });
-  assert.equal(plan.synergy, 2);
-  assert.match(plan.prompt ?? '', /2槽触发双尾追击/);
-  assert.match(plan.prompt ?? '', /双人协力 \+2灵/);
-  assert.ok(resolveTurn(state, { slots: [spike, claw] }).events.some(event => event.type === 'synergy' && event.mp === 2));
-  assert.ok(resolveTurn(state, { slots: [spike, claw] }).events.some(event => event.type === 'pursuit'));
-  assert.ok(!resolveTurn(state, { slots: [claw, spike] }).events.some(event => event.type === 'pursuit'));
-  assert.ok(!resolveTurn({ ...state, enemyHp: 1 }, { slots: [spike, claw] }).events.some(event => event.type === 'synergy'));
-  assert.equal(planTurn(state, { slots: [claw, card(state, '姜眠', 'disarm')] }).synergy, 0);
-});
-
-test('花境规则锁、零灵互动、撤退与引擎胜利', () => {
-  const start = makeDemoBattle(DEFAULT_STAT_DATA);
-  const ward = card(start, '林栖', 'goldenWard');
-  const spike = card(start, '谢霜序', 'frostSpike');
-  assert.equal(previewHandCard(start, ward, {}).preview?.isWeaknessHit, true);
-  assert.equal(previewHandCard(start, card(start, '林栖', 'warmTea'), {}).preview?.isWeaknessHit, false);
-  const state = { ...start, enemyHp: 1, enemyShield: 1 };
-  const locked = resolveTurn(state, { slots: [ward, spike] });
-  assert.equal(locked.enemyHp, 1);
-  assert.ok(locked.enemyShield >= 1);
-  const action = { unlockLock: true, slots: [ward, spike] };
-  assert.match(planTurn(state, action).prompt ?? '', /破锁互动（0灵\/0伤\/0盾）/);
-  assert.equal(resolveTurn(state, action).status, 'won');
-  assert.equal(planTurn(start, { unlockLock: true }).cost, 0);
-  assert.equal(makeDemoBattle(DEFAULT_STAT_DATA, false).ruleLockActive, false);
-  assert.equal(resolveTurn(start, { retreat: true }).status, 'retreated');
-  assert.equal(planTurn(start, { retreat: true }).cost, 15);
-  assert.match(planTurn(start, { retreat: true, slots: [ward] }).error ?? '', /单独/);
-  assert.ok(runAiBattle({ party: ['林栖', '谢霜序'], enemyId: 'flower', unlockTurn: 2 }).won);
+test('V5 休整封顶与刻铭图鉴可以从前端读取', () => {
+  assert.deepEqual(Object.values(UNLOCK_CATALOG).map(group => group.length), [5, 5, 5]);
+  assert.equal(readEngraving('镇境短刀｜刻铭遗物：回响铃'), '回响铃');
+  assert.equal(readEngraving('镇境短刀·引灯匣'), '引灯匣');
+  const state = createBattleState({ party: ['林栖', '谢霜序'], enemyId: 'street', mp: 12 });
+  assert.equal(applyStandardRest(state).mp, 30);
+  for (const heroId of HERO_IDS) {
+    const start = createBattleState({ enemyId: 'high', party: [heroId] });
+    start.passionByHero[heroId] = RULES.maxPassion;
+    for (const entry of availableCards(start)) {
+      const model = previewHandCard(start, entry, {});
+      assert.ok(model.shortLines.length);
+      assert.deepEqual(model.shortLines, model.preview?.shortLines);
+      assert.ok(model.keywords.every(keyword => KEYWORD_GLOSSARY[keyword].length > 0));
+    }
+    const hero = HEROINES[heroId];
+    assert.equal(portraitFor(hero, '开心', { trueForm: true, backView: true }), hero.backPortrait);
+  }
 });
 
 test('MVU 同步状态保留合法零值，初值与空库存分开处理', () => {
@@ -214,118 +237,29 @@ test('六类怪异接受引擎 ID、全名、短名与别名，未知怪异保�
   assert.equal(unknown.src, ENEMY_ASSETS.street);
 });
 
-test('牌面预估反映护盾压伤、无盾原伤与易伤加成，催化和缺灵有对应状态', () => {
-  const start = createBattleState({ enemyId: 'flower', party: ['谢霜序'] });
-  const spike = card(start, '谢霜序', 'frostSpike');
-  const reduced = previewHandCard(start, spike, {}).preview;
-  const unshielded = { ...createBattleState({ enemyId: 'hunter', party: ['谢霜序'] }), enemyShield: 0 };
-  const normal = previewHandCard(unshielded, spike, {}).preview;
-  const boosted = previewHandCard({ ...unshielded, exposedUntil: unshielded.turn }, spike, {}).preview;
-  assert.equal(reduced?.damageDelta, 'reduced');
-  assert.equal(normal?.damageDelta, 'normal');
-  assert.equal(boosted?.damageDelta, 'boosted');
-  assert.match(reduced?.shortLines[0] ?? '', /削盾 2/);
-  assert.match(boosted?.shortLines[0] ?? '', new RegExp('伤 ' + boosted?.projectedDamage));
-  const promoted = previewHandCard(start, spike, { tuning: { type: 'catalyze', slotIndex: 0 } });
-  assert.equal(promoted.preview?.effectiveCost, spike.cost + RULES.tuningCost);
-  assert.equal(promoted.preview?.effectiveStars, 2);
-  const poor = previewHandCard({ ...start, mp: 0 }, spike, {});
-  assert.match(poor.error ?? '', /灵力不足/);
-  assert.equal(poor.preview?.projectedDamage, reduced?.projectedDamage);
-  assert.deepEqual(poor.shortLines, reduced?.shortLines);
-  assert.deepEqual(poor.keywords, reduced?.keywords);
-});
 
-test('五位搭档的三张牌均使用引擎短句和可查询的关键词，背影独立于日常与真身', () => {
-  for (const heroId of HERO_IDS) {
-    const state = createBattleState({ enemyId: 'street', party: [heroId] });
-    state.passionByHero[heroId] = RULES.maxPassion;
-    const cards = availableCards(state);
-    assert.equal(cards.length, 3);
-    for (const entry of cards) {
-      const model = previewHandCard(state, entry, {});
-      assert.ok(model.shortLines.length === 2 || model.shortLines.length === 3);
-      assert.deepEqual(model.shortLines, model.preview?.shortLines);
-      assert.deepEqual(model.keywords, model.preview?.keywords);
-      assert.ok(model.keywords.every(keyword => KEYWORD_GLOSSARY[keyword].length > 0));
-    }
-    const hero = HEROINES[heroId];
-    assert.match(portraitFor(hero, '开心'), new RegExp(hero.slug + '/happy\\.webp$'));
-    assert.equal(portraitFor(hero, '开心', { trueForm: true }), hero.truePortrait);
-    assert.equal(portraitFor(hero, '开心', { trueForm: true, backView: true }), hero.backPortrait);
-    assert.match(hero.backPortrait, new RegExp(hero.slug + '/back\\.webp$'));
+test('紧凑态保留 V5 怪物和冻结标记，旧楼层仍按规则锁及血线还原', () => {
+  const examples = [
+    { enemyId: 'street', state: { shadowShell: 2 }, fields: ['shadowShell'] },
+    { enemyId: 'flower', state: { flowerMist: true, frozenUntil: 2, frozenBurst: true, exposedUntil: 3 },
+      fields: ['flowerMist', 'frozenUntil', 'frozenBurst', 'exposedUntil'] },
+    { enemyId: 'platform', state: { stunnedUntil: 2, turn: 3 }, fields: ['stunnedUntil'] },
+    { enemyId: 'mirror', state: { mimicTag: 'shield', lastHighCostTag: 'erosion' }, fields: ['mimicTag', 'lastHighCostTag'] },
+    { enemyId: 'hunter', state: { deviceHp: 2, deviceMode: 'lock', deviceLockedCard: 'twinClaw' },
+      fields: ['deviceHp', 'deviceMode', 'deviceLockedCard'] },
+    { enemyId: 'high', state: { phase: 2, enemyHp: 250 }, fields: ['phase'] },
+  ] as const;
+  for (const { enemyId, state: values, fields } of examples) {
+    const source = { ...makeDemoBattle(DEFAULT_STAT_DATA, undefined, enemyId), turn: 2, ...values };
+    const restored = battleStateFromStatData(demoStatData(DEFAULT_STAT_DATA, source));
+    assert.ok(restored);
+    for (const field of fields) assert.equal(restored[field], source[field], field);
   }
+  const high = makeDemoBattle(DEFAULT_STAT_DATA, false, 'high');
+  const bloodline = demoStatData(DEFAULT_STAT_DATA, high);
+  const old = { ...bloodline, 战局: { ...bloodline.战局, 敌方生命: 240 } };
+  assert.equal(battleStateFromStatData(old)?.phase, 2);
+  const flower = makeDemoBattle(DEFAULT_STAT_DATA, false, 'flower');
+  assert.equal(battleStateFromStatData(demoStatData(DEFAULT_STAT_DATA, flower))?.withered, true);
 });
 
-test('V4.5 休整与解锁图鉴，新增刻铭可从武装读取并在战斗结算', () => {
-  assert.deepEqual(Object.values(UNLOCK_CATALOG).map(group => group.length), [5, 5, 5]);
-  assert.equal(readEngraving('镇境短刀｜刻铭遗物：回响铃'), '回响铃');
-  assert.equal(readEngraving('镇境短刀·引灯匣'), '引灯匣');
-  const state = createBattleState({ party: ['林栖', '谢霜序'], enemyId: 'street', mp: 12 });
-  const rest = applyStandardRest(state);
-  assert.equal(rest.mp, 12 + RULES.rest.mp);
-  assert.equal(rest.erosionByHero.林栖, 0);
-  const slots = [card(state, '林栖', 'goldenWard'), card(state, '谢霜序', 'frostSpike')];
-  const echo = resolveTurn({ ...state, engraving: '回响铃', unlockedSynergies: ['暖雪封境'] }, { slots });
-  assert.equal(echo.passionByHero.谢霜序, 2);
-  assert.ok(echo.events.some(event => event.type === 'duoSynergy' && event.name === '暖雪封境'));
-  const lamp = resolveTurn({ ...state, engraving: '引灯匣' }, { slots });
-  assert.equal(lamp.breakRewardUsed, true);
-  assert.ok(lamp.events.some(event => event.type === 'engraving' && event.engraving === '引灯匣' && event.mp === 8));
-});
-
-test('换槽改变姜眠双尾追击和福运增伤，手牌与双槽预估一致', () => {
-  const state = createBattleState({ enemyId: 'street', party: ['林栖', '姜眠'] });
-  const claw = card(state, '姜眠', 'twinClaw');
-  const ward = card(state, '林栖', 'goldenWard');
-  const first = planTurn(state, { slots: [ward, claw] }).outcome;
-  const swapped = planTurn(state, { slots: [claw, ward] }).outcome;
-  const hand = previewHandCard(state, claw, { slotIndex: 1, priorSlots: [ward] }).preview;
-  const tailAlone = previewHandCard(state, claw, { slotIndex: 1 }).preview;
-  assert.equal(first.perSlot[1]?.triggersPursuit, true);
-  assert.equal(swapped.perSlot[0]?.triggersPursuit, false);
-  assert.deepEqual(hand, first.perSlot[1]);
-  assert.ok(hand && tailAlone && hand.projectedDamage > tailAlone.projectedDamage);
-  assert.notEqual(first.totalDamage, swapped.totalDamage);
-});
-
-test('整轮预估与真实结算对齐，覆盖寒霜破防、格挡、协力、控灵和提前讨伐', () => {
-  const start = createBattleState({ enemyId: 'street', party: ['谢霜序', '林栖'], mp: 28 });
-  const state = { ...start, enemyShield: 2, frost: 2 };
-  const frost = card(state, '谢霜序', 'frostSpike');
-  const ward = card(state, '林栖', 'goldenWard');
-  for (const enemyHp of [state.enemyHp, 1]) {
-    const current = { ...state, enemyHp };
-    const action = { slots: [frost, ward], tuning: { type: 'catalyze', slotIndex: 0 } } as const;
-    const plan = planTurn(current, action);
-    const actual = resolveTurn(current, action);
-    const hits = actual.events.filter(event => ['card', 'pursuit', 'silkCounter', 'frostBurst'].includes(event.type));
-    const sum = (field: 'damage' | 'shieldDamage') => hits.reduce((total, event) => total + Number(event[field] ?? 0), 0);
-    assert.equal(plan.outcome.valid, true);
-    assert.equal(plan.outcome.totalDamage, sum('damage'));
-    assert.equal(plan.outcome.totalShieldBreak, sum('shieldDamage'));
-    assert.equal(plan.outcome.projectedEnemyHp, actual.enemyHp);
-    assert.equal(plan.outcome.projectedEnemyShield, actual.enemyShield);
-    assert.equal(plan.outcome.enemyHpLoss, current.enemyHp - actual.enemyHp);
-    assert.equal(plan.outcome.willBreakShield, actual.events.some(event => event.type === 'break'));
-    assert.equal(plan.outcome.willDefeatEnemy, actual.status === 'won');
-    assert.equal(plan.outcome.projectedPlayerHpAfter, actual.hp);
-    assert.equal(plan.outcome.mpNextTurn, actual.mp);
-    assert.equal(plan.outcome.mpCost, actual.events.find(event => event.type === 'prepay')?.cost);
-    assert.equal(plan.outcome.totalBlock, enemyHp === 1 ? 0 : ward.effects.block);
-    assert.equal(plan.outcome.mpAfterPlayerAction, current.mp - plan.cost + plan.synergy);
-    assert.equal(plan.outcome.perSlot[0]?.frostDetonateDamage, actual.events.find(event => event.type === 'frostBurst')?.damage);
-    assert.equal(plan.outcome.willTriggerSynergy, enemyHp !== 1);
-    assert.equal(plan.outcome.perSlot[1]?.willPlay, enemyHp !== 1);
-  }
-});
-
-test('直接出牌自动续牌判断：有余灵可出第二张则等待，缺灵或满槽则无需再等', () => {
-  const rich = createBattleState({ enemyId: 'flower', party: ['林栖', '谢霜序'], mp: 18 });
-  const ward = card(rich, '林栖', 'goldenWard');
-  const frost = card(rich, '谢霜序', 'frostSpike');
-  assert.equal(hasPlayableFollowup(rich, { slots: [ward, null] }), true);
-  assert.equal(hasPlayableFollowup(rich, { slots: [ward, frost] }), false);
-  const tight = { ...rich, mp: 8 };
-  assert.equal(hasPlayableFollowup(tight, { slots: [ward, null] }), false);
-});
