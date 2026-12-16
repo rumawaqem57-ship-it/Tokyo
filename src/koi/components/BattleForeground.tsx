@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react';
 import { COMBAT_RULES as RULES } from '../battle/combat-engine.generated.mjs';
 import type { BattleState } from '../battle/combat-engine.d.ts';
-import { getCachedSprite, loadSpriteImage, warmBattleSprites } from '../battle/spritePreloader';
+import { getCachedSprite, loadSpriteImage } from '../battle/spritePreloader';
 import type { StatData } from '../game/mvuState';
 import { HEROINES, portraitFor, type HeroId } from '../playback/characters';
 import Live2DSprite from './Live2DSprite';
@@ -101,10 +101,6 @@ interface Props {
 export default function BattleForeground({ party, active, state, statData, impulseKey, attacking = false, onSelect }: Props) {
   const hp = state?.hp ?? statData.守境者.体力;
   const activeHeroMeta = active ? HEROINES[active] : null;
-
-  useEffect(() => {
-    warmBattleSprites(party);
-  }, [party]);
 
   return <>
     <div className="koi-party-strip" aria-label="在场搭档">

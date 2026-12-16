@@ -2,6 +2,8 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, use
 import { createPortal } from 'react-dom';
 import { COMBAT_RULES as RULES, HEROES, KEYWORD_GLOSSARY, UNLOCK_CATALOG } from '../battle/combat-engine.generated.mjs';
 import type { BattleAction, BattleCard, BattleState, CardEmblem, CardPreview, HeroId, Keyword, RegularCardId, SlotIndex, Tuning, TurnPreview } from '../battle/combat-engine.d.ts';
+import { resolveCardArtUrl } from '../battle/cardAssets';
+import { getCachedSprite, loadSpriteImage } from '../battle/spritePreloader';
 import { availableCards, cardKey, hasPlayableFollowup, planTurn, previewHandCard } from '../battle/skillDeck';
 import { playSfx } from '../audio';
 import { HEROINES } from '../playback/characters';
@@ -343,7 +345,7 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
   function beginDrag(event: PointerEvent<HTMLButtonElement>, entry: HandEntry) {
     onHeroFocus(entry.card.heroId);
     if (!event.isPrimary || event.button !== 0 || !acceptingCards || entry.error) return;
-    const rect = event.currentTarget.getBoundingClientRect();
+    const rect = (event.currentTarget.nextElementSibling ?? event.currentTarget).getBoundingClientRect();
     suppressClick.current = false;
     press.current = {
       id: event.pointerId, x: event.clientX, y: event.clientY,
@@ -425,9 +427,6 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
             style={{ '--energy': Math.min(100, mp / RULES.maxMp * 100) + '%', '--cost-angle': Math.min(360, (aimedCost ?? 0) / RULES.maxMp * 360) + 'deg' } as CSSProperties}>
             <b>{mp}</b><span>/{RULES.maxMp} 灵</span>
             {aimedCost !== null && <em aria-hidden>−{aimedCost} 灵</em>}
-          </div>
-          <div className="koi-tactics__crystals" aria-label={`剩余出牌 ${RULES.slots - played.length} / ${RULES.slots}`}>
-            {Array.from({ length: RULES.slots }, (_, index) => <i key={index} data-full={index < RULES.slots - played.length} aria-hidden>◆</i>)}
           </div>
         </div>
         <div className="koi-tactics__tunings" role="group" aria-label="守境律调">
@@ -546,16 +545,15 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
           {activeCards.map((entry, cardIdx) => {
             const key = cardKey(entry.card);
             const roleBadge = cardRole(entry);
-            return <div key={key} className="koi-skill" {...cardAttributes(entry)} data-used={entry.used}
-              data-locked={entry.locked || undefined}
-              data-drag-source={drag?.key === key}
-              style={{ '--card-index': cardIdx } as CSSProperties}
+            const labelId = glossaryId + '-card-' + cardIdx;
+            return <div key={key} className="koi-skill-slot"
               onPointerEnter={event => {
                 if (event.pointerType === 'touch') return;
                 setHovered(key);
               }}
               onPointerLeave={() => setHovered(value => value === key ? null : value)}>
-              <button type="button" className="koi-skill__play" title={entry.error ?? (entry.used ? '本轮已出' : undefined)}
+              <button type="button" className="koi-skill__play" aria-labelledby={labelId + ' ' + labelId + '-cost'}
+                aria-describedby={labelId + '-lines'} title={entry.error ?? (entry.used ? '本轮已出' : undefined)}
                 disabled={!acceptingCards || entry.used || entry.locked} aria-disabled={Boolean(entry.error) || entry.locked || undefined}
                 onFocus={event => {
                   if (!event.currentTarget.matches(':focus-visible')) return;
@@ -576,53 +574,59 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
                     return;
                   }
                   playCard(entry, event.currentTarget);
-                }}>
-                <CardFace entry={entry} index={cardIdx} roleBadge={roleBadge} />
-              </button>
-              <div className="koi-skill__keywords">
-                {entry.keywords.length === 0 && <span className="koi-skill__footer-note">
-                  {HEROINES[entry.card.heroId].style} · {roleBadge}
-                </span>}
-                {entry.keywords.slice(0, 3).map(keyword => {
-                  const id = glossaryId + key + keyword;
-                  const active = tip?.id === id;
-                  return <button type="button" key={keyword} className="koi-skill__keyword"
-                    aria-describedby={active ? glossaryId : undefined} aria-pressed={active && tip.pinned}
-                    onPointerDown={event => event.stopPropagation()}
-                    onPointerEnter={event => {
-                      if (event.pointerType !== 'touch' && !tip?.pinned) {
-                        setTip({ keyword, id, anchor: event.currentTarget, pinned: false });
-                      }
-                    }}
-                    onPointerLeave={() => setTip(current => current?.id === id && !current.pinned ? null : current)}
-                    onFocus={event => {
-                      if (event.currentTarget.matches(':focus-visible')) {
-                        setTip({ keyword, id, anchor: event.currentTarget, pinned: false });
-                      }
-                    }}
-                    onBlur={() => setTip(current => current?.id === id ? null : current)}
-                    onClick={event => {
-                      event.stopPropagation();
-                      const anchor = event.currentTarget;
-                      setTip(current => current?.id === id && current.pinned ? null : { keyword, id, anchor, pinned: true });
-                    }}>{keyword}</button>;
-                })}
+                }} />
+              <div className="koi-skill" {...cardAttributes(entry)} data-used={entry.used}
+                data-locked={entry.locked || undefined} data-drag-source={drag?.key === key}>
+                <CardFace entry={entry} roleBadge={roleBadge} labelId={labelId}>
+                  <div className="koi-skill__keywords">
+                    {entry.keywords.length === 0 && <span className="koi-skill__footer-note">
+                      {HEROINES[entry.card.heroId].style} · {roleBadge}
+                    </span>}
+                    {entry.keywords.map(keyword => {
+                      const id = glossaryId + key + keyword;
+                      const active = tip?.id === id;
+                      return <button type="button" key={keyword} className="koi-skill__keyword"
+                        aria-describedby={active ? glossaryId : undefined} aria-pressed={active && tip.pinned}
+                        onPointerDown={event => event.stopPropagation()}
+                        onPointerEnter={event => {
+                          if (event.pointerType !== 'touch' && !tip?.pinned) {
+                            setTip({ keyword, id, anchor: event.currentTarget, pinned: false });
+                          }
+                        }}
+                        onPointerLeave={() => setTip(current => current?.id === id && !current.pinned ? null : current)}
+                        onFocus={event => {
+                          if (event.currentTarget.matches(':focus-visible')) {
+                            setTip({ keyword, id, anchor: event.currentTarget, pinned: false });
+                          }
+                        }}
+                        onBlur={() => setTip(current => current?.id === id ? null : current)}
+                        onClick={event => {
+                          event.stopPropagation();
+                          const anchor = event.currentTarget;
+                          setTip(current => current?.id === id && current.pinned ? null : { keyword, id, anchor, pinned: true });
+                        }}>{keyword}</button>;
+                    })}
+                  </div>
+                </CardFace>
               </div>
             </div>;
           })}
+        </div>
+        <div className="koi-tactics__crystals" role="img" aria-label={`剩余出牌 ${RULES.slots - played.length} / ${RULES.slots}`}>
+          {Array.from({ length: RULES.slots }, (_, index) => <i key={index} data-full={index < RULES.slots - played.length} aria-hidden />)}
         </div>
       </div>
 
       <button type="button" className="koi-tactics__endturn" disabled={disabled || Boolean(plan.error)}
         onClick={() => { if (plan.prompt) void submitAction(action, plan.prompt); }}>
-        {sending ? '出击中…' : '结束回合'}{!sending && played.length > 0 && <small> · {played.length}/{RULES.slots}</small>}
+        {sending ? '出击中…' : '结束回合 »'}
       </button>
       {ghost && drag && acceptingCards && createPortal(
         <>
           <div className="koi-skill koi-skill--drag" aria-hidden {...cardAttributes(ghost)}
             style={{ '--hero-accent': HEROINES[ghost.card.heroId].color,
-              left: Math.max(57, Math.min(window.innerWidth - 57, drag.x)), top: Math.max(145, drag.y) } as CSSProperties}>
-            <CardFace entry={ghost} index={activeCards.indexOf(ghost)} roleBadge={cardRole(ghost)} />
+              left: Math.max(70, Math.min(window.innerWidth - 70, drag.x)), top: Math.max(213, drag.y) } as CSSProperties}>
+            <CardFace entry={ghost} roleBadge={cardRole(ghost)} />
           </div>
           <TargetingArrow {...drag} />
         </>, document.body
@@ -636,10 +640,21 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
 }
 
 function GlossaryPopover({ id, tip }: { id: string; tip: GlossaryTip }) {
-  const rect = tip.anchor.getBoundingClientRect();
-  const width = Math.min(228, window.innerWidth - 24);
-  const left = Math.max(12, Math.min(window.innerWidth - width - 12, rect.left + rect.width / 2 - width / 2));
-  return <div className="koi-keyword-popover" id={id} role="tooltip" style={{ width, left, bottom: window.innerHeight - rect.top + 7 }}>
+  const bubble = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const position = () => {
+      const rect = tip.anchor.getBoundingClientRect();
+      const width = Math.min(228, window.innerWidth - 24);
+      const left = Math.max(12, Math.min(window.innerWidth - width - 12, rect.left + rect.width / 2 - width / 2));
+      Object.assign(bubble.current?.style ?? {}, { width: width + 'px', left: left + 'px', bottom: window.innerHeight - rect.top + 7 + 'px' });
+    };
+    position();
+    const card = tip.anchor.closest('.koi-skill');
+    card?.addEventListener('transitionend', position);
+    return () => card?.removeEventListener('transitionend', position);
+  }, [tip.anchor]);
+
+  return <div ref={bubble} className="koi-keyword-popover" id={id} role="tooltip">
     <b>{tip.keyword}</b>
     <span>{KEYWORD_GLOSSARY[tip.keyword]}</span>
   </div>;
@@ -649,7 +664,7 @@ function cardAttributes({ card, preview, error }: HandEntry) {
   return {
     'data-emblem': card.emblem,
     'data-kind': card.kind,
-    'data-cost': card.cost,
+    'data-cost': preview?.effectiveCost ?? card.cost,
     'data-rank': card.kind === 'ritual' ? 'ritual' : card.kind === 'ephemeral' ? 'ephemeral' : preview?.effectiveStars ?? card.stars,
     'data-catalyzed': Boolean(preview?.tuningExtraCost),
     'data-discounted': Boolean(preview && preview.discount > 0),
@@ -678,42 +693,69 @@ function renderCardLine(line: string) {
   });
 }
 
-function CardFace({ entry: { card, preview, shortLines, locked }, index, roleBadge }: {
+const ROLE_SEALS = {
+  破盾: '破', 庇护: '庇', 重击: '重', 运转: '运', 仪式: '仪', 衍生: '吉',
+} satisfies Record<ReturnType<typeof cardRole>, string>;
+
+function CardArtwork({ url, emblem }: { url: string; emblem: CardEmblem }) {
+  const [src, setSrc] = useState(() => getCachedSprite(url)?.src);
+
+  useEffect(() => {
+    if (!url) return;
+    let mounted = true;
+    void loadSpriteImage(url).then(img => {
+      if (mounted) setSrc(img.src);
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, [url]);
+
+  return src
+    ? <img className="koi-skill__artwork" src={src} crossOrigin="anonymous" alt="" draggable={false}
+        onError={() => setSrc(undefined)} />
+    : <span className="koi-skill__art" aria-hidden><CardEmblemIcon emblem={emblem} /></span>;
+}
+
+function CardFace({ entry: { card, preview, shortLines, locked }, roleBadge, labelId, children }: {
   entry: HandEntry;
-  index: number;
   roleBadge: ReturnType<typeof cardRole>;
+  labelId?: string;
+  children?: ReactNode;
 }) {
   const rank = card.kind === 'ritual'
     ? '仪式'
     : card.kind === 'ephemeral'
       ? `临时×${card.copies}`
-      : (preview?.effectiveStars ?? card.stars) === 2
-        ? '2★'
-        : '1★';
+      : (preview?.effectiveStars ?? card.stars) === 2 ? '2★' : '1★';
   const cost = preview?.effectiveCost ?? card.cost;
+  const artUrl = resolveCardArtUrl(card);
   return (
     <>
+      <CardArtwork key={artUrl} url={artUrl} emblem={card.emblem} />
       <span className="koi-skill__sheen" aria-hidden />
-      <span className="koi-skill__head">
-        <span className="koi-skill__cost" aria-label={cost + ' 灵'}>
-          <b>{cost}</b><i aria-hidden>灵</i>
+      <div className="koi-skill__head">
+        <span className="koi-skill__cost" id={labelId && labelId + '-cost'}>
+          <b>{cost}</b><i>灵</i>
         </span>
-        <span className="koi-skill__meta">
-          {card.kind === 'ritual' ? 'EX' : String(index + 1).padStart(2, '0')} · {rank}
-        </span>
-        {locked ? <span className="koi-skill__locked-tag">铁索封牌</span>
-          : preview?.discount ? <span className="koi-skill__discount">−{preview.discount}灵</span>
-          : preview?.isWeaknessHit ? <span className="koi-skill__weak">弱点</span> : null}
-      </span>
-      <span className="koi-skill__art">
-        <span className="koi-skill__sigil-ring" aria-hidden />
-        <CardEmblemIcon emblem={card.emblem} />
-        <span className="koi-skill__role-chip">{roleBadge}</span>
-      </span>
-      <strong className="koi-skill__name">{card.name}</strong>
-      <span className="koi-skill__lines">
-        {shortLines.slice(0, 3).map((line, index) => <span key={index}>{renderCardLine(line)}</span>)}
-      </span>
+        <div className="koi-skill__top-right">
+          {locked ? <span className="koi-skill__locked-tag">铁索封牌</span> : <>
+            {Boolean(preview?.discount) && <span className="koi-skill__discount">−{preview?.discount}灵</span>}
+            {preview?.isWeaknessHit && <span className="koi-skill__weak">弱点</span>}
+          </>}
+          <span className="koi-skill__seal" title={roleBadge}>{ROLE_SEALS[roleBadge]}</span>
+        </div>
+      </div>
+      <div className="koi-skill__overlay">
+        <div className="koi-skill__title">
+          <strong className="koi-skill__name" id={labelId}>{card.name}</strong>
+          <span className="koi-skill__meta">{rank}</span>
+        </div>
+        <div className="koi-skill__details">
+          <div className="koi-skill__lines" id={labelId && labelId + '-lines'}>
+            {shortLines.map((line, index) => <span key={index}>{renderCardLine(line)}</span>)}
+          </div>
+          {children}
+        </div>
+      </div>
     </>
   );
 }

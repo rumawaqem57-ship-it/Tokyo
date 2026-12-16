@@ -1,5 +1,6 @@
 import { HEROINES, type HeroId } from '../playback/characters';
 import type { EnemyId } from './combat-engine.d.ts';
+import { CARD_ART_URLS, heroCardArtUrls } from './cardAssets';
 import { ENEMY_ASSETS } from './enemyAssets';
 
 export const SPRITE_MIRRORS = ['https://testingcf.jsdelivr.net/', 'https://fastly.jsdelivr.net/', 'https://cdn.jsdelivr.net/'];
@@ -90,14 +91,18 @@ function heroSpriteUrls({ backPortrait, attackPortrait, portrait }: (typeof HERO
 export function warmBattleSprites(activeParty: readonly HeroId[], activeEnemyId?: EnemyId | null): void {
   if (typeof Image === 'undefined') return;
 
-  for (const url of [...activeParty.flatMap(id => heroSpriteUrls(HEROINES[id])), ENEMY_ASSETS[activeEnemyId ?? 'flower']]) {
+  for (const url of [
+    ...activeParty.flatMap(id => heroSpriteUrls(HEROINES[id])),
+    ENEMY_ASSETS[activeEnemyId ?? 'flower'],
+    ...activeParty.flatMap(heroCardArtUrls),
+  ]) {
     void loadSpriteImage(url).catch(() => {});
   }
 
   if (backgroundScheduled) return;
   backgroundScheduled = true;
   const warmAll = () => {
-    const urls = [...Object.values(HEROINES).flatMap(heroSpriteUrls), ...Object.values(ENEMY_ASSETS)];
+    const urls = [...Object.values(HEROINES).flatMap(heroSpriteUrls), ...Object.values(ENEMY_ASSETS), ...CARD_ART_URLS];
     const warmNext = async () => {
       let url: string | undefined;
       while ((url = urls.shift()) !== undefined) {

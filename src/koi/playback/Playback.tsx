@@ -4,7 +4,8 @@ import { HEROINES, canonicalHero, type HeroId } from './characters';
 import { DEFAULT_STAT_DATA, readMvuFloor, useMvuStatData, type MvuSnapshot } from '../game/mvuState';
 import { ENEMIES, ENEMY_PROFILES, resolveTurn } from '../battle/combat-engine.generated.mjs';
 import type { BattleAction, BattleState, EnemyId } from '../battle/combat-engine.d.ts';
-import { battleStateFromStatData, demoStatData, DEMO_LOCATION, identifyEnemy, makeDemoBattle, readTurn, splitCombatIntent, tacticalPromptForDisplay } from '../battle/skillDeck';
+import { battleStateFromStatData, demoStatData, DEMO_LOCATION, DEMO_PARTY, identifyEnemy, makeDemoBattle, readTurn, splitCombatIntent, tacticalPromptForDisplay } from '../battle/skillDeck';
+import { warmBattleSprites } from '../battle/spritePreloader';
 import CombatTopBar from '../components/CombatTopBar';
 import EnemyStage from '../components/EnemyStage';
 import BattleForeground from '../components/BattleForeground';
@@ -233,6 +234,13 @@ export default function Playback({
   const activeBattle = engine.available ? liveBattle : demoBattle;
   const party = activeBattle?.party ?? statData.战局.在场搭档;
   const foregroundHero = selectedHero && party.includes(selectedHero) ? selectedHero : party[0];
+  const activeEnemyId = activeBattle?.enemyId ?? identifyEnemy(renderedBattle.enemyName);
+  const impactBackdrop = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (renderedCombat) warmBattleSprites(party, activeEnemyId);
+  }, [renderedCombat, party, activeEnemyId]);
+
   const inTransition = battleTransition !== null;
   const current = lines[index];
   const last = lines.length - 1;
@@ -292,6 +300,10 @@ export default function Playback({
   }, []);
 
   const startBattleTransition = useCallback((kind: BattleTransitionKind, battle: BattleSnapshot) => {
+    if (kind === 'enter') {
+      const enteringParty = engine.available ? targetHost.current.mvu.statData.战局.在场搭档 : DEMO_PARTY;
+      warmBattleSprites(enteringParty, identifyEnemy(battle.enemyName));
+    }
     const request: BattleTransitionRequest = {
       id: ++nextTransitionId.current, kind,
       enemyName: battle.enemyName, weakness: battle.weakness, highThreat: kind === 'enter' && battle.highThreat,
@@ -300,7 +312,7 @@ export default function Playback({
     setCombatSettling(false);
     setBattleTransition(request);
     playSfx(kind === 'enter' ? 'battle-enter' : 'battle-exit');
-  }, []);
+  }, [engine.available]);
 
   useLayoutEffect(() => {
     const previous = observed.current;
@@ -671,7 +683,8 @@ export default function Playback({
       role="presentation"
     >
       <SceneBackground location={stageLocation} playerName={playerName} deferPreload={inTransition} />
-      <div className={`koi-play__shade${renderedCombat ? ' is-combat' : ''}`} aria-hidden />
+      <div className="koi-play__shade" aria-hidden />
+      {renderedCombat && <div className="koi-play__impact-backdrop" ref={impactBackdrop} aria-hidden />}
       {settings.particles && (
         <AmbientParticles paused={opening || inTransition} density={18} tone={locationPhase === '夜' ? 'cool' : 'warm'} />
       )}
@@ -747,7 +760,7 @@ export default function Playback({
               weakness={renderedBattle.weakness} highThreat={renderedBattle.highThreat} ready={!engine.available || renderedHost.mvu.ready}
               committed={combatAim?.committed ?? null} preview={combatAim?.preview ?? null} targeted={combatAim?.targeted ?? false}
               impulseKey={impact?.id} />
-            {impact && <CombatVfxLayer key={impact.id} impact={impact} />}
+            {impact && <CombatVfxLayer key={impact.id} impact={impact} backdrop={impactBackdrop.current} />}
           </div>
         </div>
       ) : <CharacterStage cast={cast} />}

@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ENEMIES } from '../battle/combat-engine.generated.mjs';
 import type { BattleState, TurnPreview } from '../battle/combat-engine.d.ts';
 import { ENEMY_ASSETS, resolveEnemyVisual } from '../battle/enemyAssets';
 import { identifyEnemy, splitCombatIntent } from '../battle/skillDeck';
-import { getCachedSprite, warmBattleSprites } from '../battle/spritePreloader';
+import { getCachedSprite } from '../battle/spritePreloader';
 import type { StatData } from '../game/mvuState';
 import Live2DSprite from './Live2DSprite';
 
@@ -74,11 +74,6 @@ function collectMonsterStatuses(state: BattleState | null): StatusBadge[] {
 
 export default function EnemyStage({ enemy, statData, state, weakness, highThreat, ready, committed, preview, targeted, impulseKey }: Props) {
   const visual = resolveEnemyVisual(enemy);
-  const visualId = visual.id;
-  useEffect(() => {
-    warmBattleSprites([], visualId);
-  }, [visualId]);
-
   const battle = statData.战局;
   const lockStatus = statData.世界.当前委托.规则锁状态;
   const enemyId = identifyEnemy(enemy);
