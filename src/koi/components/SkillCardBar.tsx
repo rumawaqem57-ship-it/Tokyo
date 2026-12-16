@@ -545,6 +545,7 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
         >
           {activeCards.map((entry, cardIdx) => {
             const key = cardKey(entry.card);
+            const roleBadge = cardRole(entry);
             return <div key={key} className="koi-skill" {...cardAttributes(entry)} data-used={entry.used}
               data-locked={entry.locked || undefined}
               data-drag-source={drag?.key === key}
@@ -576,9 +577,12 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
                   }
                   playCard(entry, event.currentTarget);
                 }}>
-                <CardFace entry={entry} />
+                <CardFace entry={entry} index={cardIdx} roleBadge={roleBadge} />
               </button>
               <div className="koi-skill__keywords">
+                {entry.keywords.length === 0 && <span className="koi-skill__footer-note">
+                  {HEROINES[entry.card.heroId].style} · {roleBadge}
+                </span>}
                 {entry.keywords.slice(0, 3).map(keyword => {
                   const id = glossaryId + key + keyword;
                   const active = tip?.id === id;
@@ -618,7 +622,7 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
           <div className="koi-skill koi-skill--drag" aria-hidden {...cardAttributes(ghost)}
             style={{ '--hero-accent': HEROINES[ghost.card.heroId].color,
               left: Math.max(57, Math.min(window.innerWidth - 57, drag.x)), top: Math.max(145, drag.y) } as CSSProperties}>
-            <CardFace entry={ghost} />
+            <CardFace entry={ghost} index={activeCards.indexOf(ghost)} roleBadge={cardRole(ghost)} />
           </div>
           <TargetingArrow {...drag} />
         </>, document.body
@@ -653,7 +657,32 @@ function cardAttributes({ card, preview, error }: HandEntry) {
   };
 }
 
-function CardFace({ entry: { card, preview, shortLines, locked } }: { entry: HandEntry }) {
+function cardRole({ card, shortLines }: HandEntry) {
+  if (card.kind === 'ritual') return '仪式';
+  if (card.kind === 'ephemeral') return '衍生';
+  const effects = shortLines.join(' ');
+  if (/削盾\s+(?:[2-9]|\d{2,})|破坏器械/.test(effects)) return '破盾';
+  if (/格挡\s+\d|回体\s+\d/.test(effects)) return '庇护';
+  if (/回灵|降蚀|生成/.test(effects)) return '运转';
+  if (/伤\s+\d/.test(effects)) return '重击';
+  return effects.includes('削盾') ? '破盾' : '运转';
+}
+
+const CARD_LINE_HIGHLIGHTS = /(【[^】]+】|(?:多段伤|伤|格挡|削盾|回体|回灵|降蚀|自蚀)\s+[+−-]?\d+(?:\.\d+)?%?|\d+张(?:吉签|猫影爪)|[+−-]?\d+(?:\.\d+)?(?:%|灵|伤|张|层|轮|盾|霜)?)/g;
+
+function renderCardLine(line: string) {
+  return line.split(CARD_LINE_HIGHLIGHTS).map((part, index) => {
+    if (index % 2 === 0) return part;
+    if (part.startsWith('【')) return <b key={index}>{part}</b>;
+    return <em key={index} className="koi-skill__num">{part}</em>;
+  });
+}
+
+function CardFace({ entry: { card, preview, shortLines, locked }, index, roleBadge }: {
+  entry: HandEntry;
+  index: number;
+  roleBadge: ReturnType<typeof cardRole>;
+}) {
   const rank = card.kind === 'ritual'
     ? '仪式'
     : card.kind === 'ephemeral'
@@ -665,12 +694,13 @@ function CardFace({ entry: { card, preview, shortLines, locked } }: { entry: Han
   return (
     <>
       <span className="koi-skill__sheen" aria-hidden />
-      <span className="koi-skill__frame" aria-hidden />
       <span className="koi-skill__head">
         <span className="koi-skill__cost" aria-label={cost + ' 灵'}>
-          <b>{cost}</b>
+          <b>{cost}</b><i aria-hidden>灵</i>
         </span>
-        <span className="koi-skill__rank">{rank}</span>
+        <span className="koi-skill__meta">
+          {card.kind === 'ritual' ? 'EX' : String(index + 1).padStart(2, '0')} · {rank}
+        </span>
         {locked ? <span className="koi-skill__locked-tag">铁索封牌</span>
           : preview?.discount ? <span className="koi-skill__discount">−{preview.discount}灵</span>
           : preview?.isWeaknessHit ? <span className="koi-skill__weak">弱点</span> : null}
@@ -678,14 +708,11 @@ function CardFace({ entry: { card, preview, shortLines, locked } }: { entry: Han
       <span className="koi-skill__art">
         <span className="koi-skill__sigil-ring" aria-hidden />
         <CardEmblemIcon emblem={card.emblem} />
+        <span className="koi-skill__role-chip">{roleBadge}</span>
       </span>
       <strong className="koi-skill__name">{card.name}</strong>
-      <span className="koi-skill__rule" aria-hidden />
       <span className="koi-skill__lines">
-        {shortLines.slice(0, 3).map((line, index) => <span key={index}>
-          {line.split(/(【[^】]+】)/).map((part, partIndex) => part.startsWith('【') ?
-            <b key={partIndex}>{part}</b> : part)}
-        </span>)}
+        {shortLines.slice(0, 3).map((line, index) => <span key={index}>{renderCardLine(line)}</span>)}
       </span>
     </>
   );

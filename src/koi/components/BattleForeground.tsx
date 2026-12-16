@@ -1,28 +1,10 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react';
 import { COMBAT_RULES as RULES } from '../battle/combat-engine.generated.mjs';
 import type { BattleState } from '../battle/combat-engine.d.ts';
+import { getCachedSprite, loadSpriteImage, warmBattleSprites } from '../battle/spritePreloader';
 import type { StatData } from '../game/mvuState';
 import { HEROINES, portraitFor, type HeroId } from '../playback/characters';
 import Live2DSprite from './Live2DSprite';
-
-const MIRRORS = ['testingcf', 'fastly', 'cdn'] as const;
-const JSDELIVR_RE = /^https:\/\/(?:cdn|fastly|testingcf)\.jsdelivr\.net\//;
-
-function expandMirrors(urls: string[]): string[] {
-  const out: string[] = [];
-  for (const url of urls) {
-    if (!url) continue;
-    if (JSDELIVR_RE.test(url)) {
-      for (const mirror of MIRRORS) {
-        const candidate = url.replace(JSDELIVR_RE, `https://${mirror}.jsdelivr.net/`);
-        if (!out.includes(candidate)) out.push(candidate);
-      }
-    } else if (!out.includes(url)) {
-      out.push(url);
-    }
-  }
-  return out;
-}
 
 export function CombatPortrait({
   heroId,
@@ -43,47 +25,36 @@ export function CombatPortrait({
       : backView
         ? [hero.truePortrait]
         : [hero.portrait];
-    return expandMirrors([primary, ...fallbacks]);
+    return [primary, ...fallbacks];
   }, [hero, backView, attackPose]);
-  const [index, setIndex] = useState(0);
-  const [loadedSrc, setLoadedSrc] = useState<string>();
+  const [attempt, setAttempt] = useState({ sources, index: 0 });
+  const [loadedImage, setLoadedImage] = useState<{ source: string; img: HTMLImageElement }>();
+  const index = attempt.sources === sources ? attempt.index : 0;
+  const src = sources[index];
+  const advance = () => setAttempt({ sources, index: index + 1 });
 
-  useEffect(() => {
-    setIndex(0);
+  useLayoutEffect(() => {
+    setAttempt({ sources, index: 0 });
   }, [sources]);
 
-  const src = sources[index];
+  useLayoutEffect(() => {
+    if (!src || (backView && !attackPose) || getCachedSprite(src)) return;
+    let cancelled = false;
+    void loadSpriteImage(src).then(img => {
+      if (!cancelled) setLoadedImage({ source: src, img });
+    }, () => {
+      if (!cancelled) setAttempt({ sources, index: index + 1 });
+    });
+    return () => { cancelled = true; };
+  }, [src, backView, attackPose, sources, index]);
+
   if (!src) {
     return <span className="koi-battle-portrait__initial" aria-hidden>{hero.initial}</span>;
   }
 
-  if (attackPose) {
-    return (
-      <div className="koi-battle-hero__action-frame" data-ready={src === loadedSrc}>
-        <img className="koi-battle-hero__ghost koi-battle-hero__ghost--2" src={src} alt="" aria-hidden decoding="async" draggable={false} />
-        <img className="koi-battle-hero__ghost koi-battle-hero__ghost--1" src={src} alt="" aria-hidden decoding="async" draggable={false} />
-        <img
-          key={src}
-          className="koi-battle-hero__strike-img"
-          src={src}
-          alt=""
-          decoding="async"
-          draggable={false}
-          data-ready={src === loadedSrc}
-          ref={node => {
-            if (node && node.complete && node.naturalWidth > 0 && loadedSrc !== src) setLoadedSrc(src);
-          }}
-          onLoad={() => setLoadedSrc(src)}
-          onError={() => setIndex(current => (current === index ? current + 1 : current))}
-        />
-      </div>
-    );
-  }
-
-  if (backView) {
+  if (backView && !attackPose) {
     return (
       <Live2DSprite
-        key={src}
         src={src}
         mode="battle-back"
         active
@@ -91,27 +62,24 @@ export function CombatPortrait({
         featherBottom={0.14}
         alignX={0.32}
         scale={1.03}
-        onReady={() => setLoadedSrc(src)}
-        onError={() => setIndex(current => (current === index ? current + 1 : current))}
+        onError={advance}
       />
     );
   }
 
-  return (
-    <img
-      key={src}
-      src={src}
-      alt=""
-      decoding="async"
-      draggable={false}
-      data-ready={src === loadedSrc}
-      ref={node => {
-        if (node && node.complete && node.naturalWidth > 0 && loadedSrc !== src) setLoadedSrc(src);
-      }}
-      onLoad={() => setLoadedSrc(src)}
-      onError={() => setIndex(current => (current === index ? current + 1 : current))}
-    />
-  );
+  const imageSrc = (getCachedSprite(src) ?? (loadedImage?.source === src ? loadedImage.img : null))?.src;
+  const ready = Boolean(imageSrc);
+  if (attackPose) {
+    return (
+      <div className="koi-battle-hero__action-frame" data-ready={ready}>
+        <img className="koi-battle-hero__ghost koi-battle-hero__ghost--2" src={imageSrc} alt="" aria-hidden crossOrigin="anonymous" draggable={false} />
+        <img className="koi-battle-hero__ghost koi-battle-hero__ghost--1" src={imageSrc} alt="" aria-hidden crossOrigin="anonymous" draggable={false} />
+        <img className="koi-battle-hero__strike-img" src={imageSrc} alt="" crossOrigin="anonymous" draggable={false} data-ready={ready} />
+      </div>
+    );
+  }
+
+  return <img src={imageSrc} alt="" crossOrigin="anonymous" draggable={false} data-ready={ready} />;
 }
 
 export function PassionPips({ value }: { value: number }) {
@@ -134,18 +102,8 @@ export default function BattleForeground({ party, active, state, statData, impul
   const hp = state?.hp ?? statData.守境者.体力;
   const activeHeroMeta = active ? HEROINES[active] : null;
 
-  // Preload both Idle back & Attack keyframe for active party so strike swap is instant (0ms)
   useEffect(() => {
-    if (typeof Image === 'undefined') return;
-    for (const heroId of party) {
-      const meta = HEROINES[heroId];
-      for (const url of [meta.backPortrait, meta.attackPortrait]) {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.decoding = 'async';
-        img.src = url;
-      }
-    }
+    warmBattleSprites(party);
   }, [party]);
 
   return <>
@@ -181,7 +139,7 @@ export default function BattleForeground({ party, active, state, statData, impul
         style={{ '--hero-accent': activeHeroMeta.color } as CSSProperties}>
         <div className="koi-battle-hero__aura" aria-hidden />
         <div className="koi-battle-hero__lunge">
-          <div key={active} className="koi-battle-hero__slide">
+          <div className="koi-battle-hero__slide">
             <div className="koi-battle-hero__idle-layer" aria-hidden={attacking || undefined}>
               <CombatPortrait heroId={active} backView impulseKey={impulseKey ? `${active}:${impulseKey}` : active} />
             </div>

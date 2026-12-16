@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ENEMIES } from '../battle/combat-engine.generated.mjs';
 import type { BattleState, TurnPreview } from '../battle/combat-engine.d.ts';
 import { ENEMY_ASSETS, resolveEnemyVisual } from '../battle/enemyAssets';
 import { identifyEnemy, splitCombatIntent } from '../battle/skillDeck';
+import { getCachedSprite, warmBattleSprites } from '../battle/spritePreloader';
 import type { StatData } from '../game/mvuState';
 import Live2DSprite from './Live2DSprite';
 
@@ -73,6 +74,10 @@ function collectMonsterStatuses(state: BattleState | null): StatusBadge[] {
 
 export default function EnemyStage({ enemy, statData, state, weakness, highThreat, ready, committed, preview, targeted, impulseKey }: Props) {
   const visual = resolveEnemyVisual(enemy);
+  const visualId = visual.id;
+  useEffect(() => {
+    warmBattleSprites([], visualId);
+  }, [visualId]);
 
   const battle = statData.战局;
   const lockStatus = statData.世界.当前委托.规则锁状态;
@@ -103,7 +108,7 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
         </div>
         <div className="koi-enemy__float">
           <div className="koi-enemy__recoil">
-            <EnemyPortrait key={visual.src + visual.id} visual={visual} impulseKey={impulseKey} />
+            <EnemyPortrait visual={visual} impulseKey={impulseKey} />
           </div>
         </div>
       </div>
@@ -143,62 +148,35 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
   );
 }
 
-const ENEMY_CDN_MIRRORS = [
-  'https://testingcf.jsdelivr.net/',
-  'https://fastly.jsdelivr.net/',
-  'https://cdn.jsdelivr.net/',
-] as const;
-
-function expandEnemyMirrors(urls: string[]): string[] {
-  const out: string[] = [];
-  for (const url of urls) {
-    if (!url) continue;
-    const matched = ENEMY_CDN_MIRRORS.find(origin => url.startsWith(origin));
-    if (matched) {
-      const rest = url.slice(matched.length);
-      for (const mirror of ENEMY_CDN_MIRRORS) {
-        const candidate = mirror + rest;
-        if (!out.includes(candidate)) out.push(candidate);
-      }
-      continue;
-    }
-    if (!out.includes(url)) out.push(url);
-  }
-  return out;
-}
-
 function EnemyPortrait({ visual, impulseKey }: { visual: ReturnType<typeof resolveEnemyVisual>; impulseKey?: number }) {
-  const sources = useMemo(
-    () => expandEnemyMirrors(visual.id && visual.id !== 'street' ? [visual.src, ENEMY_ASSETS.street] : [visual.src]),
-    [visual.id, visual.src],
-  );
-  const [source, setSource] = useState(0);
-  const [ready, setReady] = useState(false);
+  const [attempt, setAttempt] = useState({ primary: visual.src, index: 0 });
+  const [ready, setReady] = useState(() => Boolean(getCachedSprite(visual.src)));
+  const index = attempt.primary === visual.src ? attempt.index : 0;
+  const hasFallback = visual.src !== ENEMY_ASSETS.street;
+  const src = index === 0 ? visual.src : index === 1 && hasFallback ? ENEMY_ASSETS.street : undefined;
+  const mist = !visual.id || (index === 1 && hasFallback);
 
-  useEffect(() => {
-    setSource(0);
-    setReady(false);
-  }, [sources]);
+  useLayoutEffect(() => {
+    setAttempt({ primary: visual.src, index: 0 });
+  }, [visual.src]);
 
-  const src = sources[source];
-  const mist = !visual.id || (Boolean(src?.endsWith('/street.webp')) && visual.id !== 'street');
   return (
-    <div className="koi-enemy__portrait" role="img" aria-label={visual.name} data-ready={ready} data-mist={mist}>
+    <div className="koi-enemy__portrait" role="img" aria-label={visual.name}
+      data-ready={Boolean(src && (ready || getCachedSprite(src)))} data-mist={mist}>
       <span className="koi-enemy__silhouette" aria-hidden />
       {src && (
         <Live2DSprite
-          key={src}
           src={src}
           mode="vn-front"
           active
-          impulseKey={impulseKey ? `enemy:${impulseKey}` : visual.id ?? 'enemy'}
+          impulseKey={`enemy:${visual.id ?? 'unknown'}:${impulseKey ?? 0}`}
           featherBottom={0}
           alignX={0.5}
           scale={1}
           onReady={() => setReady(true)}
           onError={() => {
-            setReady(false);
-            setSource(current => (current === source ? current + 1 : current));
+            if (index > 0 || !hasFallback) setReady(false);
+            setAttempt({ primary: visual.src, index: index + 1 });
           }}
         />
       )}

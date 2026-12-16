@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { HEROINES, portraitFor, type CharacterMeta, type HeroId } from './characters';
+import { SPRITE_MIRRORS } from '../battle/spritePreloader';
 import type { HeroineState } from '../game/mvuState';
 import { COMBAT_RULES as RULES } from '../battle/combat-engine.generated.mjs';
 import Live2DSprite from '../components/Live2DSprite';
@@ -16,20 +17,15 @@ interface Props {
   battleParty?: Readonly<Partial<Record<HeroId, HeroineState>>>;
 }
 
-const CDN_MIRRORS = [
-  'https://testingcf.jsdelivr.net/',
-  'https://fastly.jsdelivr.net/',
-  'https://cdn.jsdelivr.net/',
-] as const;
-
-function buildPortraitCandidates(primary: string, fallback: string): string[] {
+function buildPortraitCandidates(primary: string, fallback: string, live2d: boolean): string[] {
+  if (live2d) return primary === fallback ? [primary] : [primary, fallback];
   const out: string[] = [];
   const pushWithMirrors = (url: string) => {
     if (!url) return;
-    const matched = CDN_MIRRORS.find(origin => url.startsWith(origin));
+    const matched = SPRITE_MIRRORS.find(origin => url.startsWith(origin));
     if (matched) {
       const rest = url.slice(matched.length);
-      for (const mirror of CDN_MIRRORS) {
+      for (const mirror of SPRITE_MIRRORS) {
         const candidate = mirror + rest;
         if (!out.includes(candidate)) out.push(candidate);
       }
@@ -70,8 +66,8 @@ export function Portrait({
 }) {
   const targetSrc = portraitFor(meta, emotion, { trueForm });
   const candidates = useMemo(
-    () => buildPortraitCandidates(targetSrc, meta.portrait),
-    [targetSrc, meta.portrait],
+    () => buildPortraitCandidates(targetSrc, meta.portrait, live2d),
+    [targetSrc, meta.portrait, live2d],
   );
   const [candidateIdx, setCandidateIdx] = useState(0);
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { getCachedSprite, loadSpriteImage } from '../battle/spritePreloader';
 import { isLiteMode } from '../liteMode';
 
 export interface Live2DSpriteProps {
@@ -176,8 +177,13 @@ export default function Live2DSprite({
   onError,
 }: Live2DSpriteProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const glRef = useRef<WebGLRenderingContext | null>(null);
+  const texRef = useRef<WebGLTexture | null>(null);
+  const paintRef = useRef<((now: number) => void) | null>(null);
+  const imageSrcRef = useRef<string | undefined>(undefined);
   const [fallback, setFallback] = useState(() => isLiteMode() || prefersReducedMotion());
   const [ready, setReady] = useState(false);
+  const [fallbackSrc, setFallbackSrc] = useState<string>();
 
   const stateRef = useRef({
     active,
@@ -236,8 +242,8 @@ export default function Live2DSprite({
     };
   }, [fallback]);
 
-  // WebGL context + texture upload + RAF loop with full teardown on unmount/pagehide
-  useEffect(() => {
+  // Keep the canvas and its WebGL resources alive across source changes.
+  useLayoutEffect(() => {
     if (fallback) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -277,6 +283,16 @@ export default function Live2DSprite({
     const vbo = gl.createBuffer();
     const ibo = gl.createBuffer();
     const tex = gl.createTexture();
+    if (!vbo || !ibo || !tex) {
+      gl.deleteTexture(tex);
+      gl.deleteBuffer(vbo);
+      gl.deleteBuffer(ibo);
+      gl.deleteProgram(prog);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      setFallback(true);
+      return;
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
@@ -339,10 +355,8 @@ export default function Live2DSprite({
     };
     canvas.addEventListener('webglcontextlost', onContextLost);
 
-    const draw = (now: number) => {
-      if (disposed) return;
-      rafId = window.requestAnimationFrame(draw);
-      if (document.hidden || !stateRef.current.hasTexture) return;
+    const paint = (now: number) => {
+      if (disposed || document.hidden || !stateRef.current.hasTexture) return;
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
 
@@ -381,53 +395,22 @@ export default function Live2DSprite({
       gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
     };
 
-    // Load texture with CORS; fallback cleanly if tainted or stalled (> 5s)
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.decoding = 'async';
-    setReady(false);
-    stateRef.current.hasTexture = false;
-
-    let settled = false;
-    const stallTimer = window.setTimeout(() => {
-      if (!settled && !disposed) {
-        settled = true;
-        errorCbRef.current?.();
-      }
-    }, 5000);
-
-    img.onload = () => {
-      if (settled || disposed) return;
-      settled = true;
-      window.clearTimeout(stallTimer);
-      try {
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-        stateRef.current.imgW = img.naturalWidth || 1024;
-        stateRef.current.imgH = img.naturalHeight || 1024;
-        stateRef.current.hasTexture = true;
-        stateRef.current.impulseVel += 1.9;
-        setReady(true);
-        readyCbRef.current?.();
-      } catch {
-        setFallback(true);
-      }
+    glRef.current = gl;
+    texRef.current = tex;
+    paintRef.current = paint;
+    const draw = (now: number) => {
+      paint(now);
+      if (!disposed) rafId = window.requestAnimationFrame(draw);
     };
-    img.onerror = () => {
-      if (settled || disposed) return;
-      settled = true;
-      window.clearTimeout(stallTimer);
-      errorCbRef.current?.();
-    };
-    img.src = src;
-
     rafId = window.requestAnimationFrame(draw);
 
     const teardown = () => {
       if (disposed) return;
       disposed = true;
-      window.clearTimeout(stallTimer);
+      glRef.current = null;
+      texRef.current = null;
+      paintRef.current = null;
+      stateRef.current.hasTexture = false;
       window.cancelAnimationFrame(rafId);
       ro?.disconnect();
       canvas.removeEventListener('webglcontextlost', onContextLost);
@@ -443,35 +426,74 @@ export default function Live2DSprite({
       }
     };
 
-    window.addEventListener('pagehide', teardown);
+    const onPageHide = (event: PageTransitionEvent) => {
+      if (!event.persisted) teardown();
+    };
+    window.addEventListener('pagehide', onPageHide);
     return () => {
-      window.removeEventListener('pagehide', teardown);
+      window.removeEventListener('pagehide', onPageHide);
       teardown();
     };
+  }, [fallback]);
+
+  useLayoutEffect(() => {
+    const gl = glRef.current;
+    const tex = texRef.current;
+    if (!fallback && (!gl || !tex)) return;
+
+    let cancelled = false;
+    const showImage = (img: HTMLImageElement) => {
+      if (cancelled) return;
+      if (fallback) {
+        setFallbackSrc(img.src);
+      } else if (gl && tex && glRef.current === gl) {
+        try {
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          if (gl.getError() !== gl.NO_ERROR) {
+            setFallback(true);
+            return;
+          }
+        } catch {
+          setFallback(true);
+          return;
+        }
+        const state = stateRef.current;
+        state.imgW = img.naturalWidth;
+        state.imgH = img.naturalHeight;
+        state.hasTexture = true;
+        state.impulseVel += 1.4;
+        paintRef.current?.(performance.now());
+      } else {
+        return;
+      }
+
+      imageSrcRef.current = img.src;
+      setReady(true);
+      readyCbRef.current?.();
+    };
+
+    const cached = getCachedSprite(src);
+    if (cached) showImage(cached);
+    else void loadSpriteImage(src).then(showImage, () => {
+      if (!cancelled && (fallback || glRef.current === gl)) errorCbRef.current?.();
+    });
+
+    return () => { cancelled = true; };
   }, [src, fallback]);
 
   if (fallback) {
     return (
       <img
-        key={src}
-        src={src}
+        src={fallbackSrc ?? imageSrcRef.current}
         alt={alt}
         className={`koi-l2d__fallback ${className}`.trim()}
         style={style}
-        decoding="async"
+        crossOrigin="anonymous"
         draggable={false}
         data-ready={ready}
-        ref={node => {
-          if (node && node.complete && node.naturalWidth > 0 && !ready) {
-            setReady(true);
-            readyCbRef.current?.();
-          }
-        }}
-        onLoad={() => {
-          setReady(true);
-          readyCbRef.current?.();
-        }}
-        onError={() => errorCbRef.current?.()}
       />
     );
   }

@@ -24,7 +24,7 @@ export type ExpressionKey =
   | 'scared'
   | 'disgust';
 
-const PORTRAIT_ROOT = 'https://cdn.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@main/assets/portraits/';
+const PORTRAIT_ROOT = 'https://testingcf.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@main/assets/portraits/';
 const BACK_PORTRAIT_ROOT = 'https://testingcf.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@d6927ed/assets/portraits/';
 const ATTACK_PORTRAIT_ROOT = 'https://testingcf.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@37ccc54/assets/portraits/';
 
