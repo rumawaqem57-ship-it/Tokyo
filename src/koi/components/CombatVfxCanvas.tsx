@@ -8,9 +8,12 @@ export interface VfxBurst {
   multiHitCount?: number;
   brokeShield?: boolean;
   frostBurst?: boolean;
+  blockOnly?: boolean;
+  shieldHit?: boolean;
 }
 
-const DURATION_MS = 540;
+const DURATION_MS = 600;
+const HITSTOP_START_MS = 105;
 
 function clamp01(v: number) {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -66,67 +69,126 @@ export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
     const draw = (now: number) => {
       if (disposed) return;
       const elapsed = now - start;
-      const rawT = clamp01(elapsed / DURATION_MS);
-      // Quantize subtle cel-frame feel on high-speed strokes while keeping particles 60fps smooth
+      const hitstopMs = burst.blockOnly ? 0 : burst.heavy || burst.brokeShield ? 82 : 28;
+      const totalMs = DURATION_MS + hitstopMs;
+      const inHitstop = hitstopMs > 0 && elapsed >= HITSTOP_START_MS && elapsed < HITSTOP_START_MS + hitstopMs;
+      const simElapsed = elapsed < HITSTOP_START_MS
+        ? elapsed
+        : elapsed < HITSTOP_START_MS + hitstopMs
+          ? HITSTOP_START_MS
+          : elapsed - hitstopMs;
+      const rawT = clamp01(simElapsed / DURATION_MS);
       const celT = Math.min(1, Math.floor(rawT * 18) / 18);
       const { w, h } = sync();
       ctx.clearRect(0, 0, w, h);
 
-      // Coordinates: hero launches from lower-left (~26%, 68%) to enemy center (~77%, 45%)
       const sx = w * 0.25;
       const sy = h * 0.68;
       const ex = w * 0.77;
       const ey = h * 0.45;
       const scale = Math.min(w, h) / 480;
-      const heavyBoost = burst.heavy ? 1.24 : 1;
+      const heavyBoost = burst.heavy ? 1.26 : 1;
 
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
 
-      if (burst.emblem === 'fortune') {
-        drawFortune(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id);
-      } else if (burst.emblem === 'frost') {
-        drawFrost(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id, Boolean(burst.frostBurst));
-      } else if (burst.emblem === 'silk') {
-        drawSilk(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id);
-      } else if (burst.emblem === 'speed') {
-        drawSpeed(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id, burst.multiHitCount ?? 4);
+      if (burst.blockOnly) {
+        drawGuardWard(ctx, sx + w * 0.04, sy - h * 0.09, rawT, scale * heavyBoost);
       } else {
-        drawHannya(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id);
-      }
-
-      // Universal crisp impact flash + shield shatter shockwave
-      if (rawT >= 0.16 && rawT <= 0.72) {
-        const pt = (rawT - 0.16) / 0.56;
-        const alpha = (1 - pt) * (burst.heavy ? 0.92 : 0.7);
-        const rad = (24 + easeOutExpo(pt) * (burst.brokeShield ? 165 : 112)) * scale;
-        ctx.save();
-        ctx.translate(ex, ey);
-        ctx.strokeStyle = burst.brokeShield
-          ? `rgba(255, 224, 148, ${alpha})`
-          : `rgba(255, 246, 226, ${alpha * 0.75})`;
-        ctx.lineWidth = (burst.brokeShield ? 4.5 : 2.5) * (1 - pt * 0.75) * scale;
-        ctx.beginPath();
-        ctx.arc(0, 0, rad, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // Crisp radial sparks
-        const count = burst.heavy ? 14 : 9;
-        for (let i = 0; i < count; i++) {
-          const ang = (i / count) * Math.PI * 2 + seeded(burst.id, i) * 0.35;
-          const r0 = (16 + easeOutCubic(pt) * 48) * scale;
-          const r1 = (38 + easeOutExpo(pt) * (100 + seeded(burst.id, i + 40) * 55)) * scale;
-          ctx.beginPath();
-          ctx.moveTo(Math.cos(ang) * r0, Math.sin(ang) * r0);
-          ctx.lineTo(Math.cos(ang) * r1, Math.sin(ang) * r1);
-          ctx.stroke();
+        if (burst.emblem === 'fortune') {
+          drawFortune(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id);
+        } else if (burst.emblem === 'frost') {
+          drawFrost(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id, Boolean(burst.frostBurst));
+        } else if (burst.emblem === 'silk') {
+          drawSilk(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id);
+        } else if (burst.emblem === 'speed') {
+          drawSpeed(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id, burst.multiHitCount ?? 4);
+        } else {
+          drawHannya(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id);
         }
-        ctx.restore();
+
+        // Layer A: Hitstop white-hot impact cross-flare + razor slash scar
+        if (inHitstop || (rawT >= 0.16 && rawT <= 0.42)) {
+          const flashAlpha = inHitstop ? 0.98 : clamp01(1 - (rawT - 0.16) / 0.26) * (burst.heavy ? 0.88 : 0.6);
+          drawHitstopFlash(ctx, ex, ey, scale * heavyBoost, flashAlpha, burst.heavy, burst.id);
+        }
+
+        // Layer B: Post-hitstop shockwave + gravity-driven debris sparks
+        if (rawT >= 0.17 && rawT <= 0.88) {
+          const pt = (rawT - 0.17) / 0.71;
+          const alpha = (1 - pt) * (burst.heavy ? 0.94 : 0.74);
+          const rad = (22 + easeOutExpo(pt) * (burst.brokeShield ? 178 : 118)) * scale;
+          ctx.save();
+          ctx.translate(ex, ey);
+          ctx.strokeStyle = burst.brokeShield
+            ? `rgba(255, 224, 148, ${alpha})`
+            : burst.shieldHit
+              ? `rgba(148, 224, 255, ${alpha * 0.88})`
+              : `rgba(255, 246, 226, ${alpha * 0.78})`;
+          ctx.lineWidth = (burst.brokeShield ? 5 : 2.6) * (1 - pt * 0.75) * scale;
+          ctx.beginPath();
+          ctx.arc(0, 0, rad, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Gravity-arcing sparks (StS2-style flying embers / steel chips)
+          const sparkCount = burst.heavy ? 18 : 11;
+          const dt = pt * 0.62;
+          const gravity = 460 * scale;
+          for (let i = 0; i < sparkCount; i++) {
+            const ang = -Math.PI * 0.85 + seeded(burst.id, i + 7) * Math.PI * 1.45;
+            const speed = (180 + seeded(burst.id, i + 31) * (burst.heavy ? 320 : 210)) * scale;
+            const vx = Math.cos(ang) * speed;
+            const vy = Math.sin(ang) * speed - 70 * scale;
+            const px = vx * dt;
+            const py = vy * dt + 0.5 * gravity * dt * dt;
+            const prevDt = Math.max(0, dt - 0.042);
+            const lx = vx * prevDt;
+            const ly = vy * prevDt + 0.5 * gravity * prevDt * prevDt;
+            ctx.strokeStyle = i % 3 === 0
+              ? `rgba(255, 250, 232, ${alpha})`
+              : burst.brokeShield
+                ? `rgba(255, 206, 112, ${alpha * 0.92})`
+                : `rgba(255, 168, 118, ${alpha * 0.85})`;
+            ctx.lineWidth = (burst.heavy ? 2.6 : 1.9) * (1 - pt * 0.6) * scale;
+            ctx.beginPath();
+            ctx.moveTo(lx, ly);
+            ctx.lineTo(px, py);
+            ctx.stroke();
+          }
+
+          // Crystalline rotating shield shatter shards on BREAK!
+          if (burst.brokeShield) {
+            const shardCount = 14;
+            for (let i = 0; i < shardCount; i++) {
+              const ang = (i / shardCount) * Math.PI * 2 + seeded(burst.id, i + 90) * 0.4;
+              const spd = (170 + seeded(burst.id, i + 120) * 260) * scale;
+              const sx2 = Math.cos(ang) * spd * dt;
+              const sy2 = (Math.sin(ang) * spd - 95 * scale) * dt + 0.5 * (gravity * 1.1) * dt * dt;
+              const rot = ang + pt * (seeded(burst.id, i + 140) > 0.5 ? 7 : -7);
+              const sz = (7 + seeded(burst.id, i + 160) * 7) * (1 - pt * 0.45) * scale;
+              ctx.save();
+              ctx.translate(sx2, sy2);
+              ctx.rotate(rot);
+              ctx.fillStyle = i % 2 === 0
+                ? `rgba(176, 236, 255, ${alpha * 0.95})`
+                : `rgba(255, 234, 168, ${alpha * 0.92})`;
+              ctx.beginPath();
+              ctx.moveTo(0, -sz);
+              ctx.lineTo(sz * 0.72, 0);
+              ctx.lineTo(0, sz * 0.85);
+              ctx.lineTo(-sz * 0.62, sz * 0.12);
+              ctx.closePath();
+              ctx.fill();
+              ctx.restore();
+            }
+          }
+          ctx.restore();
+        }
       }
 
       ctx.restore();
 
-      if (rawT < 1) {
+      if (elapsed < totalMs) {
         rafId = window.requestAnimationFrame(draw);
       } else {
         ctx.clearRect(0, 0, w, h);
@@ -141,6 +203,71 @@ export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
   }, [burst]);
 
   return <canvas ref={canvasRef} className="koi-vfx__canvas" aria-hidden="true" />;
+}
+
+function drawHitstopFlash(
+  ctx: CanvasRenderingContext2D,
+  ex: number, ey: number, s: number, alpha: number, heavy: boolean, seed: number,
+) {
+  ctx.save();
+  ctx.translate(ex, ey);
+  const slashAngle = -0.58 + (seeded(seed, 3) - 0.5) * 0.35;
+  ctx.rotate(slashAngle);
+  const len = (heavy ? 158 : 108) * s;
+  const thick = (heavy ? 12 : 7) * s;
+  const grad = ctx.createLinearGradient(-len, 0, len, 0);
+  grad.addColorStop(0, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.5, `rgba(255, 252, 240, ${alpha})`);
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(-len, 0);
+  ctx.quadraticCurveTo(0, -thick, len, 0);
+  ctx.quadraticCurveTo(0, thick, -len, 0);
+  ctx.fill();
+
+  // Sharp cross-flare star at contact point
+  ctx.rotate(-slashAngle);
+  const starR = (heavy ? 54 : 34) * s;
+  ctx.fillStyle = `rgba(255, 250, 236, ${alpha * 0.92})`;
+  for (let arm = 0; arm < 2; arm++) {
+    ctx.rotate(arm * Math.PI * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(-starR, 0);
+    ctx.quadraticCurveTo(0, -5 * s, starR, 0);
+    ctx.quadraticCurveTo(0, 5 * s, -starR, 0);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawGuardWard(
+  ctx: CanvasRenderingContext2D,
+  hx: number, hy: number, t: number, s: number,
+) {
+  const ease = easeOutExpo(clamp01(t / 0.55));
+  const alpha = (1 - clamp01((t - 0.25) / 0.75)) * 0.85;
+  const r = (46 + ease * 84) * s;
+  ctx.save();
+  ctx.translate(hx, hy);
+  ctx.strokeStyle = `rgba(148, 224, 255, ${alpha})`;
+  ctx.lineWidth = 3.2 * (1 - t * 0.5) * s;
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 - Math.PI / 6;
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.stroke();
+  ctx.strokeStyle = `rgba(255, 222, 142, ${alpha * 0.7})`;
+  ctx.lineWidth = 1.6 * s;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawFortune(

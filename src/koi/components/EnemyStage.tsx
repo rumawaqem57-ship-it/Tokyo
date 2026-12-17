@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ENEMIES } from '../battle/combat-engine.generated.mjs';
 import type { BattleState, TurnPreview } from '../battle/combat-engine.d.ts';
 import { ENEMY_ASSETS, resolveEnemyVisual } from '../battle/enemyAssets';
@@ -90,6 +90,23 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
   const hoverShield = Math.max(0, shields - (preview?.totalShieldBreak ?? (shields - liveShield)));
   const showsHover = preview !== null;
   const statuses = useMemo(() => collectMonsterStatuses(state), [state]);
+  const [trailHp, setTrailHp] = useState(liveHp);
+  const [shieldHitKey, setShieldHitKey] = useState(0);
+  const prevShieldRef = useRef(liveShield);
+
+  useEffect(() => {
+    if (liveHp >= trailHp) {
+      setTrailHp(liveHp);
+      return;
+    }
+    const timer = window.setTimeout(() => setTrailHp(liveHp), 280);
+    return () => window.clearTimeout(timer);
+  }, [liveHp, trailHp]);
+
+  useEffect(() => {
+    if (liveShield < prevShieldRef.current) setShieldHitKey(k => k + 1);
+    prevShieldRef.current = liveShield;
+  }, [liveShield]);
 
   return (
     <section className="koi-enemy-stage" aria-label={visual.name} data-enemy-drop data-targeted={targeted}
@@ -116,12 +133,12 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
           <div className="koi-enemy__hp" role="meter" aria-label="敌方生命" aria-valuemin={0} aria-valuemax={maxHp}
             aria-valuenow={liveHp} aria-valuetext={`${liveHp} / ${maxHp}${showsHover ? `，预计 ${hoverHp}` : ''}`}>
             <div className="koi-enemy__hp-track" style={{
-              '--hp-base': `${hp / maxHp * 100}%`, '--hp-live': `${liveHp / maxHp * 100}%`,
-              '--hp-hover': `${hoverHp / maxHp * 100}%`,
-            } as CSSProperties}><i /><i /><i /></div>
+              '--hp-base': `${Math.max(hp, trailHp) / maxHp * 100}%`, '--hp-trail': `${trailHp / maxHp * 100}%`,
+              '--hp-live': `${liveHp / maxHp * 100}%`, '--hp-hover': `${hoverHp / maxHp * 100}%`,
+            } as CSSProperties}><i /><i className="koi-enemy__hp-trail" /><i /><i /></div>
             <b>{liveHp}/{maxHp}{showsHover && hoverHp !== liveHp && <em> → {hoverHp}</em>}</b>
           </div>
-          {maxShield > 0 && <div className="koi-enemy__shield" aria-label={`护盾 ${liveShield} / ${maxShield}${showsHover ? `，预计 ${hoverShield}` : ''}`}>
+          {maxShield > 0 && <div key={shieldHitKey} className="koi-enemy__shield" data-hit={shieldHitKey > 0 || undefined} aria-label={`护盾 ${liveShield} / ${maxShield}${showsHover ? `，预计 ${hoverShield}` : ''}`}>
             <span>{liveShield === 0 ? '破防' : '护盾'}</span>
             {Array.from({ length: Math.min(6, maxShield) }, (_, index) => (
               <i key={index} aria-hidden data-pip={index >= shields ? 'empty' : index >= liveShield ? 'struck' : index >= hoverShield ? 'preview' : 'full'} />

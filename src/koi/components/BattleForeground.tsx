@@ -4,6 +4,7 @@ import type { BattleState } from '../battle/combat-engine.d.ts';
 import { getCachedSprite, loadSpriteImage } from '../battle/spritePreloader';
 import type { StatData } from '../game/mvuState';
 import { HEROINES, portraitFor, type HeroId } from '../playback/characters';
+import type { PlayerHit } from './CombatVfxLayer';
 import Live2DSprite from './Live2DSprite';
 
 export function CombatPortrait({
@@ -95,18 +96,34 @@ interface Props {
   statData: StatData;
   impulseKey?: number;
   attacking?: boolean;
+  playerHit?: PlayerHit | null;
   onSelect: (heroId: HeroId) => void;
 }
 
-export default function BattleForeground({ party, active, state, statData, impulseKey, attacking = false, onSelect }: Props) {
+export default function BattleForeground({ party, active, state, statData, impulseKey, attacking = false, playerHit, onSelect }: Props) {
   const hp = state?.hp ?? statData.守境者.体力;
+  const [hpTrail, setHpTrail] = useState(hp);
+  useEffect(() => {
+    if (hp >= hpTrail) {
+      setHpTrail(hp);
+      return;
+    }
+    const timer = window.setTimeout(() => setHpTrail(hp), 280);
+    return () => window.clearTimeout(timer);
+  }, [hp, hpTrail]);
+  const hpPct = Math.max(0, Math.min(100, (hp / RULES.maxHp) * 100));
+  const trailPct = Math.max(hpPct, Math.min(100, (hpTrail / RULES.maxHp) * 100));
   const activeHeroMeta = active ? HEROINES[active] : null;
 
   return <>
-    <div className="koi-party-strip" aria-label="在场搭档">
+    <div className="koi-party-strip" aria-label="在场搭档" data-hit={playerHit ? playerHit.source : undefined}>
       <div className="koi-party-strip__hp">
         <b>体 {hp}/{RULES.maxHp}</b>
-        <progress aria-label="队伍体力" max={RULES.maxHp} value={hp} />
+        <div className="koi-party-strip__hp-track" role="progressbar" aria-label="队伍体力" aria-valuemin={0} aria-valuemax={RULES.maxHp} aria-valuenow={hp}>
+          <span className="koi-party-strip__hp-trail" style={{ width: `${trailPct}%` }} />
+          <span className="koi-party-strip__hp-fill" style={{ width: `${hpPct}%` }} data-low={hp <= 35 || undefined} />
+        </div>
+        {playerHit && <em key={playerHit.id} className="koi-party-strip__hp-pop">−{playerHit.damage}</em>}
       </div>
       <div className="koi-party-strip__roster">
         {party.map(heroId => {
@@ -133,6 +150,7 @@ export default function BattleForeground({ party, active, state, statData, impul
       <div className="koi-battle-hero" data-hero={active} data-attacking={attacking || undefined}
         role="img" aria-label={active + ' · 前锋'}
         style={{ '--hero-accent': activeHeroMeta.color } as CSSProperties}>
+        <div className="koi-battle-hero__shadow" aria-hidden />
         <div className="koi-battle-hero__aura" aria-hidden />
         <div className="koi-battle-hero__lunge">
           <div className="koi-battle-hero__slide">

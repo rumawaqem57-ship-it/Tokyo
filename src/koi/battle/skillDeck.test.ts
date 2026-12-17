@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  COMBAT_RULES as RULES, ENEMY_PROFILES, KEYWORD_GLOSSARY, UNLOCK_CATALOG,
-  applyStandardRest, resolveTurn, createBattleState, compileTacticalPrompt,
+  CARD_META, COMBAT_RULES as RULES, ENEMY_PROFILES, HEROES, KEYWORD_GLOSSARY, UNLOCK_CATALOG,
+  applyStandardRest, resolveTurn, createBattleState, compileTacticalPrompt, formatCompactCombatTag,
 } from './combat-engine.generated.mjs';
+import { resolveCardArtUrl } from './cardAssets.ts';
 import { ENEMY_ASSETS, resolveEnemyVisual } from './enemyAssets.ts';
-import type { BattleState, CardId } from './combat-engine.d.ts';
+import type { BattleState, CardId, CardPreview } from './combat-engine.d.ts';
 import { DEFAULT_STAT_DATA, normalizeStatData } from '../game/mvuState.ts';
 import { HEROINES, HERO_IDS, portraitFor } from '../playback/characters.ts';
 import {
@@ -73,7 +74,7 @@ test('四槽预估、手牌预估、实际结算和排轴文案用同一组数�
   const text = tacticalPromptForDisplay(prompt);
   assert.match(text, /第 4 张.*凝霜指/);
   assert.match(text, /应急行动：破锁互动/);
-  assert.doesNotMatch(text, /槽|V5\.0/);
+  assert.doesNotMatch(text, /槽|V[56]\./);
   const one = planTurn(state, { slots: [tea] }).prompt;
   assert.ok(one);
   assert.doesNotMatch(tacticalPromptForDisplay(one), /第 [234] 张/);
@@ -261,5 +262,255 @@ test('紧凑态保留 V5 怪物和冻结标记，旧楼层仍按规则锁及血�
   assert.equal(battleStateFromStatData(old)?.phase, 2);
   const flower = makeDemoBattle(DEFAULT_STAT_DATA, false, 'flower');
   assert.equal(battleStateFromStatData(demoStatData(DEFAULT_STAT_DATA, flower))?.withered, true);
+});
+
+test('两枚破印跨轮保留，破破守滑动后用秘印触发协力追击与接力减费', () => {
+  const start = createBattleState({ enemyId: 'high', party: ['谢霜序', '林栖', '温绫'], ruleLockActive: false });
+  const breaks = resolveTurn(start, { slots: [card(start, 'wardBanner'), card(start, 'frostSpike')] });
+  assert.deepEqual(breaks.sealTrack, ['break', 'break']);
+  const mixed = resolveTurn(breaks, { slots: [card(breaks, 'warmTea')] });
+  assert.deepEqual(mixed.sealTrack, ['break', 'guard']);
+  assert.ok(!mixed.events.some(event => event.type === 'sealResonance'));
+
+  const thread = card(mixed, 'darkThread');
+  const trinity = planTurn(mixed, { slots: [thread] }).outcome;
+  assert.deepEqual(trinity.projectedSealTrack, []);
+  assert.deepEqual(trinity.perSlot[0]?.willTriggerResonance, { mode: 'trinity' });
+  assert.ok(trinity.perSlot[0]?.keywords.includes('三才协力'));
+  assert.equal(trinity.mpAfterPlayerAction, mixed.mp - thread.cost + 3);
+  const hit = trinity.result?.events.find(event => event.type === 'trinityPursuit');
+  assert.equal(hit?.heroId, '谢霜序');
+  assert.equal(hit?.baseDamage, 16);
+  assert.equal(hit?.shieldDamage, 2);
+  assert.ok(hit && hit.damage > 0);
+  assert.equal(trinity.totalDamage, trinity.perSlot[0]?.projectedDamage);
+  assert.deepEqual(trinity.result?.events.find(event => event.type === 'sealResonance'), {
+    type: 'sealResonance', mode: 'trinity', heroId: '温绫', partnerId: '谢霜序',
+    damage: hit.damage, shieldDamage: hit.shieldDamage, mp: 3, discount: 3,
+  });
+  const withFollowup = planTurn(mixed, { slots: [thread, card(mixed, 'frostWard')] }).outcome;
+  assert.equal(withFollowup.perSlot[1]?.effectiveCost, 3);
+  assert.equal(withFollowup.perSlot[1]?.discount, 3);
+  assert.deepEqual(mixed.sealTrack, ['break', 'guard']);
+});
+
+test('三枚破印合成免费二星特技，本轮立即可打或留到下轮', () => {
+  const start = createBattleState({ enemyId: 'high', party: ['林栖', '谢霜序'] });
+  const prefix = [card(start, 'wardBanner'), card(start, 'frostSpike'), card(start, 'shatterLance')];
+  const entry = { heroId: '谢霜序', cardId: 'starBreak' };
+  const held = planTurn(start, { slots: prefix }).outcome;
+  assert.deepEqual(held.perSlot[2]?.willTriggerResonance, { mode: 'triple', seal: 'break', generatedCardId: 'starBreak' });
+  assert.deepEqual(held.projectedSealTrack, []);
+  assert.deepEqual(held.projectedFusedCards, [entry]);
+  assert.ok(held.result);
+  const star = card(start, 'starBreak', { priorSlots: prefix });
+  assert.equal(star.kind, 'ephemeral');
+  assert.equal(star.stars, 2);
+  assert.equal(star.cost, 0);
+  assert.equal(star.seal, null);
+  assert.deepEqual(card(held.result, 'starBreak'), star);
+  const played = planTurn(start, { slots: [...prefix, star] }).outcome;
+  assert.equal(played.perSlot[3]?.effectiveCost, 0);
+  assert.equal(played.perSlot[3]?.effectiveStars, 2);
+  assert.equal(played.perSlot[3]?.isFusion, true);
+  assert.equal(played.perSlot[3]?.isWeaknessHit, true);
+  assert.deepEqual(played.projectedSealTrack, []);
+  assert.deepEqual(played.projectedFusedCards, []);
+  assert.deepEqual(start.fusedCards, []);
+});
+
+test('合星持有上限为两张，新牌挤掉最早一张，同名特技逐张消耗', () => {
+  const start = createBattleState({ enemyId: 'high', party: ['林栖', '谢霜序'] });
+  start.sealTrack = ['break', 'break'];
+  start.fusedCards = [{ heroId: '林栖', cardId: 'starGuard' }, { heroId: '谢霜序', cardId: 'starBreak' }];
+  const trigger = card(start, 'frostSpike');
+  const priorSlots = [trigger];
+  const star = card(start, 'starBreak', { priorSlots });
+  assert.equal(star.kind === 'ephemeral' && star.copies, 2);
+  assert.ok(!availableCards(start, { priorSlots }).some(entry => entry.cardId === 'starGuard'));
+  const remaining = card(start, 'starBreak', { priorSlots: [trigger, star] });
+  assert.equal(remaining.kind === 'ephemeral' && remaining.copies, 1);
+  const next = resolveTurn(start, { slots: [trigger, star, remaining] });
+  assert.deepEqual(next.fusedCards, []);
+  assert.deepEqual(next.sealTrack, []);
+  assert.equal(next.events.filter(event => event.type === 'card' && event.cardId === 'starBreak').length, 2);
+  assert.equal(start.fusedCards[0].cardId, 'starGuard');
+
+  const short = { ...start, ruleLockActive: false, enemyHp: 1, sealTrack: [] };
+  const victory = resolveTurn(short, { slots: [trigger, card(short, 'starGuard')] });
+  assert.deepEqual(victory.fusedCards, start.fusedCards);
+  assert.notEqual(victory.fusedCards[0], start.fusedCards[0]);
+});
+
+test('三枚守印合镇境，通玄因搭档而异，四张特殊牌各有独立卡图', () => {
+  const start = createBattleState({ enemyId: 'high', party: ['林栖', '谢霜序'] });
+  const prefix = [card(start, 'warmTea'), card(start, 'goldenWard'), card(start, 'frostWard')];
+  const guard = card(start, 'starGuard', { priorSlots: prefix });
+  const guardPreview = planTurn(start, { slots: [...prefix, guard] }).outcome.perSlot[3];
+  assert.equal(guardPreview?.block, 22);
+  assert.equal(guardPreview?.heal, 8);
+  assert.equal(guardPreview?.teamCleanse, 12);
+  assert.ok(guardPreview?.keywords.includes('虚弱'));
+
+  const arcanePrefix = [card(start, 'bellPrayer'), card(start, 'frostTouch')];
+  const arcaneState = resolveTurn(start, { slots: arcanePrefix });
+  const secondBell = card(arcaneState, 'bellPrayer');
+  assert.deepEqual(planTurn(arcaneState, { slots: [secondBell] }).outcome.projectedFusedCards,
+    [{ heroId: '林栖', cardId: 'starArcane' }]);
+
+  for (const heroId of HERO_IDS) {
+    const state = createBattleState({ enemyId: 'high', party: [heroId], mp: 15, erosionByHero: { [heroId]: 83 } });
+    state.fusedCards = [{ heroId, cardId: 'starArcane' }, { heroId, cardId: 'starBreak' }];
+    const ritual = HEROES[heroId].ritual;
+    const ritualArt = resolveCardArtUrl({ heroId, cardId: ritual.id, kind: 'ritual' });
+    assert.ok(ritualArt);
+    const specialArts = new Set<string>();
+    for (const id of ['starArcane', 'starBreak', 'erosionSpike'] as const) {
+      const url = resolveCardArtUrl(card(state, id));
+      assert.ok(url && url !== ritualArt);
+      specialArts.add(url);
+      assert.equal(CARD_META[id].seal, null);
+    }
+    const guardArt = resolveCardArtUrl({ heroId, cardId: 'starGuard', kind: 'ephemeral' });
+    assert.ok(guardArt && guardArt !== ritualArt);
+    specialArts.add(guardArt);
+    assert.equal(specialArts.size, 4);
+    const arcane = card(state, 'starArcane');
+    const outcome = planTurn(state, { slots: [arcane] }).outcome;
+    assert.equal(outcome.perSlot[0]?.mpGain, 6);
+    assert.equal(outcome.result?.passionByHero[heroId], 1);
+    assert.deepEqual(outcome.projectedSealTrack, []);
+    if (heroId === '林栖') {
+      assert.equal(arcane.effects.fortune, true);
+      assert.ok(card(state, 'luckySlip', { priorSlots: [arcane] }));
+    } else if (heroId === '谢霜序') {
+      assert.equal(outcome.perSlot[0]?.frostGain, 3);
+    } else if (heroId === '温绫') {
+      assert.equal(arcane.effects.thread, 1);
+      assert.equal(arcane.effects.exposed, 1);
+    } else if (heroId === '姜眠') {
+      assert.equal(outcome.perSlot[0]?.multiHitCount, 2);
+      assert.ok(card(state, 'catClaw', { priorSlots: [arcane] }));
+    } else {
+      assert.equal(outcome.perSlot[0]?.selfErosion, -12);
+      assert.equal(outcome.perSlot[0]?.block, 10);
+    }
+  }
+});
+
+test('侵蚀进入八成临界时出现浊念反噬，起始临界也可用', () => {
+  const state = createBattleState({ enemyId: 'high', party: ['江晚照'], erosionByHero: { 江晚照: 79 } });
+  assert.ok(!availableCards(state).some(entry => entry.cardId === 'erosionSpike'));
+  const blade = card(state, 'bloodBlade');
+  const spike = card(state, 'erosionSpike', { priorSlots: [blade] });
+  assert.equal(spike.name, '浊念反噬');
+  assert.equal(spike.stars, null);
+  assert.equal(spike.cost, 0);
+  assert.equal(spike.seal, null);
+  assert.ok(spike.kind === 'ephemeral' && spike.cardId === 'erosionSpike' && spike.corrupted && spike.copies === 1);
+  const result = resolveTurn(state, { slots: [blade] });
+  assert.equal(result.strainedByHero.江晚照, true);
+  assert.deepEqual(result.events.find(event => event.type === 'erosionStrain'), {
+    type: 'erosionStrain', heroId: '江晚照', erosion: 89,
+  });
+  assert.equal(result.events.filter(event => event.type === 'erosionStrain').length, 1);
+  const opening = createBattleState({ enemyId: 'high', party: ['林栖'], erosionByHero: { 林栖: 80 } });
+  assert.equal(card(opening, 'erosionSpike').heroId, '林栖');
+});
+
+test('打出蚀牌扣八体、降二十五蚀，存活便能觉醒并立即使用招牌牌', () => {
+  const opening = createBattleState({ enemyId: 'high', party: ['江晚照'], mp: 15, erosionByHero: { 江晚照: 90 } });
+  const state = { ...opening, ruleLockActive: false, enemyShield: 1, shadowShell: 2 };
+  const spike = card(state, 'erosionSpike');
+  const outcome = planTurn(state, { slots: [spike] }).outcome;
+  assert.equal(outcome.perSlot[0]?.isCorrupted, true);
+  assert.equal(outcome.perSlot[0]?.baseAttack, 16);
+  assert.equal(outcome.perSlot[0]?.projectedDamage, 20);
+  assert.equal(outcome.projectedPlayerHpAfter, 92);
+  assert.equal(outcome.mpAfterPlayerAction, 18);
+  assert.equal(outcome.result?.erosionByHero.江晚照, 65);
+  assert.equal(outcome.result?.passionByHero.江晚照, 2);
+  assert.equal(outcome.result?.strainedByHero.江晚照, false);
+  assert.deepEqual(outcome.projectedSealTrack, []);
+  assert.deepEqual(outcome.result?.events.find(event => event.type === 'mirrorEpiphany'), {
+    type: 'mirrorEpiphany', heroId: '江晚照', cardId: 'heavyCleave', mp: 3, passion: 2,
+  });
+  assert.equal(outcome.result?.shadowShell, 0);
+  assert.ok(outcome.result);
+  const cleave = card(state, 'heavyCleave', { priorSlots: [spike] });
+  assert.deepEqual(cleave, card(outcome.result, 'heavyCleave'));
+  assert.equal(cleave.stars, 2);
+  assert.equal(cleave.effects.attack, 44);
+  assert.equal(cleave.cost, 7);
+  assert.ok(!availableCards(outcome.result).some(entry => entry.cardId === 'erosionSpike'));
+  for (const stars of [undefined, 1, 2] as const) {
+    const preview: CardPreview | null = planTurn(state, { slots: [spike, { ...cleave, stars }] }).outcome.perSlot[1];
+    assert.equal(preview?.isAwakened, true);
+    assert.equal(preview?.effectiveStars, 2);
+    assert.equal(preview?.cardCost, 7);
+  }
+  const fatal = resolveTurn({ ...state, hp: 8, erosionByHero: { 江晚照: 80 } }, { slots: [spike] });
+  assert.equal(fatal.status, 'lost');
+  assert.equal(fatal.erosionByHero.江晚照, 55);
+  assert.equal(fatal.awakenedCardByHero.江晚照, null);
+});
+
+test('净浊低于六成触发灵光，真名明镜也会觉醒，失控会清除临界', () => {
+  const tuning = { type: 'purify', heroId: '江晚照' } as const;
+  const state = createBattleState({
+    enemyId: 'high', party: ['江晚照'], mp: 15, erosionByHero: { 江晚照: 83 },
+    deckByHero: { 江晚照: ['quellFlame', 'ogreMight', 'bloodBlade', 'bloodPactBlade'] },
+  });
+  const boundary = planTurn(state, { tuning }).outcome;
+  assert.equal(boundary.result?.strainedByHero.江晚照, true);
+  assert.equal(boundary.result?.awakenedCardByHero.江晚照, null);
+  assert.ok(card(state, 'erosionSpike', { tuning }));
+  const below = { ...state, erosionByHero: { 江晚照: 82 } };
+  const purified = planTurn(below, { tuning }).outcome;
+  assert.equal(purified.mpAfterPlayerAction, 14);
+  assert.equal(purified.result?.awakenedCardByHero.江晚照, 'bloodPactBlade');
+  assert.ok(!availableCards(below, { tuning }).some(entry => entry.cardId === 'erosionSpike'));
+  const pact = card(below, 'bloodPactBlade', { tuning });
+  assert.equal(pact.stars, 2);
+  assert.equal(pact.cost, 4);
+  assert.equal(pact.effects.attack, 32);
+  assert.ok(purified.result);
+  assert.match(formatCompactCombatTag(purified.result), /江晚照 灵光:bloodPactBlade/);
+  const restored = battleStateFromStatData(demoStatData(DEFAULT_STAT_DATA, purified.result));
+  assert.equal(restored?.awakenedCardByHero.江晚照, 'bloodPactBlade');
+
+  const critical = createBattleState({ enemyId: 'high', party: ['林栖', '江晚照'],
+    favorByHero: { 江晚照: 80 }, erosionByHero: { 江晚照: 95 } });
+  const blade = card(critical, 'bloodBlade');
+  const rampage = resolveTurn(critical, { slots: [blade] });
+  assert.ok(rampage.events.some(event => event.type === 'rampage'));
+  assert.equal(rampage.strainedByHero.江晚照, false);
+  assert.equal(rampage.awakenedCardByHero.江晚照, null);
+  const mirror = resolveTurn(critical, { slots: [blade], useMirrorOnCritical: true });
+  assert.ok(mirror.events.some(event => event.type === 'trueNameMirror'));
+  assert.ok(mirror.events.some(event => event.type === 'mirrorEpiphany'));
+  assert.equal(mirror.awakenedCardByHero.江晚照, 'heavyCleave');
+});
+
+test('紧凑态往返保留灵印顺序、同名合星数量、蚀化和灵光', () => {
+  const state = createBattleState({
+    enemyId: 'high', party: ['林栖', '谢霜序', '江晚照'], erosionByHero: { 谢霜序: 74, 江晚照: 85 },
+  });
+  state.sealTrack = ['break', 'guard'];
+  state.fusedCards = [{ heroId: '林栖', cardId: 'starBreak' }, { heroId: '林栖', cardId: 'starBreak' }];
+  state.strainedByHero.谢霜序 = true;
+  state.strainedByHero.江晚照 = false;
+  state.awakenedCardByHero.江晚照 = 'heavyCleave';
+  const compact = formatCompactCombatTag(state);
+  assert.match(compact, /灵印 破守、合星 林栖:starBreak、合星 林栖:starBreak/);
+  assert.match(compact, /谢霜序 蚀化/);
+  assert.match(compact, /江晚照 灵光/);
+  const restored = battleStateFromStatData(demoStatData(DEFAULT_STAT_DATA, state));
+  assert.ok(restored);
+  assert.deepEqual(restored.sealTrack, state.sealTrack);
+  assert.deepEqual(restored.fusedCards, state.fusedCards);
+  assert.deepEqual(restored.strainedByHero, state.strainedByHero);
+  assert.deepEqual(restored.awakenedCardByHero, state.awakenedCardByHero);
+  assert.equal(formatCompactCombatTag(restored), compact);
 });
 

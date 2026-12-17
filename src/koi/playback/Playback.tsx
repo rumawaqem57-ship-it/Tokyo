@@ -2,14 +2,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ScriptLine } from '../script/types';
 import { HEROINES, canonicalHero, type HeroId } from './characters';
 import { DEFAULT_STAT_DATA, readMvuFloor, useMvuStatData, type MvuSnapshot } from '../game/mvuState';
-import { ENEMIES, ENEMY_PROFILES, resolveTurn } from '../battle/combat-engine.generated.mjs';
+import { COMBAT_RULES, ENEMIES, ENEMY_PROFILES, resolveTurn } from '../battle/combat-engine.generated.mjs';
 import type { BattleAction, BattleState, EnemyId } from '../battle/combat-engine.d.ts';
 import { battleStateFromStatData, demoStatData, DEMO_LOCATION, DEMO_PARTY, identifyEnemy, makeDemoBattle, readTurn, splitCombatIntent, tacticalPromptForDisplay } from '../battle/skillDeck';
 import { warmBattleSprites } from '../battle/spritePreloader';
 import CombatTopBar from '../components/CombatTopBar';
 import EnemyStage from '../components/EnemyStage';
 import BattleForeground from '../components/BattleForeground';
-import CombatVfxLayer, { COMBAT_IMPACT_MS, impactSeverity, type CombatImpact } from '../components/CombatVfxLayer';
+import CombatVfxLayer, { COMBAT_IMPACT_MS, impactSeverity, PlayerHitOverlay, type CombatImpact, type PlayerHit } from '../components/CombatVfxLayer';
 import HunterHudModal from '../components/HunterHudModal';
 import SkillCardBar, { type CombatAim, type TacticalResult } from '../components/SkillCardBar';
 import CharacterStage, { type CastMember } from './CharacterStage';
@@ -44,19 +44,46 @@ function demoImpact(state: BattleState): string[] {
   let frost = 0;
   let shields = 0;
   let broke = false;
+  const highlights: string[] = [];
   for (const event of state.events) {
-    if (event.type === 'card' || event.type === 'pursuit' || event.type === 'silkCounter') {
+    if (event.type === 'card' || event.type === 'pursuit' || event.type === 'trinityPursuit' || event.type === 'silkCounter') {
       if (typeof event.damage === 'number') damage += event.damage;
       if (typeof event.shieldDamage === 'number') shields += event.shieldDamage;
     }
     if (event.type === 'frostBurst' && typeof event.damage === 'number') frost += event.damage;
     if (event.type === 'break') broke = true;
+    if (event.type === 'mirrorEpiphany') highlights.push(event.heroId + ' · 明镜觉醒');
+    if (event.type === 'sealResonance') {
+      highlights.push(event.mode === 'triple' ? '三印合星 · 2★特技' : '三才协力 · 合击+3灵');
+    }
   }
   return [
     ...(damage > 0 ? ['−' + damage] : []),
     ...(broke ? ['破防!'] : shields > 0 ? ['削 ' + shields + ' 盾'] : []),
     ...(frost > 0 ? ['寒霜引爆 −' + frost] : []),
+    ...highlights.slice(0, 2),
   ];
+}
+
+function demoPlayerHit(state: BattleState): { damage: number; label: string } | null {
+  let damage = 0;
+  let label = '敌方反击';
+  for (const event of state.events) {
+    if (event.type === 'enemyResponse' && event.damage > 0) {
+      damage += event.damage;
+      label = event.intent || label;
+    } else if (event.type === 'reflection' && event.damage > 0) {
+      damage += event.damage;
+      label = '镜廊折射';
+    } else if (event.type === 'taboo' && event.damage > 0) {
+      damage += event.damage;
+      label = event.name || '禁忌反噬';
+    } else if (event.type === 'rampage') {
+      damage += COMBAT_RULES.rampageHp;
+      label = '妖性暴走';
+    }
+  }
+  return damage > 0 ? { damage, label } : null;
 }
 type LiveTurn = { enemy: string; floor: number; turn: number };
 
@@ -69,6 +96,11 @@ function demoSummary(state: BattleState): string {
     if (event.type === 'break') return ['已破防'];
     if (event.type === 'frostBurst') return ['寒霜引爆 ' + event.damage + '伤'];
     if (event.type === 'synergy') return ['双人协力 +' + event.mp + '灵'];
+    if (event.type === 'sealResonance') {
+      return [event.mode === 'triple' ? '三印合星凝成2★特技' : `三才协力(${event.partnerId}合击+3灵)`];
+    }
+    if (event.type === 'erosionStrain') return [event.heroId + '侵蚀临界·生出蚀牌'];
+    if (event.type === 'mirrorEpiphany') return [event.heroId + '明镜觉醒·招牌2★'];
     return [];
   });
   return ['第 ' + (state.turn - 1) + ' 轮已结算', ...changes].join(' · ');
@@ -186,11 +218,15 @@ export default function Playback({
   const [result, setResult] = useState<TacticalResult | null>(null);
   const [combatAim, setCombatAim] = useState<CombatAim | null>(null);
   const [impact, setImpact] = useState<CombatImpact | null>(null);
+  const [playerHit, setPlayerHit] = useState<PlayerHit | null>(null);
   const [selectedHero, setSelectedHero] = useState<HeroId>();
   const battleStage = useRef<HTMLDivElement>(null);
   const [demoFinishing, setDemoFinishing] = useState(false);
   const impactId = useRef(0);
   const impactTimer = useRef(0);
+  const playerHitId = useRef(0);
+  const playerHitTimer = useRef(0);
+  const prevLiveHp = useRef<number | null>(null);
   const demoExitTimer = useRef(0);
   const pendingHit = useRef<{ floor: number; enemyId: EnemyId; hp: number; shield: number } | null>(null);
   const hostTurn = useRef<LiveTurn | null>(null);
@@ -248,6 +284,14 @@ export default function Playback({
   const overlayOpen =
     opening || inTransition || historyOpen || settingsOpen || archiveOpen || hunterOpen || inputOpen || chaptersOpen || saveMode !== null;
 
+  const triggerPlayerHit = useCallback((damage: number, label: string, source: 'enemy' | 'self') => {
+    if (damage <= 0) return;
+    window.clearTimeout(playerHitTimer.current);
+    setPlayerHit({ id: ++playerHitId.current, damage, label, source });
+    playSfx('hit-player');
+    playerHitTimer.current = window.setTimeout(() => setPlayerHit(null), 640);
+  }, []);
+
   const showEnemyImpact = useCallback((labels: string[], card: CombatImpact['card'] = null) => {
     window.clearTimeout(impactTimer.current);
     if (!labels.length && !card) {
@@ -257,21 +301,37 @@ export default function Playback({
     if (card) setSelectedHero(card.heroId);
     setImpact({ id: ++impactId.current, labels, card });
     impactTimer.current = window.setTimeout(() => setImpact(null), COMBAT_IMPACT_MS);
-  }, []);
+    if (card?.isCorrupted) {
+      triggerPlayerHit(COMBAT_RULES.strainCardHpCost, '浊念反噬', 'self');
+    }
+  }, [triggerPlayerHit]);
 
   useLayoutEffect(() => {
-    if (!impact) return;
+    if (!impact && !playerHit) return;
     const stage = battleStage.current;
-    const animated = stage?.querySelectorAll('.koi-battle-stage__scene, .koi-battle-hero__lunge, .koi-enemy__recoil');
-    // Reset CSS animations when two cards land before the first animation finishes.
+    const animated = stage?.querySelectorAll('.koi-battle-stage__scene, .koi-battle-hero__lunge, .koi-enemy__recoil, .koi-party-strip');
+    // Reset CSS animations when two hits land before the first animation finishes.
     animated?.forEach(element => element.getAnimations?.().forEach(animation => {
       animation.currentTime = 0;
       animation.play();
     }));
-  }, [impact]);
+  }, [impact, playerHit]);
+
+  useEffect(() => {
+    if (!engine.available || !renderedCombat) {
+      prevLiveHp.current = null;
+      return;
+    }
+    const hp = renderedHost.mvu.statData.守境者.体力;
+    if (prevLiveHp.current !== null && hp < prevLiveHp.current) {
+      triggerPlayerHit(prevLiveHp.current - hp, '敌方反击', 'enemy');
+    }
+    prevLiveHp.current = hp;
+  }, [engine.available, renderedCombat, renderedHost.mvu.statData.守境者.体力, triggerPlayerHit]);
 
   useEffect(() => () => {
     window.clearTimeout(impactTimer.current);
+    window.clearTimeout(playerHitTimer.current);
     window.clearTimeout(demoExitTimer.current);
   }, []);
 
@@ -438,8 +498,10 @@ export default function Playback({
     setResult(null);
     setCombatAim(null);
     setImpact(null);
+    setPlayerHit(null);
     setSelectedHero(undefined);
     window.clearTimeout(impactTimer.current);
+    window.clearTimeout(playerHitTimer.current);
   }
 
   async function confirmTactics(action: BattleAction, prompt: string): Promise<boolean> {
@@ -460,6 +522,8 @@ export default function Playback({
       setResult({ details: tacticalPromptForDisplay(prompt), summary });
       const labels = demoImpact(next);
       if (!struck && labels.length) showEnemyImpact(labels);
+      const hurt = demoPlayerHit(next);
+      if (hurt) triggerPlayerHit(hurt.damage, hurt.label, 'enemy');
       setDemoBattle(next);
       if (next.status !== 'active') {
         const exit = () => {
@@ -750,17 +814,19 @@ export default function Playback({
 
       {renderedCombat ? (
         <div className="koi-battle-stage" ref={battleStage} data-shake={impact ? impactSeverity(impact) : undefined}
+          data-player-hit={playerHit?.source || undefined}
           data-lunge={impact?.card && impact.card.heroId === foregroundHero ? true : undefined}>
           <CombatTopBar turn={activeBattle?.turn} lines={lines} playerName={playerName} result={result} />
           <div className="koi-battle-stage__scene">
             <BattleForeground party={party} active={foregroundHero} state={activeBattle} statData={statData}
               impulseKey={impact?.id} attacking={Boolean(impact?.card && impact.card.heroId === foregroundHero)}
-              onSelect={setSelectedHero} />
+              playerHit={playerHit} onSelect={setSelectedHero} />
             <EnemyStage enemy={activeBattle?.enemyId ?? renderedBattle.enemyName} statData={statData} state={activeBattle}
               weakness={renderedBattle.weakness} highThreat={renderedBattle.highThreat} ready={!engine.available || renderedHost.mvu.ready}
               committed={combatAim?.committed ?? null} preview={combatAim?.preview ?? null} targeted={combatAim?.targeted ?? false}
               impulseKey={impact?.id} />
             {impact && <CombatVfxLayer key={impact.id} impact={impact} backdrop={impactBackdrop.current} />}
+            {playerHit && <PlayerHitOverlay key={playerHit.id} hit={playerHit} backdrop={impactBackdrop.current} />}
           </div>
         </div>
       ) : <CharacterStage cast={cast} />}

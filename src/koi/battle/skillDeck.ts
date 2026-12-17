@@ -1,11 +1,11 @@
 import {
-  CARD_META, COMBAT_RULES as R, ENEMIES, ENEMY_PROFILES, ENGRAVINGS,
+  AWAKENED_CARD_BY_HERO, CARD_META, COMBAT_RULES as R, ENEMIES, ENEMY_PROFILES, ENGRAVINGS, SEAL_LABELS,
   createBattleState, formatCompactCombatTag, getAvailableCards, getEnemyIntent,
   previewCardEffect, previewTurnOutcome, resolveEnemyIdByName,
 } from './combat-engine.generated.mjs';
 import type {
   BattleAction, BattleCard, BattleState, CardAvailabilityOptions, CardChoice, CardId, CardPreview,
-  CardPreviewOptions, EnemyId, EngravingId, HeroId, RegularCardId,
+  CardPreviewOptions, EnemyId, EngravingId, FusionCardId, HeroId, RegularCardId, SealType,
 } from './combat-engine.d.ts';
 import type { StatData } from '../game/mvuState.ts';
 import { canonicalHero } from '../playback/characters.ts';
@@ -24,17 +24,21 @@ export const DEMO_LOCK_INTERACTION = '将信投进街尾邮筒';
 export const DEMO_LOCK_CLUES = '已找到邮筒下的铁皮信盒、未寄出的信，以及花房里的母株。';
 
 const COMBAT_TAG = /^(?:福运|丝线|易伤(?:×\d+)?|蓄力|破防待回盾|破防\d+轮后回满盾|寒霜\s*[×xX*]\s*\d+|冻结|冻裂待引爆|影壳×\d+|花雾|凋萎|释放被打断|拟态回盾|拟态侵蚀|镜记回盾|镜记侵蚀|(?:封妖铁索|引浊钉桩)×\d+|封牌 \w+|二阶段)$/;
-const HERO_COMBAT_TAG = /^(.*?)\s*(明镜已用|逼近临界)$/;
+const HERO_COMBAT_TAG = /^(.*?)\s*(明镜已用|逼近临界|蚀化|灵光(?::\w+)?)$/;
+const SEAL_TAG = /^灵印 ([破守秘]{1,2})$/;
+const FUSION_TAG = /^合星 (.+?):(starBreak|starGuard|starArcane)$/;
+const SEAL_BY_LABEL = new Map<string, SealType>(Object.entries(SEAL_LABELS).map(([seal, label]) => [label, seal as SealType]));
 
 export function splitCombatIntent(value: string): { intent: string; tags: string[] } {
   const match = /(?:^|[\s|｜;；])态\s*[:：]\s*/.exec(value);
   if (!match) return { intent: value.trim(), tags: [] };
   const tags = value.slice(match.index + match[0].length).split(/[、，,；;｜|\n]+/)
     .map(tag => tag.trim()).filter(tag => {
-      const heroine = HERO_COMBAT_TAG.exec(tag)?.[1];
-      return COMBAT_TAG.test(tag) || Boolean(heroine && canonicalHero(heroine));
+      const heroine = HERO_COMBAT_TAG.exec(tag)?.[1] ?? FUSION_TAG.exec(tag)?.[1];
+      return COMBAT_TAG.test(tag) || SEAL_TAG.test(tag) || Boolean(heroine && canonicalHero(heroine));
     });
-  return { intent: value.slice(0, match.index).replace(/[\s|｜;；]+$/, '').trim(), tags: [...new Set(tags)] };
+  return { intent: value.slice(0, match.index).replace(/[\s|｜;；]+$/, '').trim(),
+    tags: tags.filter((tag, index) => FUSION_TAG.test(tag) || tags.indexOf(tag) === index) };
 }
 
 const CHINESE_DIGITS = '零一二三四五六七八九';
@@ -61,6 +65,19 @@ export function readEngraving(weapon: string): EngravingId | null {
 
 function applyCompactTags(state: BattleState, tags: readonly string[]): void {
   for (const tag of tags) {
+    const seals = SEAL_TAG.exec(tag)?.[1];
+    if (seals) {
+      state.sealTrack = Array.from(seals, label => SEAL_BY_LABEL.get(label)!);
+      continue;
+    }
+    const fusion = FUSION_TAG.exec(tag);
+    if (fusion) {
+      const heroId = canonicalHero(fusion[1]);
+      if (heroId && state.party.includes(heroId)) {
+        state.fusedCards = [...state.fusedCards, { heroId, cardId: fusion[2] as FusionCardId }].slice(-2);
+      }
+      continue;
+    }
     if (tag === '福运') state.fortuneUntil = state.turn;
     else if (tag === '丝线') state.threadUntil = state.turn;
     else if (tag === '易伤') state.exposedUntil = state.turn;
@@ -95,9 +112,21 @@ function applyCompactTags(state: BattleState, tags: readonly string[]): void {
       }
       const refill = /^破防(\d+)轮后回满盾$/.exec(tag);
       if (refill) state.shieldReturnTurn = state.turn + Number(refill[1]);
-      const heroTag = /^(.*?)\s*明镜已用$/.exec(tag);
+      const heroTag = HERO_COMBAT_TAG.exec(tag);
       const hero = heroTag ? canonicalHero(heroTag[1]) : undefined;
-      if (hero && state.party.includes(hero)) state.mirrorUsedByHero[hero] = true;
+      if (heroTag && hero && state.party.includes(hero)) {
+        const [effect, cardId] = heroTag[2].split(':');
+        if (effect === '明镜已用') state.mirrorUsedByHero[hero] = true;
+        if (effect === '蚀化' && !state.awakenedCardByHero[hero]) state.strainedByHero[hero] = true;
+        if (effect === '灵光') {
+          const id = cardId ?? AWAKENED_CARD_BY_HERO[hero];
+          const meta = Object.hasOwn(CARD_META, id) ? CARD_META[id as CardId] : undefined;
+          if (meta?.kind === 'normal' && meta.heroId === hero) {
+            state.awakenedCardByHero[hero] = id as RegularCardId;
+            state.strainedByHero[hero] = false;
+          }
+        }
+      }
     }
   }
 }
@@ -164,7 +193,7 @@ function describePlanError(message: string | null) {
 
 export function tacticalPromptForDisplay(prompt: string): string {
   return prompt.split('\n')
-    .filter(line => !/^【本回合战术排轴】|^- 槽[1-4]：空$|^请按 V[45]\./.test(line))
+    .filter(line => !/^【本回合战术排轴】|^- (?:槽[1-4]|第 [1-4] 张)：空$|^请按 V[456]\./.test(line))
     .map(line => line.replace(/^- 槽([1-4])/, '- 第 $1 张')
       .replace('牌槽外应急', '应急行动'))
     .join('\n');

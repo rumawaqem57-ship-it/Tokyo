@@ -4,6 +4,12 @@ export type { HeroId };
 export type EnemyId = 'street' | 'flower' | 'platform' | 'mirror' | 'high' | 'hunter';
 export type EngravingId = '破冰刃' | '断丝铭' | '镇魂纹' | '回响铃' | '引灯匣';
 export type HeroMap<T> = Partial<Record<HeroId, T>>;
+export type SealType = 'break' | 'guard' | 'arcane';
+export type FusionCardId = 'starBreak' | 'starGuard' | 'starArcane';
+export interface FusedCardEntry {
+  readonly heroId: HeroId;
+  readonly cardId: FusionCardId;
+}
 export type RegularCardId =
   | 'warmTea' | 'goldenWard' | 'bellPrayer' | 'wardBanner' | 'fortuneLantern'
   | 'frostTouch' | 'frostWard' | 'frostSpike' | 'shatterLance' | 'frostMirror'
@@ -11,10 +17,11 @@ export type RegularCardId =
   | 'shadowStep' | 'twinClaw' | 'disarm' | 'phantomFlurry' | 'afterimageClaw'
   | 'quellFlame' | 'bloodBlade' | 'ogreMight' | 'heavyCleave' | 'bloodPactBlade';
 export type RitualCardId = 'fortuneRitual' | 'blizzard' | 'webRitual' | 'twinSoul' | 'hannyaRitual';
-export type EphemeralCardId = 'luckySlip' | 'catClaw';
+type GeneratedCardId = 'luckySlip' | 'catClaw';
+export type EphemeralCardId = GeneratedCardId | FusionCardId | 'erosionSpike';
 export type CardId = RegularCardId | RitualCardId | EphemeralCardId;
 export type CardKind = 'normal' | 'ritual' | 'ephemeral';
-export type CardCost = 0 | 3 | 6 | 9 | 12;
+export type CardCost = 0 | 1 | 3 | 4 | 6 | 7 | 9 | 12;
 export type DeckByHero = HeroMap<readonly [RegularCardId, RegularCardId, RegularCardId, RegularCardId]>;
 export type SlotIndex = 0 | 1 | 2 | 3;
 export type MimicTag = 'shield' | 'erosion';
@@ -68,6 +75,9 @@ export interface CardEffects {
   readonly exposeAfter?: number;
   readonly thread?: number;
   readonly multiHit?: boolean;
+  readonly shredShell?: boolean;
+  readonly hpCost?: number;
+  readonly passion?: number;
   readonly pursuit?: Readonly<{ attack: number; shield: number }>;
   readonly deviceErosionReduction?: number;
   readonly deviceDamage?: number;
@@ -78,7 +88,7 @@ export interface CardEffects {
   readonly consumeCombo?: boolean;
   readonly consumeFortune?: boolean;
   readonly consumeSilk?: boolean;
-  readonly generate?: Readonly<{ cardId: EphemeralCardId; count: number }>;
+  readonly generate?: Readonly<{ cardId: GeneratedCardId; count: number }>;
   readonly nextTeammateDiscount?: number;
 }
 export interface RegularCardDefinition {
@@ -105,25 +115,44 @@ interface CardFace extends CardChoice {
   readonly category: CardCategory;
   readonly emblem: CardEmblem;
   readonly tagLine: string;
+  readonly seal: SealType | null;
 }
-export type BattleCard = CardFace & { readonly effects: CardEffects } & (
+export type BattleCard = CardFace & {
+  readonly effects: CardEffects;
+  readonly awakened?: true;
+  readonly fusion?: true;
+  readonly corrupted?: true;
+} & (
   | { readonly kind: 'normal'; readonly cardId: RegularCardId; readonly stars: 1; readonly cost: 3 | 6 | 9 }
+  | { readonly kind: 'normal'; readonly cardId: RegularCardId; readonly stars: 2; readonly cost: 1 | 4 | 7;
+      readonly awakened: true }
   | { readonly kind: 'ritual'; readonly cardId: RitualCardId; readonly stars: null; readonly cost: 12 }
-  | { readonly kind: 'ephemeral'; readonly cardId: EphemeralCardId; readonly stars: null; readonly cost: 0; readonly copies: number }
+  | ({ readonly kind: 'ephemeral'; readonly cost: 0; readonly copies: number } & (
+      | { readonly cardId: GeneratedCardId; readonly stars: null }
+      | { readonly cardId: FusionCardId; readonly stars: 2; readonly fusion: true }
+      | { readonly cardId: 'erosionSpike'; readonly stars: null; readonly corrupted: true }
+    ))
 );
 export type CardCategory = 'attack' | 'skill' | 'ritual';
 export type CardEmblem = 'fortune' | 'frost' | 'silk' | 'speed' | 'hannya';
-export type Keyword = '福运' | '吉签' | '寒霜' | '冻结' | '丝缚' | '易伤' | '连击' | '尾击' | '多段' | '虚弱' | '狂蚀' | '破防' | '协力' | '催化' | '真名仪式';
+export type Keyword = '福运' | '吉签' | '寒霜' | '冻结' | '丝缚' | '易伤' | '连击' | '尾击' | '多段' | '虚弱' | '狂蚀' | '破防'
+  | '协力' | '催化' | '真名仪式' | '三印合星' | '三才协力' | '浊念蚀牌' | '明镜灵光';
 interface CardCopy {
   readonly shortLines: readonly string[];
   readonly keywords: readonly Keyword[];
 }
-export interface CardMeta extends Omit<CardFace, 'stars'>, CardCopy {
-  readonly kind: CardKind;
+interface CardMetaBase extends Omit<CardFace, 'stars' | 'heroId' | 'emblem'>, CardCopy {
   readonly cost: CardCost;
   readonly subtype?: string;
+  readonly isFusion?: true;
+  readonly corrupted?: true;
+  readonly stars?: 2;
   description(effects: CardEffects, preview?: CardPreview): string;
 }
+export type CardMeta = CardMetaBase & (
+  | { readonly kind: CardKind; readonly heroId: HeroId; readonly emblem: CardEmblem }
+  | { readonly kind: 'ephemeral'; readonly heroId: null; readonly emblem: null }
+);
 export type Tuning =
   | { type: 'catalyze'; slotIndex: SlotIndex }
   | { type: 'inspire' | 'purify'; heroId: HeroId };
@@ -145,8 +174,15 @@ export interface CardPreviewOptions extends CardAvailabilityOptions {
 }
 export interface CardPreview extends CardFace, CardCopy {
   readonly kind: CardKind;
-  readonly stars: 1 | null;
+  readonly stars: 1 | 2 | null;
   readonly effectiveStars: 1 | 2 | null;
+  readonly willTriggerResonance: Readonly<
+    | { mode: 'triple'; seal: SealType; generatedCardId: FusionCardId }
+    | { mode: 'trinity' }
+  > | null;
+  readonly isFusion: boolean;
+  readonly isCorrupted: boolean;
+  readonly isAwakened: boolean;
   readonly cardCost: CardCost;
   readonly discount: number;
   readonly tuningExtraCost: number;
@@ -190,6 +226,8 @@ export interface TurnPreview {
   readonly totalShieldBreak: number;
   readonly projectedEnemyHp: number;
   readonly projectedEnemyShield: number;
+  readonly projectedSealTrack: readonly SealType[];
+  readonly projectedFusedCards: readonly FusedCardEntry[];
   readonly willBreakShield: boolean;
   readonly willDefeatEnemy: boolean;
   readonly willTriggerSynergy: boolean;
@@ -210,6 +248,7 @@ export type BattleEvent = Readonly<
     weakPoint: boolean; fortune: boolean; threaded: boolean;
   } | { damage: 0; shieldDamage: 0; baseDamage?: undefined; weakPoint?: undefined }))
   | ({ type: 'pursuit' } & CardEventFields & HitFields)
+  | ({ type: 'trinityPursuit'; heroId: HeroId; weakPoint: boolean } & HitFields)
   | ({ type: 'silkCounter'; intent: string; layers: number; mp: number } & HitFields)
   | { type: 'frostBurst'; layers: number; damage: number; multiplier: 1 | 1.5 | 2 }
   | { type: 'turnCost'; cost: number }
@@ -219,6 +258,11 @@ export type BattleEvent = Readonly<
   | { type: 'erosion'; heroId: HeroId; source: string; amount: number; value: number }
   | { type: 'criticalCharm' | 'rampage'; heroId: HeroId; erosion: number }
   | { type: 'trueNameMirror'; heroId: HeroId; erosion: number; passion: number }
+  | { type: 'erosionStrain'; heroId: HeroId; erosion: number }
+  | { type: 'mirrorEpiphany'; heroId: HeroId; cardId: RegularCardId; mp: number; passion: number }
+  | { type: 'sealResonance'; mode: 'triple'; seal: SealType; heroId: HeroId; generatedCardId: FusionCardId }
+  | { type: 'sealResonance'; mode: 'trinity'; heroId: HeroId; partnerId: HeroId;
+    damage: number; shieldDamage: number; mp: 3; discount: 3 }
   | { type: 'fatalCharm'; source: string }
   | { type: 'soulWard'; heroId: HeroId }
   | { type: 'enemyResponse'; intent: string; damage: number; block: number; erosion: number;
@@ -258,6 +302,10 @@ export interface BattleState {
   favorByHero: HeroMap<number>;
   passionByHero: HeroMap<number>;
   mirrorUsedByHero: HeroMap<boolean>;
+  strainedByHero: HeroMap<boolean>;
+  awakenedCardByHero: HeroMap<RegularCardId | null>;
+  sealTrack: SealType[];
+  fusedCards: FusedCardEntry[];
   engraving: EngravingId | null;
   wardCharges: number;
   breakRewardUsed: boolean;
@@ -306,7 +354,9 @@ type RuleKey =
   | 'fortuneDamage' | 'fortuneShield' | 'maxFrost' | 'freezeThreshold' | 'frostDamage' | 'shieldReturnDelay'
   | 'shadowShellLayers' | 'deviceMaxHp' | 'phaseTwoHpFraction'
   | 'purifyErosion' | 'criticalErosion' | 'erosionWarning' | 'charmErosion'
-  | 'mirrorFavor' | 'mirrorErosion' | 'rampageErosion' | 'rampageHp' | 'rampageMp';
+  | 'mirrorFavor' | 'mirrorErosion' | 'rampageErosion' | 'rampageHp' | 'rampageMp'
+  | 'awakeningSafeErosion' | 'awakeningDiscount' | 'awakeningMp' | 'awakeningPassion'
+  | 'strainCardHpCost' | 'strainCardCleanse' | 'strainCardAttack' | 'strainCardShield';
 export const COMBAT_RULES: Readonly<Record<RuleKey, number> & {
   rest: Readonly<{ mp: number; erosion: number }>;
 }>;
@@ -319,6 +369,8 @@ export const ENGRAVINGS: Readonly<{
   引灯匣: Readonly<{ name: string; firstBreakMp: number }>;
 }>;
 export const KEYWORD_GLOSSARY: Readonly<Record<Keyword, string>>;
+export const SEAL_LABELS: Readonly<Record<SealType, '破' | '守' | '秘'>>;
+export const AWAKENED_CARD_BY_HERO: Readonly<Record<HeroId, RegularCardId>>;
 export const UNLOCK_CATALOG: Readonly<{
   variantCards: readonly Readonly<CardCopy & {
     heroId: HeroId; cardId: RegularCardId; name: string; cost: 3 | 6 | 9; unlockCondition: string;

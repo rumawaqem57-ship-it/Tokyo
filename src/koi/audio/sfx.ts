@@ -10,7 +10,8 @@
 import { getBus, getOptions } from './context';
 
 export type SfxName = 'type' | 'advance' | 'back' | 'click' | 'clue' | 'deduce' | 'truth' | 'overturn' | 'error'
-  | 'battle-enter' | 'battle-exit';
+  | 'battle-enter' | 'battle-exit'
+  | 'hit-light' | 'hit-heavy' | 'hit-multi' | 'hit-player' | 'shield-break' | 'guard' | 'resonance';
 
 /* ------------------------------------------------------------------ */
 /* 噪声与基础工具                                                       */
@@ -469,6 +470,89 @@ function error(ctx: AudioContext, out: AudioNode): void {
  * @param name 音效名
  * @param speaker 打字音的说话人（决定确定性声线）；旁白缺省
  */
+function hitImpactNoise(ctx: AudioContext, out: AudioNode, at: number, duration: number, cutoff: number, peak: number): void {
+  const src = ctx.createBufferSource();
+  src.buffer = getBrownNoise(ctx);
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(Math.min(600, cutoff), at);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.linearRampToValueAtTime(peak, at + 0.007);
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(out);
+  src.start(at);
+  src.stop(at + duration + 0.02);
+  src.onended = () => disconnectAll([src, filter, gain]);
+}
+
+function hitLight(ctx: AudioContext, out: AudioNode): void {
+  const at = ctx.currentTime + 0.05;
+  hitImpactNoise(ctx, out, at, 0.09, 460, 0.075);
+  touch(ctx, out, { freq: 230, glideTo: 74, glideTime: 0.08, at, duration: 0.12, peak: 0.095, attack: 0.006, type: 'triangle' });
+  touch(ctx, out, { freq: 1120, glideTo: 640, glideTime: 0.07, at: at + 0.01, duration: 0.1, peak: 0.032, attack: 0.005, type: 'sine', wet: 0.18 });
+}
+
+function hitHeavy(ctx: AudioContext, out: AudioNode): void {
+  const at = ctx.currentTime + 0.08;
+  // Sub-bass meaty thud + crunchy low-mid drop + metallic slash ring
+  hitImpactNoise(ctx, out, at, 0.17, 560, 0.13);
+  touch(ctx, out, { freq: 150, glideTo: 38, glideTime: 0.16, at, duration: 0.28, peak: 0.17, attack: 0.007, type: 'sine', wet: 0.15 });
+  touch(ctx, out, { freq: 340, glideTo: 82, glideTime: 0.13, at: at + 0.008, duration: 0.21, peak: 0.11, attack: 0.006, type: 'triangle' });
+  touch(ctx, out, {
+    freq: 920, glideTo: 520, glideTime: 0.12, at: at + 0.015, duration: 0.22, peak: 0.038, attack: 0.006, type: 'sine', wet: 0.28,
+    harmonics: [{ ratio: 1.5, peak: 0.016, decay: 0.14 }],
+  });
+}
+
+function hitMulti(ctx: AudioContext, out: AudioNode): void {
+  const base = ctx.currentTime + 0.04;
+  [660, 840, 1080].forEach((freq, i) => {
+    const at = base + i * 0.068;
+    hitImpactNoise(ctx, out, at, 0.075, 480, 0.065);
+    touch(ctx, out, { freq: 210 + i * 24, glideTo: 78, glideTime: 0.06, at, duration: 0.095, peak: 0.075, attack: 0.005, type: 'triangle' });
+    touch(ctx, out, { freq, glideTo: freq * 0.72, glideTime: 0.06, at: at + 0.006, duration: 0.09, peak: 0.034, attack: 0.005, type: 'sine', wet: 0.16 });
+  });
+}
+
+function shieldBreak(ctx: AudioContext, out: AudioNode): void {
+  const at = ctx.currentTime + 0.09;
+  hitImpactNoise(ctx, out, at, 0.22, 580, 0.13);
+  touch(ctx, out, { freq: 132, glideTo: 42, glideTime: 0.18, at, duration: 0.3, peak: 0.15, attack: 0.006, type: 'sine' });
+  [1480, 1860, 1180, 2180].forEach((freq, i) => {
+    touch(ctx, out, {
+      freq, glideTo: freq * 0.62, glideTime: 0.14, at: at + i * 0.026,
+      duration: 0.22, peak: 0.032 - i * 0.004, attack: 0.005, type: 'sine', wet: 0.32,
+    });
+  });
+}
+
+function guardWard(ctx: AudioContext, out: AudioNode): void {
+  const at = ctx.currentTime + 0.02;
+  touch(ctx, out, { freq: 196, glideTo: 130, glideTime: 0.12, at, duration: 0.22, peak: 0.085, attack: 0.008, type: 'triangle', wet: 0.24 });
+  touch(ctx, out, { freq: 392, at: at + 0.02, duration: 0.28, peak: 0.04, attack: 0.008, type: 'sine', wet: 0.32 });
+  touch(ctx, out, { freq: 587, at: at + 0.055, duration: 0.3, peak: 0.03, attack: 0.008, type: 'sine', wet: 0.35 });
+}
+
+function hitPlayer(ctx: AudioContext, out: AudioNode): void {
+  const at = ctx.currentTime + 0.015;
+  hitImpactNoise(ctx, out, at, 0.16, 380, 0.125);
+  touch(ctx, out, { freq: 118, glideTo: 34, glideTime: 0.15, at, duration: 0.25, peak: 0.165, attack: 0.006, type: 'sine', wet: 0.08 });
+  touch(ctx, out, { freq: 215, glideTo: 66, glideTime: 0.12, at: at + 0.008, duration: 0.19, peak: 0.105, attack: 0.006, type: 'triangle' });
+}
+
+function resonanceChime(ctx: AudioContext, out: AudioNode): void {
+  const base = ctx.currentTime + 0.02;
+  [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+    touch(ctx, out, {
+      freq, at: base + i * 0.045, duration: 0.36, peak: 0.036, attack: 0.008, type: 'sine', wet: 0.38,
+      harmonics: [{ ratio: 2, peak: 0.01, decay: 0.16 }],
+    });
+  });
+}
+
 export function playSfx(name: SfxName, speaker?: string): void {
   const bus = getBus();
   if (!bus) return;
@@ -511,6 +595,27 @@ export function playSfx(name: SfxName, speaker?: string): void {
         break;
       case 'battle-exit':
         battleExit(ctx, out);
+        break;
+      case 'hit-light':
+        hitLight(ctx, out);
+        break;
+      case 'hit-heavy':
+        hitHeavy(ctx, out);
+        break;
+      case 'hit-multi':
+        hitMulti(ctx, out);
+        break;
+      case 'hit-player':
+        hitPlayer(ctx, out);
+        break;
+      case 'shield-break':
+        shieldBreak(ctx, out);
+        break;
+      case 'guard':
+        guardWard(ctx, out);
+        break;
+      case 'resonance':
+        resonanceChime(ctx, out);
         break;
       case 'error':
         error(ctx, out);

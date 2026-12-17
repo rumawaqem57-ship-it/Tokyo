@@ -21,7 +21,7 @@ export function getCachedSprite(url: string): HTMLImageElement | null {
   return img?.complete && img.naturalWidth > 0 ? img : null;
 }
 
-export function loadSpriteImage(url: string): Promise<HTMLImageElement> {
+export function loadSpriteImage(url: string, options?: { cors?: boolean }): Promise<HTMLImageElement> {
   const cached = getCachedSprite(url);
   if (cached) return Promise.resolve(cached);
 
@@ -29,7 +29,9 @@ export function loadSpriteImage(url: string): Promise<HTMLImageElement> {
   const inflight = inflightCache.get(key);
   if (inflight) return inflight;
 
-  const origins = SPRITE_MIRRORS.some(origin => url.startsWith(origin))
+  const isJsDelivr = SPRITE_MIRRORS.some(origin => url.startsWith(origin));
+  const useCors = options?.cors ?? isJsDelivr;
+  const origins = isJsDelivr
     ? [preferredOrigin, ...SPRITE_MIRRORS.filter(origin => origin !== preferredOrigin)]
     : [null];
   const request = new Promise<HTMLImageElement>((resolve, reject) => {
@@ -59,7 +61,7 @@ export function loadSpriteImage(url: string): Promise<HTMLImageElement> {
       if (winner || settled) return;
       const img = new Image();
       attempts.push(img);
-      img.crossOrigin = 'anonymous';
+      if (useCors) img.crossOrigin = 'anonymous';
       img.decoding = 'async';
       img.onload = async () => {
         if (winner || settled) return;
@@ -95,6 +97,7 @@ export function warmBattleSprites(activeParty: readonly HeroId[], activeEnemyId?
     ...activeParty.flatMap(id => heroSpriteUrls(HEROINES[id])),
     ENEMY_ASSETS[activeEnemyId ?? 'flower'],
     ...activeParty.flatMap(heroCardArtUrls),
+    ...CARD_ART_URLS.slice(-4),
   ]) {
     void loadSpriteImage(url).catch(() => {});
   }
