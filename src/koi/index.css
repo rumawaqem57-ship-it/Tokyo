@@ -1081,13 +1081,12 @@ textarea:focus-visible,
   align-items: center;
   gap: 8px;
   transition:
-    transform 0.28s var(--ease-out),
     opacity 0.28s ease,
     filter 0.28s ease;
 }
 
 .koi-char.is-active {
-  transform: translateY(-6px) scale(1.02);
+  transform: none;
   opacity: 1;
 }
 
@@ -3412,7 +3411,9 @@ textarea:focus-visible,
 .koi-portrait[data-state="ready"] img,
 .koi-portrait[data-state="ready"] .koi-l2d__canvas,
 .koi-portrait .koi-l2d__canvas[data-ready="true"] { opacity: 1; }
-.koi-portrait .koi-l2d__fallback,
+.koi-portrait .koi-l2d__fallback {
+  animation: none;
+}
 .koi-l2d__css-breathe {
   transform-origin: center 88%;
   animation: koi-l2d-breathe 5.6s ease-in-out infinite;
@@ -3474,10 +3475,10 @@ textarea:focus-visible,
   border: 0;
   backdrop-filter: none;
   transform-origin: center bottom;
-  transition: filter .24s ease, transform .24s var(--ease-out);
+  transition: filter .24s ease;
 }
-.koi-char.is-idle .koi-char__body { filter: brightness(.78) saturate(.8); transform: scale(.96); }
-.koi-char.is-active .koi-char__body { filter: drop-shadow(0 8px 22px rgba(8, 10, 14, 0.45)); transform: scale(1.015); }
+.koi-char.is-idle .koi-char__body { filter: brightness(.78) saturate(.8); transform: none; }
+.koi-char.is-active .koi-char__body { filter: drop-shadow(0 8px 22px rgba(8, 10, 14, 0.45)); transform: none; }
 .koi-char__hud {
   position: absolute;
   left: 50%;

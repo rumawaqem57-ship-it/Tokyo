@@ -56,7 +56,7 @@ export function Portrait({
   emotion,
   trueForm = false,
   active = true,
-  live2d = true,
+  live2d = false,
 }: {
   meta: CharacterMeta;
   emotion?: string;
@@ -134,6 +134,7 @@ export function Portrait({
             src={src}
             alt={meta.name}
             decoding="async"
+            draggable={false}
             onLoad={() => setState('ready')}
             onError={handleError}
           />
@@ -181,7 +182,7 @@ export default function CharacterStage({ cast, battleParty }: Props) {
             style={{ '--partner-accent': member.meta.color } as CSSProperties}
           >
             <div className="koi-char__body">
-              <Portrait meta={member.meta} emotion={member.emotion} trueForm={Boolean(partner)} active={member.active} />
+              <Portrait meta={member.meta} emotion={member.emotion} trueForm={Boolean(partner)} active={member.active} live2d={false} />
             </div>
             {partner && (
               <div className="koi-char__hud">
