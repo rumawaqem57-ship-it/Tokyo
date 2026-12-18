@@ -1,7 +1,7 @@
 ﻿import { ENEMY_PROFILES, resolveEnemyIdByName } from './combat-engine.generated.mjs';
 import type { EnemyId, EnemyProfile } from './combat-engine.d.ts';
 
-const ENEMY_CDN = 'https://testingcf.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@37ccc54/assets/enemies/';
+const ENEMY_CDN = 'https://cdn.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@37ccc54/assets/enemies/';
 export const ENEMY_ASSETS = {
   street: ENEMY_CDN + 'street.webp',
   flower: ENEMY_CDN + 'flower.webp',

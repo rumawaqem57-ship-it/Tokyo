@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { HEROINES, portraitFor, type CharacterMeta, type HeroId } from './characters';
-import { SPRITE_MIRRORS } from '../battle/spritePreloader';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { portraitFor, type CharacterMeta, type HeroId } from './characters';
+import { getCachedSprite, loadSpriteImage, warmInitialAssets } from '../battle/spritePreloader';
 import type { HeroineState } from '../game/mvuState';
 import { COMBAT_RULES as RULES } from '../battle/combat-engine.generated.mjs';
 import Live2DSprite from '../components/Live2DSprite';
@@ -17,40 +17,6 @@ interface Props {
   battleParty?: Readonly<Partial<Record<HeroId, HeroineState>>>;
 }
 
-function buildPortraitCandidates(primary: string, fallback: string, live2d: boolean): string[] {
-  if (live2d) return primary === fallback ? [primary] : [primary, fallback];
-  const out: string[] = [];
-  const pushWithMirrors = (url: string) => {
-    if (!url) return;
-    const matched = SPRITE_MIRRORS.find(origin => url.startsWith(origin));
-    if (matched) {
-      const rest = url.slice(matched.length);
-      for (const mirror of SPRITE_MIRRORS) {
-        const candidate = mirror + rest;
-        if (!out.includes(candidate)) out.push(candidate);
-      }
-      return;
-    }
-    if (!out.includes(url)) out.push(url);
-  };
-  pushWithMirrors(primary);
-  if (fallback !== primary) pushWithMirrors(fallback);
-  return out;
-}
-
-let preloaded = false;
-function preloadPortraits() {
-  if (preloaded || typeof Image === 'undefined') return;
-  preloaded = true;
-  for (const hero of Object.values(HEROINES)) {
-    for (const url of [hero.portrait, hero.truePortrait]) {
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = url;
-    }
-  }
-}
-
 export function Portrait({
   meta,
   emotion,
@@ -65,54 +31,112 @@ export function Portrait({
   live2d?: boolean;
 }) {
   const targetSrc = portraitFor(meta, emotion, { trueForm });
-  const candidates = useMemo(
-    () => buildPortraitCandidates(targetSrc, meta.portrait, live2d),
-    [targetSrc, meta.portrait, live2d],
-  );
-  const [candidateIdx, setCandidateIdx] = useState(0);
-  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
-  const prevNameRef = useRef(meta.name);
-  const imgRef = useRef<HTMLImageElement | null>(null);
-  const src = candidates[candidateIdx] ?? targetSrc;
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(() => {
+    if (live2d) return targetSrc;
+    const cached = getCachedSprite(targetSrc);
+    return cached ? (cached.currentSrc || cached.src) : null;
+  });
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>(() => {
+    if (live2d) return 'loading';
+    return getCachedSprite(targetSrc) ? 'ready' : 'loading';
+  });
+  const [showSpinner, setShowSpinner] = useState(false);
+  const [retrySeq, setRetrySeq] = useState(0);
+  const prevHeroRef = useRef(meta.name);
 
   useEffect(() => {
-    preloadPortraits();
-    setCandidateIdx(0);
-    const changedHero = prevNameRef.current !== meta.name;
-    prevNameRef.current = meta.name;
-    const node = imgRef.current;
-    if (!live2d && node && node.complete && node.naturalWidth > 0 && node.src === candidates[0]) {
+    warmInitialAssets();
+  }, []);
+
+  useEffect(() => {
+    if (live2d) {
+      setResolvedSrc(targetSrc);
+      return;
+    }
+
+    const changedHero = prevHeroRef.current !== meta.name;
+    prevHeroRef.current = meta.name;
+
+    const cached = getCachedSprite(targetSrc);
+    if (cached) {
+      setResolvedSrc(cached.currentSrc || cached.src);
       setState('ready');
-    } else if (changedHero) {
+      setShowSpinner(false);
+      return;
+    }
+
+    // 切换不同角色时清空旧立绘进入加载态；同角色换表情保留上一张防止闪烁
+    if (changedHero) {
+      setResolvedSrc(null);
       setState('loading');
-    } else {
-      setState(prev => (prev === 'failed' ? 'loading' : prev));
+    } else if (state === 'failed') {
+      setState('loading');
     }
-  }, [candidates, meta.name, live2d]);
 
-  useEffect(() => {
-    if (live2d) return;
-    const node = imgRef.current;
-    if (node && node.complete && node.naturalWidth > 0) {
-      setState('ready');
-    }
-  }, [src, live2d]);
+    let cancelled = false;
+    const hintTimer = window.setTimeout(() => {
+      if (!cancelled) setShowSpinner(true);
+    }, 280);
 
-  const handleError = () => {
-    if (candidateIdx + 1 < candidates.length) {
-      setCandidateIdx(candidateIdx + 1);
-    } else {
-      setState('failed');
-    }
-  };
+    const loadWithFallback = async () => {
+      try {
+        return await loadSpriteImage(targetSrc, { cors: false });
+      } catch {
+        if (targetSrc !== meta.portrait) {
+          return await loadSpriteImage(meta.portrait, { cors: false });
+        }
+        throw new Error('portrait failed');
+      }
+    };
+
+    void loadWithFallback().then(
+      img => {
+        if (cancelled) return;
+        window.clearTimeout(hintTimer);
+        setResolvedSrc(img.currentSrc || img.src);
+        setState('ready');
+        setShowSpinner(false);
+      },
+      () => {
+        if (cancelled) return;
+        window.clearTimeout(hintTimer);
+        setShowSpinner(false);
+        setState(prev => (prev === 'ready' ? prev : 'failed'));
+      },
+    );
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(hintTimer);
+    };
+  }, [targetSrc, meta.name, meta.portrait, live2d, retrySeq]);
 
   return (
     <div className="koi-portrait" data-state={state} style={{ '--portrait-accent': meta.color } as CSSProperties}>
-      {state !== 'ready' && <span className="koi-portrait__initial" aria-hidden>{meta.initial}</span>}
+      {state === 'loading' && showSpinner && (
+        <div className="koi-portrait__loading" role="status" aria-live="polite">
+          <span className="koi-portrait__dot" aria-hidden />
+          <span>{meta.name} · 立绘载入中…</span>
+        </div>
+      )}
+      {state === 'failed' && (
+        <button
+          type="button"
+          className="koi-portrait__retry"
+          onClick={event => {
+            event.stopPropagation();
+            setState('loading');
+            setShowSpinner(true);
+            setRetrySeq(v => v + 1);
+          }}
+        >
+          {meta.name} 立绘加载超时 · 点此重试
+        </button>
+      )}
       {state !== 'failed' && (
         live2d ? (
           <Live2DSprite
-            src={src}
+            src={resolvedSrc ?? targetSrc}
             alt={meta.name}
             mode="vn-front"
             active={active}
@@ -121,23 +145,17 @@ export function Portrait({
             alignX={0.5}
             scale={1}
             onReady={() => setState('ready')}
-            onError={handleError}
+            onError={() => setState('failed')}
           />
         ) : (
-          <img
-            ref={node => {
-              imgRef.current = node;
-              if (node && node.complete && node.naturalWidth > 0) {
-                setState(prev => (prev === 'ready' ? prev : 'ready'));
-              }
-            }}
-            src={src}
-            alt={meta.name}
-            decoding="async"
-            draggable={false}
-            onLoad={() => setState('ready')}
-            onError={handleError}
-          />
+          resolvedSrc && (
+            <img
+              src={resolvedSrc}
+              alt={meta.name}
+              decoding="async"
+              draggable={false}
+            />
+          )
         )
       )}
     </div>

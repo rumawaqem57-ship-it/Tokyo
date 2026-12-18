@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import SettingsPanel from './components/SettingsPanel';
 import GalleryPanel from './components/GalleryPanel';
 import { TITLE_BG } from './titleAssets';
+import { getCachedSprite, loadSpriteImage, warmInitialAssets } from './battle/spritePreloader';
 import { playSfx, unlockAudio } from './audio';
 import type { KoiSettings } from './settings';
 
@@ -39,6 +40,23 @@ export default function TitleScreen({
 }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
+  const [bgSrc, setBgSrc] = useState<string | null>(() => {
+    const cached = getCachedSprite(TITLE_BG);
+    return cached ? (cached.currentSrc || cached.src) : null;
+  });
+
+  useEffect(() => {
+    warmInitialAssets();
+    if (bgSrc) return;
+    let cancelled = false;
+    void loadSpriteImage(TITLE_BG, { cors: false }).then(
+      img => {
+        if (!cancelled) setBgSrc(img.currentSrc || img.src);
+      },
+      () => {},
+    );
+    return () => { cancelled = true; };
+  }, [bgSrc]);
 
   useEffect(() => {
     if (!settingsOpen && !galleryOpen) return;
@@ -83,7 +101,11 @@ export default function TitleScreen({
 
   return (
     <main className="koi-title is-ready">
-      <div className="koi-title__bg" style={{ backgroundImage: `url(${TITLE_BG})` }} aria-hidden />
+      <div
+        className={`koi-title__bg ${bgSrc ? 'is-loaded' : ''}`}
+        style={bgSrc ? { backgroundImage: `url(${bgSrc})` } : undefined}
+        aria-hidden
+      />
       <div className="koi-title__scrim" aria-hidden />
       <div className="koi-title__dots" aria-hidden />
 
@@ -126,7 +148,7 @@ export default function TitleScreen({
 
       <footer className="koi-title__foot">
         <span className="koi-title__status">
-          {hasProgress ? `当前进度 · 第 ${progressLabel} 句` : '准备就绪'}
+          {!bgSrc ? '正在载入画面…' : hasProgress ? `当前进度 · 第 ${progressLabel} 句` : '准备就绪'}
         </span>
         <span className="koi-title__mode-tag">
           {settings.theme === 'dark' ? '深色终端' : '浅色画廊'}

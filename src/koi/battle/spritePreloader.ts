@@ -1,15 +1,18 @@
-import { HEROINES, type HeroId } from '../playback/characters';
+import { HEROINES, portraitFor, type HeroId } from '../playback/characters';
 import type { EnemyId } from './combat-engine.d.ts';
 import { CARD_ART_URLS, heroCardArtUrls } from './cardAssets';
 import { ENEMY_ASSETS } from './enemyAssets';
+import { LOCATION_IMAGES } from '../playback/locationImages';
+import { TITLE_BG } from '../titleAssets';
 
-export const SPRITE_MIRRORS = ['https://testingcf.jsdelivr.net/', 'https://fastly.jsdelivr.net/', 'https://cdn.jsdelivr.net/'];
-const MIRROR_DELAYS = [0, 1600, 3400];
+export const SPRITE_MIRRORS = ['https://cdn.jsdelivr.net/', 'https://fastly.jsdelivr.net/', 'https://testingcf.jsdelivr.net/'];
+const MIRROR_DELAYS = [0, 1200, 2600];
 let preferredOrigin = SPRITE_MIRRORS[0];
 
 const decodedCache = new Map<string, HTMLImageElement>();
 const inflightCache = new Map<string, Promise<HTMLImageElement>>();
 let backgroundScheduled = false;
+let initialWarmScheduled = false;
 
 function spriteKey(url: string): string {
   const origin = SPRITE_MIRRORS.find(mirror => url.startsWith(mirror));
@@ -19,6 +22,13 @@ function spriteKey(url: string): string {
 export function getCachedSprite(url: string): HTMLImageElement | null {
   const img = decodedCache.get(spriteKey(url));
   return img?.complete && img.naturalWidth > 0 ? img : null;
+}
+
+export function getPreferredSpriteUrl(url: string): string {
+  const cached = getCachedSprite(url);
+  if (cached?.currentSrc || cached?.src) return cached.currentSrc || cached.src;
+  const origin = SPRITE_MIRRORS.find(mirror => url.startsWith(mirror));
+  return origin ? preferredOrigin + url.slice(origin.length) : url;
 }
 
 export function loadSpriteImage(url: string, options?: { cors?: boolean }): Promise<HTMLImageElement> {
@@ -117,4 +127,58 @@ export function warmBattleSprites(activeParty: readonly HeroId[], activeEnemyId?
   };
   if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(warmAll);
   else window.setTimeout(warmAll, 250);
+}
+
+/** 标题页与开场黄金窗口静默预热：优先拉首幕场景与主角立绘，再低并发预热常用图。 */
+export function warmInitialAssets(extraUrls: readonly string[] = []): void {
+  if (typeof Image === 'undefined') return;
+
+  for (const url of extraUrls) {
+    if (url) void loadSpriteImage(url, { cors: false }).catch(() => {});
+  }
+
+  if (initialWarmScheduled) return;
+  initialWarmScheduled = true;
+
+  const firstScene = LOCATION_IMAGES['暮川事务所/一楼事务所'];
+  const priorityUrls = [
+    TITLE_BG,
+    firstScene?.day,
+    firstScene?.night,
+    HEROINES.林栖.portrait,
+    portraitFor(HEROINES.林栖, '害怕'),
+    portraitFor(HEROINES.林栖, '惊讶'),
+    HEROINES.谢霜序.portrait,
+    portraitFor(HEROINES.谢霜序, '伤心'),
+  ].filter((u): u is string => Boolean(u));
+
+  for (const url of priorityUrls) {
+    void loadSpriteImage(url, { cors: false }).catch(() => {});
+  }
+
+  const secondaryUrls = [
+    HEROINES.温绫.portrait,
+    HEROINES.姜眠.portrait,
+    HEROINES.江晚照.portrait,
+    ...Object.values(HEROINES).map(h => h.avatar),
+    LOCATION_IMAGES['商店街/街道']?.day,
+    LOCATION_IMAGES['商店街/城西旧花店']?.day,
+    LOCATION_IMAGES['商店街/城西旧花店']?.night,
+    LOCATION_IMAGES['温绫的咖啡馆/吧台']?.day,
+  ].filter((u): u is string => Boolean(u));
+
+  const warmSecondary = () => {
+    const queue = [...secondaryUrls];
+    const worker = async () => {
+      let next: string | undefined;
+      while ((next = queue.shift()) !== undefined) {
+        if (getCachedSprite(next)) continue;
+        await loadSpriteImage(next, { cors: false }).catch(() => {});
+      }
+    };
+    for (let i = 0; i < 2; i += 1) void worker();
+  };
+
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(warmSecondary);
+  else window.setTimeout(warmSecondary, 450);
 }

@@ -9,7 +9,7 @@ import { DEFAULT_STAT_DATA, readMvuFloor, resolveStatDataMacros, useMvuStatData,
 import { COMBAT_RULES, ENEMIES, ENEMY_PROFILES, chooseEpiphany, createBattleState, resolveTurn } from '../battle/combat-engine.generated.mjs';
 import type { BattleAction, BattleState, EnemyId, EpiphanyBranchId, RegularCardId } from '../battle/combat-engine.d.ts';
 import { battleStateFromStatData, demoStatData, DEMO_LOCATION, DEMO_PARTY, identifyEnemy, makeDemoBattle, readTurn, splitCombatIntent, tacticalPromptForDisplay } from '../battle/skillDeck';
-import { warmBattleSprites } from '../battle/spritePreloader';
+import { loadSpriteImage, warmBattleSprites, warmInitialAssets } from '../battle/spritePreloader';
 import CombatTopBar from '../components/CombatTopBar';
 import EnemyStage from '../components/EnemyStage';
 import BattleForeground from '../components/BattleForeground';
@@ -729,11 +729,15 @@ export default function Playback({
     if (!nextLocation) return;
     const next = imagesFor(nextLocation, playerName);
     for (const url of [next.day, next.night]) {
-      if (!url) continue;
-      const img = new Image();
-      img.src = url;
+      if (url) void loadSpriteImage(url, { cors: false }).catch(() => {});
     }
   }, [index, lines, playerName, inTransition]);
+
+  useEffect(() => {
+    const curLoc = lines[0]?.location;
+    const imgs = curLoc ? imagesFor(curLoc, playerName) : null;
+    warmInitialAssets(imgs ? [imgs.day, imgs.night].filter((u): u is string => Boolean(u)) : []);
+  }, [lines, playerName]);
 
   const presetOptionsEnabled = usePresetOptionsEnabled(engine.available);
   const options = useMemo(

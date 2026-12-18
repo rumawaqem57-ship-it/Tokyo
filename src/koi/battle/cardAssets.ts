@@ -1,6 +1,7 @@
 import type { BattleCard, CardId, HeroId, RitualCardId } from './combat-engine.d.ts';
 
-const CARD_ART_CDN = 'https://testingcf.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@f7a0fa1/assets/cards/';
+const CARD_ART_CDN = 'https://cdn.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@f7a0fa1/assets/cards/';
+const SPECIAL_CARD_CDN = 'https://cdn.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@319d49a/assets/cards/';
 
 const CARD_IDS_BY_HERO = {
   林栖: ['warmTea', 'goldenWard', 'bellPrayer', 'wardBanner', 'fortuneRitual', 'fortuneLantern', 'teaDivination', 'luckySlip'],
@@ -19,10 +20,10 @@ const RITUAL_ART_BY_HERO = {
 } satisfies Record<HeroId, RitualCardId>;
 
 const SPECIAL_CARD_URLS = {
-  tacticFocus: 'https://telegraph-image-c54.pages.dev/file/AgACAgUAAyEGAAMBBRAKogACAXZrIz9JU7S_xMeEzZxaEEcfT3H5LgACNBNrG9Y-IFW2uQg2C8YVcAEAAwIAA3gAAz0E.webp',
-  tacticWard: 'https://telegraph-image-c54.pages.dev/file/AgACAgUAAyEGAAMBBRAKogACAXdrIz964JsffMr0ufUV9EWnHlY6BwACNRNrG9Y-IFVHRHVIZC5uLwEAAwIAA3gAAz0E.webp',
-  tacticDraw: 'https://telegraph-image-c54.pages.dev/file/AgACAgUAAyEGAAMBBRAKogACAXhrIz-robIrxmh7XNdZU-67AAHwlhcAAjYTaxvWPiBVxKFmBLNLXp8BAAMCAAN4AAM9BA.webp',
-  erosionSpike: 'https://telegraph-image-c54.pages.dev/file/AgACAgUAAyEGAAMBBRAKogACAXlrIz_cBCOustjNy4Ri4IdPl85F1gACNxNrG9Y-IFUauFsYLlTIMQEAAwIAA3gAAz0E.webp',
+  tacticFocus: SPECIAL_CARD_CDN + 'starBreak.webp',
+  tacticWard: SPECIAL_CARD_CDN + 'starGuard.webp',
+  tacticDraw: SPECIAL_CARD_CDN + 'starArcane.webp',
+  erosionSpike: SPECIAL_CARD_CDN + 'erosionSpike.webp',
 } as const;
 
 const REUSED_ART = {

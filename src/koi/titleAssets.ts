@@ -1,3 +1,3 @@
-// 标题页背景（用户图床直链）。换图只改这一处。
+// 标题页背景（WebP 轻量资源，走 jsDelivr 多镜像竞速）。换图只改这一处。
 export const TITLE_BG =
-  'https://telegraph-image-c54.pages.dev/file/AgACAgUAAyEGAAMBBRAKogADGmrYk-lrH1V1y0mHoPbFNPzqyKepAAJSFWsbC23IVr8w__1aWlqDAQADAgADdwADPQQ.png';
+  'https://cdn.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@main/assets/scenes/title.webp';

@@ -203,7 +203,7 @@ textarea:focus-visible,
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #0b0d11;
+  background: radial-gradient(circle at 72% 38%, #1e2432 0%, #10141c 56%, #090b10 100%);
 }
 
 .koi-title__bg {
@@ -212,8 +212,12 @@ textarea:focus-visible,
   z-index: 0;
   background-size: cover;
   background-position: 62% center;
-  transform: scale(1);
-  animation: koi-bg-settle 0.72s var(--ease-out) both;
+  opacity: 0;
+  transition: opacity 0.42s var(--ease-out);
+}
+
+.koi-title__bg.is-loaded {
+  opacity: 1;
 }
 
 .koi-title__scrim {
@@ -878,7 +882,41 @@ textarea:focus-visible,
   inset: 0;
   background-size: cover;
   background-position: center;
-  animation: koi-fade-in 0.45s var(--ease-out) both;
+}
+
+.koi-bg__layer--prev {
+  opacity: 1;
+}
+
+.koi-bg__layer.is-ready {
+  animation: koi-fade-in 0.36s var(--ease-out) both;
+}
+
+.koi-bg__loading {
+  position: absolute;
+  left: 14px;
+  bottom: 224px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(12, 14, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(244, 245, 248, 0.86);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  animation: koi-fade-in 0.2s ease both;
+}
+
+.koi-bg__loading i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--koi-accent);
+  animation: koi-auto-pulse 1.2s ease-in-out infinite;
 }
 
 .koi-bg__tint {
@@ -3422,15 +3460,39 @@ textarea:focus-visible,
   0%, 100% { transform: translateY(0) scale(1, 1); }
   50% { transform: translateY(-3px) scale(1.008, 1.012); }
 }
-.koi-portrait__initial {
-  display: grid;
-  place-items: center;
-  width: min(72%, 150px);
-  aspect-ratio: 3 / 4;
-  border: 1px solid var(--portrait-accent);
-  background: color-mix(in srgb, var(--portrait-accent) 78%, var(--koi-stage-solid));
-  color: var(--koi-stage-text);
-  font: 700 clamp(28px, 6vw, 72px) / 1 var(--font-serif);
+.koi-portrait__loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(12, 14, 20, 0.72);
+  color: rgba(244, 245, 248, 0.88);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  animation: koi-fade-in 0.2s ease both;
+}
+.koi-portrait__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--portrait-accent, var(--koi-accent));
+  animation: koi-auto-pulse 1.2s ease-in-out infinite;
+}
+.koi-portrait__retry {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(16, 18, 24, 0.86);
+  color: #f5f7fa;
+  font-size: 11.5px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.koi-portrait__retry:hover {
+  border-color: var(--portrait-accent, var(--koi-accent));
 }
 .koi-stage {
   min-width: 0;
