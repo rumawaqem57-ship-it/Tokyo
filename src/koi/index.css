@@ -8101,6 +8101,7 @@ html, body, #root { height: 100dvh; }
 :root[data-layout="md"] .koi-skill-slot { flex: 0 0 var(--deck-card-size); width: var(--deck-card-size); }
 
 /* 小屏（sm：≤ 600px，手机竖屏 / 窄侧栏 / 手动手机框） */
+:root[data-layout="sm"] .koi-title__bg { background-position: 78% 18%; }
 :root[data-layout="sm"] .koi-title__name {
   top: calc(44px + var(--safe-top));
   left: calc(20px + var(--safe-left));
