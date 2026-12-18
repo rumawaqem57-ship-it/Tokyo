@@ -1,4 +1,4 @@
-// V6.2 守境战法
+// V7.0 守境构筑战法
 function freezeTree(value) {
   if (value && typeof value === "object") {
     Object.values(value).forEach(freezeTree);
@@ -8,8 +8,8 @@ function freezeTree(value) {
 }
 
 export const COMBAT_RULES = freezeTree({
-  maxHp: 100, maxMp: 30, openingMpFloor: 12, roundMp: 12,
-  slots: 4, maxMergedCards: 1, ritualCost: 12, tuningCost: 4, retreatCost: 12,
+  maxHp: 100, maxMp: 30, openingMpFloor: 14, roundMp: 12,
+  slots: 6, handLimit: 8, ritualCost: 12, tuningCost: 4, retreatCost: 12,
   synergyMp: 2, maxPassion: 5,
   damageDivisor: 4, shieldPenalty: 1, breakBonus: 1, exposedBonus: 2, weaknessDamage: 4, weaknessShield: 1,
   fortuneDamage: 10, fortuneShield: 1, maxFrost: 6, freezeThreshold: 5, frostDamage: 4,
@@ -17,11 +17,10 @@ export const COMBAT_RULES = freezeTree({
   criticalErosion: 100, erosionWarning: 80, charmErosion: 65,
   mirrorFavor: 70, mirrorErosion: 40, rampageErosion: 60, rampageHp: 25, rampageMp: 12,
   awakeningSafeErosion: 60, awakeningDiscount: 2, awakeningMp: 3, awakeningPassion: 2,
-  strainCardHpCost: 8, strainCardCleanse: 25, strainCardAttack: 16, strainCardShield: 1,
+  breakdownHpLock: 15, breakdownCleanse: 15, breakdownCardHpCost: 4,
   rest: { mp: 20, erosion: 25 },
 });
 export const TUNING_ACTIONS = freezeTree({
-  catalyze: { name: "催化合星", cost: COMBAT_RULES.tuningCost },
   inspire: { name: "渡灵激昂", cost: COMBAT_RULES.tuningCost },
   purify: { name: "净浊定心", cost: COMBAT_RULES.tuningCost },
 });
@@ -42,7 +41,7 @@ function ritual(id, name, effects) {
   return { id, name, effects, cost: COMBAT_RULES.ritualCost };
 }
 
-export const HEROES = freezeTree({
+const BASE_HEROES = freezeTree({
   林栖: {
     name: "林栖", weakness: "福运", favor: 80, erosion: 5,
     cards: {
@@ -56,7 +55,7 @@ export const HEROES = freezeTree({
         { attack: 0, shield: 0, mp: 3, nextTeammateDiscount: 3, block: 6 },
         { mp: 5, nextTeammateDiscount: 4, block: 11 }),
       wardBanner: regular("镇宅金幡", 9,
-        { attack: 18, shield: 2, consumeFortune: true },
+        { attack: 21, shield: 2, consumeFortune: true },
         { attack: 26, shield: 3, block: 5 }),
     },
     ritual: ritual("fortuneRitual", "座敷福运·万邪不侵",
@@ -107,13 +106,13 @@ export const HEROES = freezeTree({
         { attack: 9, shield: 0, multiHit: true, block: 7, generate: { cardId: "catClaw", count: 1 }, selfErosion: 1 },
         { attack: 15, shield: 1, block: 11, selfErosion: 2 }),
       twinClaw: regular("双尾疾抓", 6,
-        { attack: 16, shield: 1, multiHit: true, comboDamage: 6, pursuit: { attack: 7, shield: 0 }, selfErosion: 2 },
+        { attack: 16, shield: 1, multiHit: true, comboDamage: 4, pursuit: { attack: 7, shield: 0 }, selfErosion: 2 },
         { attack: 21, shield: 2, pursuit: { attack: 8, shield: 1 }, selfErosion: 3 }),
       disarm: regular("影步破械", 6,
         { attack: 15, shield: 2, deviceDamage: 2, deviceErosionReduction: 0.5, selfErosion: 1 },
         { attack: 24, shield: 3, block: 6, selfErosion: 2 }),
       phantomFlurry: regular("绝影乱舞", 9,
-        { attack: 18, shield: 2, multiHit: true, comboDamage: 9, consumeCombo: true, selfErosion: 4 },
+        { attack: 18, shield: 2, multiHit: true, comboDamage: 6, consumeCombo: true, selfErosion: 4 },
         { attack: 26, shield: 3, selfErosion: 6 }),
     },
     ritual: ritual("twinSoul", "百年猫又·双尾裂魂斩",
@@ -146,7 +145,7 @@ const EPHEMERAL_CARDS = freezeTree({
 });
 export const ENEMIES = freezeTree({
   street: {
-    name: "街头秽鬼", worldbookNumber: 30, hp: 200, shield: 2, soloHp: 90, soloShield: 2,
+    actionMax: 4, name: "街头秽鬼", worldbookNumber: 30, hp: 254, shield: 2, soloHp: 104, soloShield: 2,
     weaknesses: ["极寒", "极速"], ruleLock: false,
     intents: [
       { name: "扑咬", type: "attack", damage: 15 },
@@ -155,52 +154,54 @@ export const ENEMIES = freezeTree({
     ],
   },
   flower: {
-    name: "花境执念·白桔梗花灵", worldbookNumber: 31, hp: 210, shield: 3, soloHp: 165, soloShield: 3,
+    actionMax: 4, name: "花境执念·白桔梗花灵", worldbookNumber: 31, hp: 427, shield: 3, soloHp: 218, soloShield: 3,
     weaknesses: ["福运", "极寒"], ruleLock: true, lockedShieldRegen: 1,
     taboo: { name: "荆棘反噬", damage: 25, erosion: 20, restoreAll: true },
     intents: [
-      { name: "花压", type: "attack", damage: 20, erosion: 4 },
+      { name: "花压", type: "attack", damage: 25, erosion: 9 },
       { name: "养根", type: "restore", damage: 12, shield: 1 },
-      { name: "花雾", type: "attack", damage: 24, erosion: 8 },
+      { name: "花雾", type: "attack", damage: 29, erosion: 13 },
     ],
   },
   platform: {
-    name: "巡轨执念·末班报站灵", worldbookNumber: 32, hp: 240, shield: 3, soloHp: 185, soloShield: 3,
+    actionMax: 4, name: "巡轨执念·末班报站灵", worldbookNumber: 32, hp: 345, shield: 3, soloHp: 195, soloShield: 3,
     weaknesses: ["丝缚", "破魔"], ruleLock: true,
     periodicDamage: { firstTurn: 2, every: 3, damage: 6 },
     taboo: { name: "规则点名", damage: 30, erosion: 20 },
     intents: [
-      { name: "追车", type: "attack", damage: 23 },
+      { name: "追车", type: "attack", damage: 27 },
       { name: "点名蓄力", type: "charge", damage: 10, erosion: 3 },
-      { name: "封站释放", type: "release", damage: 32, erosion: 11, uncharged: { damage: 15, erosion: 4 } },
+      { name: "封站释放", type: "release", damage: 37, erosion: 16, uncharged: { damage: 15, erosion: 4 } },
     ],
   },
   mirror: {
-    name: "映影执念·镜廊替身", worldbookNumber: 33, hp: 240, shield: 4, soloHp: 195, soloShield: 4,
-    weaknesses: ["福运", "极速"], ruleLock: true, reflection: { threshold: 24, damage: 5 },
+    actionMax: 5, name: "映影执念·镜廊替身", worldbookNumber: 33, hp: 339, shield: 4, soloHp: 205, soloShield: 4,
+    weaknesses: ["福运", "极速"], ruleLock: true, reflection: { threshold: 24, damage: 6 },
     taboo: { name: "碎镜反噬", damage: 20, erosion: 20, target: "江晚照" },
     intents: [
-      { name: "拟身", type: "attack", damage: 25, erosion: 4 },
+      { name: "拟身", type: "attack", damage: 29, erosion: 8 },
       { name: "照影", type: "attack", damage: 18, erosion: 10 },
       { name: "镜缝", type: "restore", damage: 15, shield: 1 },
     ],
   },
   high: {
-    name: "高位狂化恶妖", worldbookNumber: 34, hp: 500, shield: 5, soloHp: 360, soloShield: 4,
+    actionMax: 4, name: "高位狂化恶妖", worldbookNumber: 34, hp: 740, shield: 5, soloHp: 400, soloShield: 4,
+    trioHpFactor: 1.30,
     weaknesses: ["极寒", "破魔"], ruleLock: true,
     taboo: { name: "引浊铁桩反伤", damage: 30, erosion: 15 },
     intents: [
       { name: "崩裂起势", type: "charge", damage: 13, erosion: 5 },
-      { name: "崩裂释放", type: "release", damage: 48, erosion: 23, uncharged: { damage: 21, erosion: 7 } },
+      { name: "崩裂释放", type: "release", damage: 55, erosion: 26, uncharged: { damage: 21, erosion: 7 } },
       { name: "浊气咆哮", type: "restore", damage: 22, erosion: 8, shield: 2 },
-      { name: "裂地", type: "attack", damage: 34, erosion: 9 },
+      { name: "裂地", type: "attack", damage: 37, erosion: 14 },
     ],
   },
   hunter: {
-    name: "灰烬退魔师猎手", worldbookNumber: 35, hp: 260, shield: 4, soloHp: 205, soloShield: 4,
+    actionMax: 4, name: "灰烬退魔师猎手", worldbookNumber: 35, hp: 506, shield: 4, soloHp: 232, soloShield: 4,
+    trioHpFactor: 1.30,
     weaknesses: ["丝缚", "极速"], ruleLock: false,
     intents: [
-      { name: "封妖铁索", type: "device", damage: 26, erosion: 20 },
+      { name: "封妖铁索", type: "device", damage: 29, erosion: 23 },
       { name: "引浊钉桩", type: "device", damage: 29, erosion: 16 },
       { name: "燃魂盐弹", type: "attack", damage: 31, erosion: 4 },
     ],
@@ -262,43 +263,233 @@ export const SEAL_LABELS = freezeTree({ break: "破", guard: "守", arcane: "秘
 export const AWAKENED_CARD_BY_HERO = freezeTree({
   林栖: "wardBanner", 谢霜序: "shatterLance", 温绫: "webConstrict", 姜眠: "phantomFlurry", 江晚照: "heavyCleave",
 });
-const SEALS_BY_CARD = freezeTree({
-  wardBanner: "break", frostSpike: "break", shatterLance: "break", blizzard: "break",
-  webConstrict: "break", silkLure: "break", twinClaw: "break", disarm: "break",
-  phantomFlurry: "break", afterimageClaw: "break", twinSoul: "break",
-  bloodBlade: "break", heavyCleave: "break", bloodPactBlade: "break", hannyaRitual: "break",
-  warmTea: "guard", goldenWard: "guard", fortuneRitual: "guard", frostWard: "guard",
-  frostMirror: "guard", silkCounter: "guard", shadowBind: "guard", quellFlame: "guard", ogreMight: "guard",
-  bellPrayer: "arcane", fortuneLantern: "arcane", luckySlip: "arcane", frostTouch: "arcane",
-  darkThread: "arcane", webRitual: "arcane", shadowStep: "arcane", catClaw: "arcane",
+export const TACTIC_CARDS = freezeTree({
+  tacticDraw: { name: "引灵觅策", cost: 2, swift: true, exhaust: true, effects: { attack: 0, shield: 0, draw: 2 } },
+  tacticFocus: { name: "凝神调息", cost: 0, swift: true, exhaust: true, effects: { attack: 0, shield: 0, draw: 1, discount: 3 } },
+  tacticWard: { name: "定境护幕", cost: 2, swift: true, exhaust: true, effects: { attack: 0, shield: 0, block: 12, delay: 1 } },
 });
-const FUSION_CARD_BY_SEAL = freezeTree({ break: "starBreak", guard: "starGuard", arcane: "starArcane" });
 const SPECIAL_CARDS = freezeTree({
-  starBreak: { name: "星耀·破军", cost: 0, stars: 2, isFusion: true,
-    effects: { attack: 26, shield: 2, exposed: 1, shredShell: true } },
-  starGuard: { name: "星耀·镇境", cost: 0, stars: 2, isFusion: true,
-    effects: { attack: 0, shield: 0, block: 22, heal: 8, teamCleanse: 12, weak: true } },
-  starArcane: { name: "星耀·通玄", cost: 0, stars: 2, isFusion: true,
-    effects: { attack: 16, shield: 1, mp: 6, passion: 1 } },
-  erosionSpike: { name: "浊念反噬", cost: 0, stars: null, corrupted: true,
-    effects: { attack: R.strainCardAttack, shield: R.strainCardShield, shredShell: true,
-      hpCost: R.strainCardHpCost, selfErosion: -R.strainCardCleanse } },
+  erosionSpike: { name: "浊念妄执", cost: 0, swift: true, exhaust: true, ethereal: true, corrupted: true,
+    effects: { attack: 0, shield: 0, hpCost: R.breakdownCardHpCost, selfErosion: -14 } },
 });
-const ARCANE_EFFECTS_BY_HERO = freezeTree({
-  林栖: { fortune: true, generate: { cardId: "luckySlip", count: 1 } },
-  谢霜序: { frost: 3 },
-  温绫: { thread: 1, exposed: 1 },
-  姜眠: { multiHit: true, generate: { cardId: "catClaw", count: 1 } },
-  江晚照: { selfErosion: -12, block: 10 },
+const SWIFT_CARDS = new Set([
+  "warmTea", "bellPrayer", "teaDivination", "frostTouch", "rimeFlash", "darkThread", "silkWeave",
+  "shadowStep", "nightPounce", "quellFlame", "cinderOath",
+]);
+const HERO_ORDER = Object.keys(BASE_HEROES);
+export const DEFAULT_FIXED_CARD_BY_HERO = freezeTree({
+  林栖: "warmTea", 谢霜序: "frostTouch", 温绫: "darkThread", 姜眠: "shadowStep", 江晚照: "quellFlame",
 });
-// This order also breaks hunter focus ties and assigns 镇魂纹 charges on a team hit.
-const HERO_ORDER = Object.keys(HEROES);
 const clamp = (value, max, fallback = 0) =>
   Math.min(max, Math.max(0, Number.isFinite(value) ? Math.trunc(value) : fallback));
 const partyMap = (party, value) => Object.fromEntries(party.map(id => [id, value(id)]));
 
-function withoutLegacyDebuff({ pressure, pressureByHero, ...snapshot }) {
-  return snapshot;
+export const EPIPHANY_BRANCHES = freezeTree({
+  swift: { title: "疾行", description: "费用减2灵，并获得迅速", costReduction: 2, swift: true },
+  power: { title: "破军" },
+  guard: { title: "镇境" },
+});
+
+// Each card has its own additive upgrades. The same branch applies to every copy.
+const EPIPHANY_EFFECTS = {
+  warmTea: [{ draw: 1, fortune: true }, { block: 6, teamCleanse: 2 }],
+  goldenWard: [{ attack: 8, shield: 1 }, { block: 8 }],
+  bellPrayer: [{ nextTeammateDiscount: 2, fortune: true }, { mp: 1, block: 5 }],
+  wardBanner: [{ attack: 10, shield: 1 }, { block: 14 }],
+  fortuneLantern: [{ attack: 9, shield: 1 }, { heal: 4, teamCleanse: 3 }],
+  teaDivination: [{ attack: 8, shield: 1 }, { block: 5, teamCleanse: 2 }],
+  frostTouch: [{ attack: 5, frost: 1 }, { block: 6, selfErosion: -2 }],
+  frostWard: [{ attack: 4, frost: 2 }, { block: 11 }],
+  frostSpike: [{ attack: 7, frost: 1 }, { block: 7, selfErosion: -3 }],
+  shatterLance: [{ attack: 8, shield: 1 }, { block: 10, selfErosion: -4 }],
+  frostMirror: [{ attack: 7, frost: 1 }, { block: 7, mp: 1 }],
+  rimeFlash: [{ attack: 5, conditionalFrost: 1 }, { block: 7, draw: 1 }],
+  darkThread: [{ attack: 4, thread: 1 }, { block: 6, selfErosion: -1 }],
+  silkCounter: [{ attack: 5, trap: 1 }, { block: 8, selfErosion: -2 }],
+  silkLure: [{ attack: 6, exposed: 1 }, { block: 10, draw: 1 }],
+  webConstrict: [{ attack: 10, shield: 1 }, { block: 10, selfErosion: -4 }],
+  shadowBind: [{ attack: 6, trap: 1 }, { block: 8, selfErosion: -2 }],
+  silkWeave: [{ trap: 1, discount: 1 }, { block: 7, mp: 1 }],
+  shadowStep: [{ attack: 5, extraHits: 1 }, { block: 7, selfErosion: -1 }],
+  twinClaw: [{ attack: 5, comboDamage: 2 }, { block: 8, selfErosion: -2 }],
+  disarm: [{ attack: 7, shield: 1 }, { block: 8, draw: 1 }],
+  phantomFlurry: [{ attack: 7, comboDamage: 3, extraHits: 1 }, { block: 13 }],
+  afterimageClaw: [{ attack: 8, extraHits: 1 }, { block: 8, selfErosion: -2 }],
+  nightPounce: [{ attack: 4, swapAttack: 4, extraHits: 1 }, { block: 6, draw: 1 }],
+  quellFlame: [{ nextAttack: 8 }, { block: 7, selfErosion: -4 }],
+  bloodBlade: [{ attack: 8, shield: 1 }, { block: 8, selfErosion: -5 }],
+  ogreMight: [{ attack: 7, shield: 1 }, { block: 8, selfErosion: -5 }],
+  heavyCleave: [{ attack: 12 }, { block: 13, selfErosion: -7 }],
+  bloodPactBlade: [{ attack: 9, shield: 1 }, { block: 8, selfErosion: -6 }],
+  cinderOath: [{ nextAttack: 8 }, { block: 7, selfErosion: -5 }],
+};
+const EFFECT_LABELS = {
+  attack: "伤害", shield: "削盾", draw: "抽牌", fortune: "赋福运", block: "格挡", heal: "回血", mp: "回灵",
+  teamCleanse: "全队降蚀", nextTeammateDiscount: "搭档减费", frost: "叠霜", selfErosion: "自蚀",
+  conditionalFrost: "有霜额外叠层", thread: "丝线", trap: "丝阵", exposed: "易伤轮数", discount: "下张减费",
+  extraHits: "段数", comboDamage: "每层连击伤", swapAttack: "换牌后加伤", nextAttack: "下次攻击加伤",
+};
+export const EPIPHANY_BY_CARD = freezeTree(Object.fromEntries(Object.entries(EPIPHANY_EFFECTS).map(([cardId, [power, guard]]) =>
+  [cardId, Object.fromEntries(Object.entries(EPIPHANY_BRANCHES).map(([id, branch]) => {
+    const effects = id === "power" ? power : id === "guard" ? {
+      ...guard, heal: (guard.heal ?? 0) + 3, teamCleanse: (guard.teamCleanse ?? 0) + 3,
+    } : {};
+    const description = branch.description ?? Object.entries(effects).map(([key, amount]) =>
+      amount === true ? EFFECT_LABELS[key] : `${EFFECT_LABELS[key]} ${amount > 0 ? "+" : ""}${amount}`).join("，");
+    return [id, { ...branch, description, effects }];
+  }))])));
+
+function seededValue(seed) {
+  if (typeof seed === "number" && Number.isFinite(seed)) return seed >>> 0;
+  let hash = 2166136261;
+  for (const char of String(seed)) hash = Math.imul(hash ^ char.codePointAt(0), 16777619);
+  return hash >>> 0;
+}
+
+function shuffle(state, cards) {
+  for (let index = cards.length - 1; index > 0; index--) {
+    state.deckRng = (state.deckRng + 0x6d2b79f5) >>> 0;
+    let bits = Math.imul(state.deckRng ^ (state.deckRng >>> 15), state.deckRng | 1);
+    bits ^= bits + Math.imul(bits ^ (bits >>> 7), bits | 61);
+    const target = ((bits ^ (bits >>> 14)) >>> 0) % (index + 1);
+    [cards[index], cards[target]] = [cards[target], cards[index]];
+  }
+  return cards;
+}
+
+function instance(state, heroId, cardId) {
+  const { swift, ethereal, exhaust, corrupted } = CARD_META[cardId];
+  return { uid: `${cardId}#${++state.cardSerial}`, heroId, cardId, swift, ethereal, exhaust, corrupted };
+}
+
+function drawCards(state, count) {
+  let drawn = 0;
+  while (drawn < count && state.hand.length < R.handLimit) {
+    if (!state.drawPile.length && state.discardPile.length) {
+      state.drawPile = shuffle(state, state.discardPile.splice(0));
+      state.events.push({ type: "reshuffle" });
+    }
+    const card = state.drawPile.shift();
+    if (!card) break;
+    state.hand.push(card);
+    drawn++;
+  }
+  return drawn;
+}
+
+function addAnomalies(state, heroId) {
+  for (let count = 0; count < 2; count++) {
+    if (state.hand.length >= R.handLimit) {
+      let index = state.hand.length - 1;
+      while (index >= 0 && state.hand[index].corrupted) index--;
+      if (index < 0) break;
+      discard(state, state.hand.splice(index, 1)[0]);
+    }
+    state.hand.push(instance(state, heroId, "erosionSpike"));
+  }
+}
+
+function discard(state, card, played = false) {
+  if (card.ethereal && !played) return;
+  (played && card.exhaust ? state.exhaustPile : state.discardPile).push(card);
+}
+
+function dealRound(state) {
+  for (const id of state.party) {
+    if (state.breakdownByHero[id]) addAnomalies(state, id);
+  }
+  drawCards(state, state.party.length === 1 ? 4 : 5);
+}
+
+function swapInPlace(state, target) {
+  const index = typeof target === "number" ? target : state.hand.findIndex(card => card.uid === target);
+  const card = state.hand[index];
+  if (state.status !== "active" || state.swapsLeft <= 0 || !card || card.corrupted) {
+    throw new RangeError("No free swap for this card");
+  }
+  state.hand.splice(index, 1);
+  if (!drawCards(state, 1)) {
+    state.hand.splice(index, 0, card);
+    throw new RangeError("No replacement card available");
+  }
+  state.drawPile.push(card);
+  state.swapsLeft--;
+  state.swapsUsedThisTurn++;
+  state.events.push({ type: "swap", turn: state.turn, uid: card.uid, cardId: card.cardId, drawn: state.hand.at(-1).cardId });
+}
+
+export function swapHandCard(state, target) {
+  const next = snapshot(state, true);
+  swapInPlace(next, target);
+  return next;
+}
+
+function queueEpiphany(state, card, action) {
+  const { heroId } = card;
+  if (!heroId || card.corrupted) return;
+  const cardId = card.kind === "normal" ? card.cardId : state.epiphanySparkByHero[heroId];
+  const played = ++state.cardsPlayedByHero[heroId];
+  if (state.epiphanyChosenByHero[heroId] ||
+      [state.pendingEpiphany, ...state.epiphanyQueue].some(entry => entry?.heroId === heroId) ||
+      (played < 2 && !card.spark)) return;
+  const entry = { heroId, cardId, turn: state.turn, branches: EPIPHANY_BY_CARD[cardId] };
+  state.events.push({ type: "epiphanyOffered", heroId, cardId });
+  if (state.pendingEpiphany) state.epiphanyQueue.push(entry);
+  else state.pendingEpiphany = entry;
+  const requested = requestedBranch(action.epiphanyChoice, heroId, cardId);
+  if (requested) applyEpiphany(state, heroId, cardId, requested);
+}
+
+function applyEpiphany(state, heroId, cardId, branchId) {
+  const matches = entry => entry?.heroId === heroId && entry.cardId === cardId;
+  if (!matches(state.pendingEpiphany) && !state.epiphanyQueue.some(matches) || !Object.hasOwn(EPIPHANY_BRANCHES, branchId)) {
+    throw new RangeError("No matching epiphany choice");
+  }
+  state.epiphanyByCard[cardId] = branchId;
+  state.epiphanyChosenByHero[heroId] = true;
+  if (matches(state.pendingEpiphany)) state.pendingEpiphany = state.epiphanyQueue.shift() ?? null;
+  else state.epiphanyQueue = state.epiphanyQueue.filter(entry => !matches(entry));
+  state.events.push({ type: "epiphanyChosen", turn: state.turn, heroId, cardId, branchId });
+}
+
+export function chooseEpiphany(state, heroId, cardId, branchId) {
+  const next = snapshot(state, true);
+  if (next.status !== "active") throw new RangeError("Battle is already over");
+  applyEpiphany(next, heroId, cardId, branchId);
+  return next;
+}
+
+function recalculateHpCap(state) {
+  const collapsed = state.party.filter(id => state.breakdownByHero[id]).length;
+  state.hpCap = R.maxHp - collapsed * R.breakdownHpLock;
+  state.hp = Math.min(state.hp, state.hpCap);
+  if (collapsed === state.party.length) {
+    state.events.push({ type: "mentalCollapse" });
+    finishBattle(state, "lost");
+  }
+}
+
+function beginBreakdown(state, heroId, deal = true) {
+  if (state.status !== "active" || state.breakdownByHero[heroId] || state.breakdownProtectedUntil[heroId] >= state.turn) return;
+  state.breakdownByHero[heroId] = { remaining: 2 };
+  state.strainedByHero[heroId] = true;
+  state.events.push({ type: "breakdown", heroId });
+  recalculateHpCap(state);
+  if (deal && state.status === "active") addAnomalies(state, heroId);
+}
+
+function clearAnomaly(state, heroId) {
+  const breakdown = state.breakdownByHero[heroId];
+  if (!breakdown || --breakdown.remaining > 0 || state.hp === 0) return;
+  state.breakdownByHero[heroId] = null;
+  state.strainedByHero[heroId] = false;
+  state.breakdownProtectedUntil[heroId] = state.turn + 1;
+  state.erosionByHero[heroId] = Math.max(0, state.erosionByHero[heroId] - R.breakdownCleanse);
+  state.ritualDiscountByHero[heroId] = 6;
+  state.passionByHero[heroId] = R.maxPassion;
+  state.hand = state.hand.filter(card => !card.corrupted || card.heroId !== heroId);
+  recalculateHpCap(state);
+  state.events.push({ type: "breakdownCleared", heroId, erosion: state.erosionByHero[heroId], ritualDiscount: 6 });
 }
 
 
@@ -314,13 +505,16 @@ export const KEYWORD_GLOSSARY = freezeTree({
   多段: "多段攻击可快速打散影壳，避开单段反伤",
   虚弱: "本轮敌方应答伤害降低四分之一",
   狂蚀: "50蚀起加5伤和1削盾，75蚀起再乘1.75至1.95并回5体",
-  破防: "削光护盾，敌人跳过本轮应答并受到更多伤害",
+  破防: "削光护盾，本轮触发的敌方行动会被打断",
   协力: "不同搭档出牌后首次回2灵，并触发已解锁的组合",
-  催化: "加付4灵，让一张1星牌升到2星",
   真名仪式: "激情满5可用，出牌后激情归零",
-  三印合星: "三枚同色灵印合成一张0灵2星特技，可留到下轮",
-  三才协力: "三枚异色灵印触发搭档追击，回3灵，本轮下张其他搭档牌减3灵",
-  浊念蚀牌: "侵蚀进入临界后出现，打出消耗8体、降低25侵蚀，存活则觉醒",
+  迅速: "打出后敌方行动计数不减",
+  虚无: "留在手里到回合结束时消散",
+  耗尽: "打出后本场移出循环",
+  常驻秘技: "每轮就绪，限用一次，不占手牌",
+  守境策令: "守境者使用的战术支援牌",
+  灵光一闪: "选择永久分支，强化本场所有同名牌",
+  浊念妄执: "打出消耗4体，降低14侵蚀，累计两张解除崩溃",
   明镜灵光: "克服侵蚀后，招牌牌本场战斗升为2星，基础费用减2灵",
 });
 
@@ -333,10 +527,10 @@ function cardKeywords(effects, heroId, category, preview) {
     (effects.comboDamage || effects.generate?.cardId === "catClaw") && "连击",
     pursuit && "尾击", multiHit && "多段", weak && "虚弱", heroId === "江晚照" && !effects.hpCost && "狂蚀",
     (effects.deviceDamage || preview?.willBreakShield) && "破防",
-    preview?.triggersSynergy && "协力", preview?.tuningExtraCost && "催化", category === "ritual" && "真名仪式",
-    (preview?.isFusion || preview?.willTriggerResonance?.mode === "triple") && "三印合星",
-    preview?.willTriggerResonance?.mode === "trinity" && "三才协力",
-    preview?.isCorrupted && "浊念蚀牌",
+    preview?.triggersSynergy && "协力", category === "ritual" && "真名仪式",
+    preview?.swift && "迅速", preview?.ethereal && "虚无", preview?.exhaust && "耗尽",
+    preview?.fixed && "常驻秘技", preview?.kind === "tactic" && "守境策令", preview?.branchId && "灵光一闪",
+    preview?.isCorrupted && "浊念妄执",
     preview?.isAwakened && "明镜灵光",
   ].filter(Boolean);
 }
@@ -366,6 +560,12 @@ function cardShortLines(effects, heroId, preview) {
     (exposed || exposeAfter) && `易伤${exposed ?? exposeAfter}轮`,
     consumeSilk && "每消耗一层丝阵或丝线+12伤，延长易伤",
     comboDamage && `每层连击+${comboDamage}伤${consumeCombo ? "并消耗" : ""}`,
+    effects.draw && `抽${effects.draw}张`, effects.discount && `下张减${effects.discount}灵`,
+    effects.conditionalFrost && `已有寒霜额外叠${effects.conditionalFrost}层`,
+    effects.swaps && `免费换牌+${effects.swaps}次`,
+    effects.swapAttack && `已换牌时追加${effects.swapAttack}伤`,
+    effects.nextAttack && `下次攻击+${effects.nextAttack}伤`,
+    effects.delay && "敌动不高于2时计数+1", effects.extraHits && `段数+${effects.extraHits}`,
     pursuit && "第2张起追加尾击", deviceDamage && "破坏器械并将器械侵蚀减半",
     weak && "敌伤-25%", executeBonus && `破防或残血+${executeBonus}伤`,
     erosionExecute && "破防或残血时追加当前侵蚀的四分之一伤害",
@@ -385,10 +585,13 @@ function shortDescription(lines) {
 }
 
 function unlockableCard(heroId, cardId, name, cost, unlockCondition, ranks) {
-  const cardRanks = ranks.map((effects, index) => ({
+  const cardRanks = ranks.map((rank, index) => {
+    const effects = { ...ranks[0], ...rank };
+    return {
     ...effects, stars: index + 1, shortLines: cardShortLines(effects, heroId),
-    keywords: cardKeywords(effects, heroId, "normal"),
-  }));
+    keywords: cardKeywords(effects, heroId, "normal", { swift: SWIFT_CARDS.has(cardId) }),
+  };
+  });
   return { heroId, cardId, name, cost, unlockCondition, ranks: cardRanks,
     shortLines: cardRanks[0].shortLines, keywords: cardRanks[0].keywords };
 }
@@ -411,9 +614,24 @@ export const UNLOCK_CATALOG = freezeTree({
       { attack: 16, shield: 1, multiHit: true, pursuit: { attack: 12, shield: 0 }, selfErosion: 3 },
       { attack: 22, shield: 1, multiHit: true, pursuit: { attack: 18, shield: 1 }, selfErosion: 5 },
     ]),
-    unlockableCard("江晚照", "bloodPactBlade", "血契燃刃", 6, "江晚照羁绊达到第二阶段", [
+    unlockableCard("江晚照", "bloodPactBlade", "血契破阵", 6, "江晚照羁绊达到第二阶段", [
       { attack: 22, shield: 2, block: 4, selfErosion: 13 },
       { attack: 32, shield: 3, block: 7, selfErosion: 16 },
+    ]),
+    unlockableCard("林栖", "teaDivination", "茶烟占卜", 3, "解锁构筑配卡", [
+      { attack: 0, shield: 0, draw: 1, fortune: true, block: 5 }, { block: 8 },
+    ]),
+    unlockableCard("谢霜序", "rimeFlash", "寒芒瞬斩", 3, "解锁构筑配卡", [
+      { attack: 9, shield: 1, conditionalFrost: 2 }, { attack: 13, shield: 2 },
+    ]),
+    unlockableCard("温绫", "silkWeave", "织网换位", 3, "解锁构筑配卡", [
+      { attack: 0, shield: 0, trap: 1, discount: 2, draw: 1 }, { trap: 2 },
+    ]),
+    unlockableCard("姜眠", "nightPounce", "夜袭腾跃", 3, "解锁构筑配卡", [
+      { attack: 8, shield: 0, multiHit: true, swaps: 1, swapAttack: 8 }, { attack: 12 },
+    ]),
+    unlockableCard("江晚照", "cinderOath", "烬火誓言", 3, "解锁构筑配卡", [
+      { attack: 0, shield: 0, selfErosion: 8, block: 10, draw: 1, nextAttack: 8 }, { block: 15 },
     ]),
   ],
   engravings: [
@@ -434,22 +652,33 @@ export const UNLOCK_CATALOG = freezeTree({
 
 
 const VARIANTS = Object.fromEntries(UNLOCK_CATALOG.variantCards.map(variant => [variant.cardId, variant]));
+export const HEROES = freezeTree(partyMap(HERO_ORDER, heroId => ({
+  ...BASE_HEROES[heroId],
+  cards: {
+    ...BASE_HEROES[heroId].cards,
+    ...Object.fromEntries(Object.entries(VARIANTS).filter(([, variant]) => variant.heroId === heroId)),
+  },
+})));
 
 function makeCardMeta(heroId, cardId, definition, emblem, tagLine, subtype) {
   const { name, ranks, effects, cost } = definition;
   const baseEffects = effects ?? ranks[0];
-  const kind = cost === 0 ? "ephemeral" : cost === R.ritualCost ? "ritual" : "normal";
+  const kind = Object.hasOwn(TACTIC_CARDS, cardId) ? "tactic" :
+    definition.corrupted || Object.hasOwn(EPHEMERAL_CARDS, cardId) ? "ephemeral" :
+    cost === R.ritualCost ? "ritual" : "normal";
+  const swift = Boolean(definition.swift || SWIFT_CARDS.has(cardId) || kind === "ephemeral");
+  const ethereal = Boolean(definition.ethereal || kind === "ephemeral");
+  const exhaust = Boolean(definition.exhaust || kind === "ephemeral");
   const category = kind === "ritual" ? "ritual" : baseEffects.attack ? "attack" : "skill";
   return {
-    cardId, heroId, name, category, emblem, tagLine, kind, cost, seal: SEALS_BY_CARD[cardId] ?? null,
+    cardId, heroId, name, category, emblem, tagLine, kind, cost, seal: null, swift, ethereal, exhaust,
     ...(subtype && { subtype }),
-    ...(definition.isFusion && { isFusion: true, stars: definition.stars }),
     ...(definition.corrupted && { corrupted: true }),
     shortLines: cardShortLines(baseEffects, heroId),
     keywords: cardKeywords(baseEffects, heroId, category,
-      { isFusion: definition.isFusion, isCorrupted: definition.corrupted }),
+      { kind, swift, ethereal, exhaust, isCorrupted: definition.corrupted }),
     description(effects, preview) {
-      const activeEffects = preview?.effectiveStars && ranks ? ranks[preview.effectiveStars - 1] : effects;
+      const activeEffects = effects ?? (preview?.effectiveStars && ranks ? ranks[preview.effectiveStars - 1] : baseEffects);
       return shortDescription(cardShortLines(activeEffects ?? baseEffects, heroId, preview));
     },
   };
@@ -467,14 +696,15 @@ const CARD_TAGLINES = {
   twinSoul: "双尾收势", catClaw: "影爪连击", afterimageClaw: "残影追击",
   quellFlame: "降蚀回灵", bloodBlade: "燃血攻守", ogreMight: "减蚀镇压", heavyCleave: "借蚀重斩",
   hannyaRitual: "破魔重斩", bloodPactBlade: "血契重斩",
-  starBreak: "破壳易伤", starGuard: "固守净浊", starArcane: "通玄回灵", erosionSpike: "舍身净浊",
+  teaDivination: "赋福引牌", rimeFlash: "乘霜削盾", silkWeave: "布阵减费",
+  nightPounce: "换牌追袭", cinderOath: "起誓蓄斩", erosionSpike: "舍身净浊",
+  tacticDraw: "引灵抽牌", tacticFocus: "调息减费", tacticWard: "护阵缓敌",
 };
 
 const heroCardMeta = HERO_ORDER.flatMap(heroId => {
   const { cards, ritual } = HEROES[heroId];
   const entries = [...Object.entries(cards), [ritual.id, ritual],
-    ...Object.entries(EPHEMERAL_CARDS).filter(([, card]) => card.heroId === heroId),
-    ...Object.entries(VARIANTS).filter(([, card]) => card.heroId === heroId)];
+    ...Object.entries(EPHEMERAL_CARDS).filter(([, card]) => card.heroId === heroId)];
   return entries.map(([id, definition]) => {
     const effects = definition.effects ?? definition.ranks[0];
     const subtype = effects.attack && effects.block && definition.cost !== R.ritualCost ? "攻防" : undefined;
@@ -483,18 +713,16 @@ const heroCardMeta = HERO_ORDER.flatMap(heroId => {
 });
 export const CARD_META = freezeTree(Object.fromEntries([
   ...heroCardMeta,
-  ...Object.entries(SPECIAL_CARDS).map(([id, definition]) =>
+  ...Object.entries({ ...SPECIAL_CARDS, ...TACTIC_CARDS }).map(([id, definition]) =>
     [id, makeCardMeta(null, id, definition, null, CARD_TAGLINES[id])]),
 ]));
 
 function deckFor(heroId, deck) {
-  return deck?.[heroId] ?? Object.keys(HEROES[heroId].cards);
+  return deck?.[heroId] ?? Object.keys(BASE_HEROES[heroId].cards);
 }
 
 function regularCard(heroId, id) {
-  if (Object.hasOwn(HEROES[heroId].cards, id)) return HEROES[heroId].cards[id];
-  const variant = VARIANTS[id];
-  return variant?.heroId === heroId ? variant : undefined;
+  return Object.hasOwn(HEROES[heroId].cards, id) ? HEROES[heroId].cards[id] : undefined;
 }
 
 function validateDeck(party, deck) {
@@ -523,7 +751,7 @@ function liveMechanics(enemyId, ruleLockActive) {
 
 export function createBattleState({
   party, enemyId, hp = R.maxHp, mp = R.maxMp, erosionByHero = {}, favorByHero = {},
-  ruleLockActive, engraving = null, charmCount = 1, unlockedSynergies = [], deckByHero,
+  ruleLockActive, engraving = null, charmCount = 1, unlockedSynergies = [], deckByHero, fixedCardByHero = {}, deckSeed,
 }) {
   if (!Array.isArray(party) || party.length < 1 || party.length > 3 ||
       new Set(party).size !== party.length || [...party].some(id => !Object.hasOwn(HEROES, id))) {
@@ -536,18 +764,39 @@ export function createBattleState({
   if (!Array.isArray(unlockedSynergies)) throw new RangeError("unlockedSynergies must be an array of synergy IDs");
   const enemy = ENEMIES[enemyId];
   const solo = party.length === 1;
-  const enemyMaxHp = solo ? enemy.soloHp : enemy.hp;
+  const enemyMaxHp = solo ? enemy.soloHp :
+    party.length === 3 ? Math.round(enemy.hp * (enemy.trioHpFactor ?? 1.35)) : enemy.hp;
   const enemyMaxShield = solo ? enemy.soloShield : enemy.shield;
   const openingMp = clamp(mp, R.maxMp, R.maxMp);
   const startingHp = clamp(hp, R.maxHp, R.maxHp);
   const locked = ruleLockActive ?? enemy.ruleLock;
-  const deck = validateDeck(party, deckByHero);
+  const customDeck = validateDeck(party, deckByHero);
+  const deck = partyMap(party, id => [...deckFor(id, customDeck)]);
+  if (!fixedCardByHero || typeof fixedCardByHero !== "object" || Array.isArray(fixedCardByHero) ||
+      Object.entries(fixedCardByHero).some(([id, card]) => !party.includes(id) || !deck[id].includes(card))) {
+    throw new RangeError("Each fixed card must belong to its heroine's loadout");
+  }
+  const fixed = partyMap(party, id => fixedCardByHero[id] ??
+    (deck[id].includes(DEFAULT_FIXED_CARD_BY_HERO[id]) ? DEFAULT_FIXED_CARD_BY_HERO[id] : deck[id][0]));
+  const seed = seededValue(deckSeed ?? `${enemyId}/${party.join("/")}`);
+  const spark = partyMap(party, id => {
+    const candidates = deck[id].filter(cardId => regularCard(id, cardId).cost >= 6);
+    return candidates[seededValue(`${seed}:${id}`) % candidates.length];
+  });
   const erosion = partyMap(HERO_ORDER, id => clamp(erosionByHero[id], R.criticalErosion, HEROES[id].erosion));
-  return {
+  const state = {
     party: [...party], enemyId, enemyHp: enemyMaxHp, enemyMaxHp,
     enemyShield: enemyMaxShield, enemyMaxShield,
     ruleLockActive: locked,
-    ...(deck && { deckByHero: deck }),
+    deckByHero: deck, fixedCardByHero: fixed, deckSeed: seed, deckRng: seed, cardSerial: 0,
+    hand: [], drawPile: [], discardPile: [], exhaustPile: [],
+    fixedUsedByHero: partyMap(party, () => false), ritualUsedByHero: partyMap(party, () => false),
+    swapsLeft: 1, swapsUsedThisTurn: 0, block: 0,
+    enemyActionCount: enemy.actionMax, enemyActionMax: enemy.actionMax, enemyIntentIndex: 0,
+    platformReleaseInterrupted: false,
+    epiphanySparkByHero: spark, epiphanyByCard: {}, epiphanyChosenByHero: {},
+    cardsPlayedByHero: partyMap(party, () => 0), pendingEpiphany: null, epiphanyQueue: [],
+    hpCap: R.maxHp, breakdownByHero: {}, breakdownProtectedUntil: {}, ritualDiscountByHero: {},
     ...liveMechanics(enemyId, locked),
     hp: startingHp, mp: Math.max(R.openingMpFloor, openingMp),
     mpFloorApplied: openingMp < R.openingMpFloor,
@@ -555,7 +804,7 @@ export function createBattleState({
     favorByHero: partyMap(HERO_ORDER, id => clamp(favorByHero[id], 100, HEROES[id].favor)),
     passionByHero: partyMap(party, () => 0),
     mirrorUsedByHero: partyMap(party, () => false),
-    strainedByHero: partyMap(HERO_ORDER, id => party.includes(id) && erosion[id] >= R.erosionWarning),
+    strainedByHero: partyMap(HERO_ORDER, () => false),
     awakenedCardByHero: partyMap(HERO_ORDER, () => null),
     sealTrack: [], fusedCards: [],
     engraving, wardCharges: engraving === "镇魂纹" ? ENGRAVINGS.镇魂纹.charges : 0,
@@ -565,101 +814,102 @@ export function createBattleState({
     frost: 0, fortuneUntil: 0, threadUntil: 0, exposedUntil: 0,
     shieldReturnTurn: 0, charged: false, events: [],
   };
+  const cards = party.flatMap(id => deck[id].filter(cardId => cardId !== fixed[id]).flatMap(cardId =>
+    [instance(state, id, cardId), instance(state, id, cardId)]));
+  cards.push(...Object.keys(TACTIC_CARDS).map(cardId => instance(state, null, cardId)));
+  state.drawPile = shuffle(state, cards);
+  for (const id of party) if (erosion[id] >= R.erosionWarning) beginBreakdown(state, id, false);
+  if (state.status === "active") dealRound(state);
+  return state;
 }
 
-
-function cardVariant(state, heroId, cardId, definition, rank = 0) {
-  const { name, cost, kind, category, tagLine, seal, isFusion, corrupted } = CARD_META[cardId];
-  const awakened = state.awakenedCardByHero?.[heroId] === cardId;
-  const effectiveRank = awakened ? 1 : rank;
-  const stars = kind === "normal" ? effectiveRank + 1 : definition.stars ?? null;
-  const effects = cardId === "starArcane" ? { ...definition.effects, ...ARCANE_EFFECTS_BY_HERO[heroId] }
-    : definition.ranks?.[effectiveRank] ?? definition.effects;
-  return { heroId, cardId, name, cost: awakened ? Math.max(0, cost - R.awakeningDiscount) : cost,
-    kind, stars, effects, category, emblem: HERO_EMBLEMS[heroId], tagLine, seal,
-    ...(awakened && { awakened: true }), ...(isFusion && { fusion: true }), ...(corrupted && { corrupted: true }) };
+function snapshot(state, keepEvents = false) {
+  const next = { ...state, events: keepEvents ? [...state.events] : state.events.filter(event => (event.type === "swap" || event.type === "epiphanyChosen") && event.turn === state.turn) };
+  for (const key of ["party", "unlockedSynergies"]) next[key] = [...state[key]];
+  for (const key of ["hand", "drawPile", "discardPile", "exhaustPile"]) next[key] = state[key].map(card => ({ ...card }));
+  for (const key of ["favorByHero", "erosionByHero", "passionByHero", "mirrorUsedByHero", "strainedByHero",
+    "awakenedCardByHero", "fixedCardByHero", "fixedUsedByHero", "ritualUsedByHero", "epiphanySparkByHero",
+    "epiphanyByCard", "epiphanyChosenByHero", "cardsPlayedByHero", "breakdownProtectedUntil", "ritualDiscountByHero"]) {
+    next[key] = { ...state[key] };
+  }
+  next.deckByHero = partyMap(state.party, id => [...state.deckByHero[id]]);
+  next.breakdownByHero = Object.fromEntries(Object.entries(state.breakdownByHero).map(([id, value]) => [id, value && { ...value }]));
+  next.pendingEpiphany = state.pendingEpiphany && { ...state.pendingEpiphany };
+  next.epiphanyQueue = state.epiphanyQueue.map(entry => ({ ...entry }));
+  next.sealTrack = [];
+  next.fusedCards = [];
+  return next;
 }
 
-function isStrained(state, heroId) {
-  return !state.awakenedCardByHero?.[heroId] &&
-    (state.strainedByHero?.[heroId] ?? state.erosionByHero[heroId] >= R.erosionWarning);
-}
-function mostEroded(state) {
-  return HERO_ORDER.filter(id => state.party.includes(id)).reduce((highest, id) =>
-    state.erosionByHero[id] > state.erosionByHero[highest] ? id : highest);
+function requestedBranch(choice, heroId, cardId) {
+  if (typeof choice === "string") return choice;
+  if (choice?.heroId) return choice.heroId === heroId && (!choice.cardId || choice.cardId === cardId) ? choice.branchId : undefined;
+  return choice?.[heroId];
 }
 
-function eligibleRituals(state, tuning) {
-  return new Set(state.party.filter(heroId =>
-    state.passionByHero[heroId] + Number(tuning?.type === "inspire" && tuning.heroId === heroId) >= R.maxPassion));
+function cardFace(state, entry, fixed = false) {
+  const { heroId, cardId } = entry;
+  const meta = CARD_META[cardId];
+  const { kind, name, category, emblem, tagLine, ethereal, exhaust, corrupted } = meta;
+  const definition = kind === "normal" ? regularCard(heroId, cardId) : kind === "ritual" ? HEROES[heroId].ritual
+    : TACTIC_CARDS[cardId] ?? SPECIAL_CARDS[cardId] ?? EPHEMERAL_CARDS[cardId];
+  const awakened = kind === "normal" && state.awakenedCardByHero[heroId] === cardId;
+  const branchId = state.epiphanyByCard[cardId];
+  const branch = EPIPHANY_BY_CARD[cardId]?.[branchId];
+  const effects = { ...(definition.effects ?? definition.ranks[awakened ? 1 : 0]) };
+  for (const [key, value] of Object.entries(branch?.effects ?? {})) {
+    effects[key] = typeof value === "number" ? (effects[key] ?? 0) + value : value;
+  }
+  const cost = Math.max(0, meta.cost - (awakened ? R.awakeningDiscount : 0) - (branch?.costReduction ?? 0)
+    - (kind === "ritual" ? state.ritualDiscountByHero[heroId] ?? 0 : 0));
+  return {
+    ...entry, name, category: kind === "normal" && effects.attack ? "attack" : category, emblem, tagLine,
+    kind, cost, effects, ethereal, exhaust, corrupted, seal: null,
+    stars: kind === "normal" ? awakened ? 2 : 1 : null, awakened: awakened || undefined,
+    fixed, swift: meta.swift || Boolean(branch?.swift), branchId,
+    spark: kind === "normal" && !state.epiphanyChosenByHero[heroId] && state.epiphanySparkByHero[heroId] === cardId,
+    ...(kind === "ephemeral" && { copies: 1 }),
+  };
 }
 
-function getLockedCard(state) {
-  return state.deviceHp > 0 && state.deviceMode === "lock" ? state.deviceLockedCard : null;
-}
-
-function collectHand(state, ready, usedNames, held) {
-  const lockedCard = getLockedCard(state);
-  const cards = [];
+function currentCards(state, includeLocked = false) {
+  const entries = state.hand.map(entry => cardFace(state, entry));
   for (const heroId of state.party) {
-    for (const id of deckFor(heroId, state.deckByHero)) {
-      const definition = regularCard(heroId, id);
-      if (id !== lockedCard && !usedNames.has(definition.name)) cards.push(cardVariant(state, heroId, id, definition));
-    }
-    const ritual = HEROES[heroId].ritual;
-    if (ready.has(heroId) && !usedNames.has(ritual.name)) {
-      cards.push(cardVariant(state, heroId, ritual.id, ritual));
-    }
-    if (isStrained(state, heroId)) {
-      cards.push({ ...cardVariant(state, heroId, "erosionSpike", SPECIAL_CARDS.erosionSpike), copies: 1 });
+    const fixed = state.fixedCardByHero[heroId];
+    if (!state.fixedUsedByHero[heroId]) entries.push(cardFace(state, { uid: `fixed:${heroId}`, heroId, cardId: fixed }, true));
+    if (!state.ritualUsedByHero[heroId] && !state.breakdownByHero[heroId] && state.passionByHero[heroId] >= R.maxPassion) {
+      entries.push(cardFace(state, { uid: `ritual:${heroId}`, heroId, cardId: HEROES[heroId].ritual.id }));
     }
   }
-  for (const [id, count] of Object.entries(held)) {
-    const definition = EPHEMERAL_CARDS[id];
-    if (count > 0) cards.push({ ...cardVariant(state, definition.heroId, id, definition), copies: count });
-  }
-  const fused = new Map();
-  for (const { heroId, cardId } of state.fusedCards ?? []) {
-    const key = `${heroId}:${cardId}`;
-    const entry = fused.get(key);
-    if (entry) entry.copies++;
-    else fused.set(key, { ...cardVariant(state, heroId, cardId, SPECIAL_CARDS[cardId]), copies: 1 });
-  }
-  cards.push(...fused.values());
-  return cards;
+  return includeLocked ? entries : entries.filter(entry => entry.cardId !== state.deviceLockedCard || state.deviceHp === 0);
 }
 
-// Return one hand entry per generated kind, with copies left after the queued prefix.
 export function getAvailableCards(state, options = {}) {
   if (state.status !== "active") return [];
-  const { tuning, priorSlots = [], ...emergency } = options ?? {};
-  const selectedTuning = tuning ?? (options?.type ? options : null);
+  const { priorSlots = [], ...action } = options.type ? { tuning: options } : options;
   if (priorSlots.length >= R.slots) return [];
-  if (!priorSlots.length && selectedTuning?.type !== "purify" && !emergency.violateTaboo) {
-    return collectHand(state, eligibleRituals(state, selectedTuning), new Set(), {});
-  }
   try {
-    const action = { ...emergency, slots: priorSlots, tuning: prefixTuning(selectedTuning, priorSlots.length) };
-    const trace = {};
-    const { next, round } = playPlayerPhase(state, action, trace);
-    if (next.hp === 0 || next.enemyHp === 0) return [];
-    return collectHand(next, round.rituals, round.usedNames, round.held);
+    const { next } = playPlayerPhase(state, { ...action, slots: priorSlots }, {});
+    return next.status === "active" && next.hp > 0 && next.enemyHp > 0 ? currentCards(next) : [];
   } catch (error) {
-    if (!(error instanceof RangeError)) throw error;
-    return [];
+    if (error instanceof RangeError) return [];
+    throw error;
   }
+}
+
+function mostEroded(state) {
+  return state.party.reduce((best, id) => state.erosionByHero[id] > state.erosionByHero[best] ? id : best);
 }
 
 export function getEnemyIntent(state) {
   if (state.status !== "active") return null;
   const enemy = ENEMIES[state.enemyId];
-  const intent = enemy.intents[(state.turn - 1) % enemy.intents.length];
+  const intent = enemy.intents[(state.enemyIntentIndex ?? state.turn - 1) % enemy.intents.length];
   const focus = intent.type === "device" || state.deviceHp > 0 ? mostEroded(state) : null;
   const { firstTurn, every, damage: bonus } = enemy.periodicDamage ?? {};
   const payload = intent.uncharged && !state.charged ? intent.uncharged : intent;
   const periodic = state.turn >= firstTurn && (state.turn - firstTurn) % every === 0 ? bonus : 0;
-  const interrupted = state.enemyId === "platform" && intent.type === "release" &&
-    state.stunnedUntil > 0 && state.stunnedUntil === state.turn - 1;
+  const interrupted = state.enemyId === "platform" && intent.type === "release" && Boolean(state.platformReleaseInterrupted);
   return {
     ...intent, focus, interrupted,
     damage: interrupted ? 0 : Math.floor((payload.damage + periodic) * phaseMultiplier(state)),
@@ -667,82 +917,201 @@ export function getEnemyIntent(state) {
   };
 }
 
-function prefixTuning(tuning, length) {
-  return tuning?.type === "catalyze" && Number.isInteger(tuning.slotIndex) &&
-    tuning.slotIndex >= length && tuning.slotIndex < R.slots ? null : tuning;
-}
-
 function validateAction(state, action) {
   if (state.status !== "active") throw new RangeError("Battle is already over");
-  const { tuning, slots = [], retreat } = action;
-  if (!Array.isArray(slots) || slots.length > R.slots) throw new RangeError("Use at most four action slots");
+  const { tuning, slots = [], swaps = [], retreat } = action;
+  if (!Array.isArray(slots) || slots.length > R.slots) throw new RangeError("Use at most six action slots");
+  if (!Array.isArray(swaps) || swaps.some(swap => typeof swap === "object" &&
+    (!swap || !Number.isInteger(swap.beforeSlot) || swap.beforeSlot < 0 || swap.beforeSlot > slots.length))) {
+    throw new RangeError("Invalid swap position");
+  }
   if (retreat) {
-    if (tuning || slots.some(Boolean) || action.unlockLock || action.violateTaboo) {
+    if (tuning || slots.some(Boolean) || swaps.length || action.unlockLock || action.violateTaboo || action.epiphanyChoice) {
       throw new RangeError("Retreat is a standalone action");
     }
     if (state.mp < R.retreatCost) throw new RangeError("Not enough MP to retreat");
   }
   if (action.violateTaboo && !ENEMIES[state.enemyId].taboo) throw new RangeError("This enemy has no taboo");
-  if (!tuning) return;
-  if (!Object.hasOwn(TUNING_ACTIONS, tuning.type)) throw new RangeError("Unknown tuning action");
-  if (tuning.type === "catalyze") {
-    if (!Number.isInteger(tuning.slotIndex) || tuning.slotIndex < 0 ||
-        tuning.slotIndex >= R.slots || !slots[tuning.slotIndex]) {
-      throw new RangeError("Catalyze requires a filled slot");
-    }
-  } else if (!state.party.includes(tuning.heroId)) {
-    throw new RangeError("Tuning requires a present heroine");
-  }
+  if (tuning && !Object.hasOwn(TUNING_ACTIONS, tuning.type)) throw new RangeError("Unknown tuning action");
+  if (tuning && !state.party.includes(tuning.heroId)) throw new RangeError("Tuning requires a present heroine");
 }
 
-function chooseCard(state, round, choice, index, tuning, willPlay) {
-  const { heroId, cardId, stars } = choice;
-  const hero = state.party.includes(heroId) ? HEROES[heroId] : null;
-  const meta = Object.hasOwn(CARD_META, cardId) ? CARD_META[cardId] : null;
-  const awakened = state.awakenedCardByHero[heroId] === cardId;
-  let definition;
-  if (hero && meta?.isFusion && state.fusedCards.some(entry => entry.heroId === heroId && entry.cardId === cardId)) {
-    definition = SPECIAL_CARDS[cardId];
-  } else if (hero && meta?.corrupted && isStrained(state, heroId)) {
-    definition = SPECIAL_CARDS[cardId];
-  } else if (hero && meta?.heroId === heroId) {
-    if (meta.kind === "normal" && deckFor(heroId, state.deckByHero).includes(cardId)) {
-      definition = regularCard(heroId, cardId);
-    } else if (meta.kind === "ritual" && round.rituals.has(heroId)) {
-      definition = hero.ritual;
-    } else if (meta.kind === "ephemeral" && round.held[cardId] > 0) {
-      definition = EPHEMERAL_CARDS[cardId];
-    }
-  }
-  const handStars = definition?.stars ?? (meta?.kind === "normal" ? 1 : null);
-  if (!definition || (willPlay && getLockedCard(state) === cardId) ||
-      (stars !== undefined && stars !== handStars && !(awakened && stars === 2))) {
-    throw new RangeError(`Card unavailable in slot ${index + 1}`);
-  }
-  if (meta.kind !== "ephemeral") {
-    if (round.usedNames.has(meta.name)) throw new RangeError("The same card name may only be used once per turn");
-    round.usedNames.add(meta.name);
-  }
-  const catalyzed = tuning?.type === "catalyze" && tuning.slotIndex === index;
-  if (catalyzed && (meta.kind !== "normal" || awakened)) throw new RangeError("Catalyze requires a 1-star card");
-  const card = cardVariant(state, heroId, cardId, definition, catalyzed ? 1 : 0);
-  const discount = round.discount && round.discount.heroId !== heroId
-    ? Math.min(card.cost, round.discount.amount) : 0;
-  if (round.discount && round.discount.heroId !== heroId) round.discount = null;
-  return { ...card, catalyzed, discount, tuningExtraCost: catalyzed ? R.tuningCost : 0 };
+function chooseCard(state, round, choice, index) {
+  const card = currentCards(state).find(entry =>
+    (choice.uid === undefined || choice.uid === entry.uid) && entry.heroId === choice.heroId && entry.cardId === choice.cardId);
+  if (!card) throw new RangeError(`Card unavailable in slot ${index + 1}`);
+  const teammate = round.teammateDiscount && round.teammateDiscount.heroId !== card.heroId && card.heroId !== null;
+  const discount = Math.min(card.cost, round.discount + (teammate ? round.teammateDiscount.amount : 0));
+  round.discount = 0;
+  if (teammate) round.teammateDiscount = null;
+  return { ...card, discount };
 }
 
-function moveHand(state, round, card, willPlay) {
-  if (card.fusion && willPlay) {
-    const index = state.fusedCards.findIndex(entry => entry.heroId === card.heroId && entry.cardId === card.cardId);
-    state.fusedCards.splice(index, 1);
-  } else if (card.kind === "ephemeral" && !card.fusion && !card.corrupted) {
-    round.held[card.cardId]--;
+function playPlayerPhase(state, action, trace) {
+  validateAction(state, action);
+  const next = snapshot(state);
+  const { tuning, slots = [], swaps = [] } = action;
+  trace.slots = Array(slots.length).fill(null);
+  trace.cost = action.retreat ? R.retreatCost : 0;
+  trace.tuningCost = 0;
+  trace.synergy = false;
+  const round = {
+    firstAttack: true, weak: false, trap: 0, disarm: 0, shieldBreak: 0, blockGained: 0,
+    broke: false, interruptCharge: false, played: 0, participants: new Set(),
+    thread: next.threadUntil >= next.turn ? 1 : 0,
+    discount: 0, teammateDiscount: null, nextAttack: 0,
+  };
+  if (action.retreat) {
+    pay(next, R.retreatCost);
+    return { next, round };
   }
-  const { generate, nextTeammateDiscount } = card.effects;
-  if (generate) round.held[generate.cardId] = (round.held[generate.cardId] ?? 0) + generate.count;
-  if (nextTeammateDiscount) round.discount = { heroId: card.heroId, amount: nextTeammateDiscount };
+
+  if (action.unlockLock && next.ruleLockActive) {
+    next.ruleLockActive = false;
+    if (next.enemyId === "flower") {
+      next.withered = true;
+      next.flowerMist = false;
+      next.shieldReturnTurn = 0;
+    }
+    next.events.push({ type: "unlockLock" });
+  }
+  if (tuning) {
+    pay(next, R.tuningCost);
+    trace.tuningCost = trace.cost = R.tuningCost;
+    const { type: tuningType, heroId } = tuning;
+    next.events.push({ type: "tuning", tuningType, heroId });
+    if (tuningType === "inspire") {
+      next.passionByHero[heroId] = Math.min(R.maxPassion, next.passionByHero[heroId] + 1);
+    } else {
+      changeErosion(next, heroId, -R.purifyErosion, action, "purify");
+    }
+  }
+  const choice = action.epiphanyChoice;
+  for (const entry of [next.pendingEpiphany, ...next.epiphanyQueue].filter(Boolean)) {
+    const branchId = requestedBranch(choice, entry.heroId, entry.cardId);
+    if (branchId) applyEpiphany(next, entry.heroId, entry.cardId, branchId);
+  }
+  if (action.violateTaboo) {
+    const taboo = ENEMIES[next.enemyId].taboo;
+    next.events.push({ type: "taboo", name: taboo.name, damage: taboo.damage });
+    receiveDamage(next, taboo.damage, action, taboo.name);
+    enemyErosion(next, action, taboo.erosion, taboo.name, taboo.target ?? null);
+    if (taboo.restoreAll) restoreShield(next, next.enemyMaxShield);
+  }
+
+  for (let index = 0; index <= slots.length; index++) {
+    if (next.status !== "active" || next.hp === 0 || next.enemyHp === 0) {
+      for (let skipped = index; skipped < slots.length; skipped++) {
+        const wanted = slots[skipped];
+        const card = wanted && currentCards(next, true).find(candidate =>
+          candidate.heroId === wanted.heroId && candidate.cardId === wanted.cardId &&
+          (wanted.uid === undefined || wanted.uid === candidate.uid));
+        if (card) trace.slots[skipped] = { card };
+      }
+      break;
+    }
+    for (const swap of swaps) {
+      if ((typeof swap === "object" ? swap.beforeSlot : 0) === index) {
+        swapInPlace(next, typeof swap === "object" ? swap.target : swap);
+      }
+    }
+    if (slots[index] == null) continue;
+    const card = chooseCard(next, round, slots[index], index);
+    const cost = card.cost - card.discount;
+    pay(next, cost);
+    trace.cost += cost;
+    next.events.push({ type: "cardCost", slotIndex: index, cost, discount: card.discount });
+    const eventCount = next.events.length;
+    const enemyHp = next.enemyHp;
+    const handIndex = next.hand.findIndex(entry => entry.uid === card.uid);
+    const spent = handIndex >= 0 ? next.hand.splice(handIndex, 1)[0] : null;
+    if (card.fixed) next.fixedUsedByHero[card.heroId] = true;
+    if (card.kind === "ritual") {
+      next.ritualUsedByHero[card.heroId] = true;
+      next.ritualDiscountByHero[card.heroId] = 0;
+    }
+    const effects = playCard(next, round, card, index, action);
+    if (spent) discard(next, spent, true);
+    const synergy = next.status === "active" && next.hp > 0 && recordPlay(next, round, card.heroId, action);
+    trace.synergy ||= synergy;
+    if (next.status === "active" && next.hp > 0) {
+      queueEpiphany(next, card, action);
+      if (!card.swift && next.enemyHp > 0) advanceEnemy(next, round, action, "card");
+    }
+    const events = next.events.slice(eventCount);
+    const enemyHpLoss = enemyHp - next.enemyHp;
+    trace.slots[index] = { card, effects, events, cost, enemyHpLoss, synergy };
+  }
+  return { next, round };
 }
+
+function advanceEnemy(state, round, action, source) {
+  const before = state.enemyActionCount;
+  state.enemyActionCount--;
+  state.events.push({ type: "enemyCount", before, after: state.enemyActionCount, source });
+  if (state.enemyActionCount > 0) return;
+  const intent = getEnemyIntent(state);
+  if (round.broke || state.stunnedUntil === state.turn) {
+    interruptCharge(state, intent);
+  } else {
+    respond(state, round, intent, action);
+  }
+  if (intent.type === "release") state.platformReleaseInterrupted = false;
+  state.enemyIntentIndex++;
+  state.enemyActionCount = state.enemyActionMax;
+  state.events.push({ type: "enemyCount", before: 0, after: state.enemyActionMax, source: "reset" });
+}
+
+function simulateTurn(state, action, trace) {
+  const { next, round } = playPlayerPhase(state, action, trace);
+  next.events.unshift({ type: "turnCost", cost: trace.cost });
+  trace.mpAfterPlayerAction = next.mp;
+  if (!action.retreat && next.status === "active" && next.hp > 0 && next.enemyHp > 0) {
+    advanceEnemy(next, round, action, "end");
+  }
+  trace.mpAfterResponse = next.mp;
+  trace.block = round.blockGained;
+  trace.events = next.events;
+  trace.result = next;
+  if (action.retreat) return finishBattle(next, "retreated");
+  if (next.status === "lost" || next.hp === 0) return finishBattle(next, "lost");
+  if (next.enemyHp === 0) return finishBattle(next, "won");
+
+  next.hand.splice(0).forEach(card => discard(next, card));
+  next.turn++;
+  next.combo = 0;
+  next.block = 0;
+  next.swapsLeft = 1;
+  next.swapsUsedThisTurn = 0;
+  next.fixedUsedByHero = partyMap(next.party, () => false);
+  next.ritualUsedByHero = partyMap(next.party, () => false);
+  gainMp(next, R.roundMp);
+  if (next.flowerMist && round.played <= 1) {
+    gainMp(next, -3);
+    next.events.push({ type: "flowerMist", mp: -3 });
+  }
+  for (const marker of ["fortuneUntil", "threadUntil", "exposedUntil"]) {
+    if (next[marker] < next.turn) next[marker] = 0;
+  }
+  if (next.shieldReturnTurn === next.turn) {
+    restoreShield(next, next.enemyMaxShield);
+    next.shieldReturnTurn = 0;
+    if (!next.withered) next.events.push({ type: "shieldRestored", shield: next.enemyShield });
+  }
+  if (next.enemyId === "street" && next.turn % 3 === 0) {
+    next.shadowShell = R.shadowShellLayers;
+    next.events.push({ type: "shadowShell", layers: next.shadowShell });
+  }
+  if (next.enemyId === "mirror") next.mimicTag = next.turn % 2 === 0 ? next.lastHighCostTag : null;
+  if (next.stunnedUntil < next.turn - 1) next.stunnedUntil = 0;
+  dealRound(next);
+  return next;
+}
+
+export function resolveTurn(state, action = {}) {
+  return simulateTurn(state, action, {});
+}
+
 
 function gainMp(state, amount) {
   state.mp = clamp(state.mp + amount, R.maxMp);
@@ -753,7 +1122,6 @@ function triggerMirrorEpiphany(state, heroId) {
   const deck = deckFor(heroId, state.deckByHero);
   const signature = AWAKENED_CARD_BY_HERO[heroId];
   const cardId = deck.includes(signature) ? signature : deck.at(-1);
-  state.strainedByHero[heroId] = false;
   state.awakenedCardByHero[heroId] = cardId;
   gainMp(state, R.awakeningMp);
   state.passionByHero[heroId] = Math.min(R.maxPassion, (state.passionByHero[heroId] ?? 0) + R.awakeningPassion);
@@ -766,14 +1134,7 @@ function changeErosion(state, heroId, amount, action, source) {
   state.erosionByHero[heroId] = value;
   state.events.push({ type: "erosion", heroId, source, amount, value });
   if (value < R.criticalErosion) {
-    if (state.party.includes(heroId) && !state.awakenedCardByHero[heroId]) {
-      if (!state.strainedByHero[heroId] && value >= R.erosionWarning) {
-        state.strainedByHero[heroId] = true;
-        state.events.push({ type: "erosionStrain", heroId, erosion: value });
-      } else if (state.strainedByHero[heroId] && value < R.awakeningSafeErosion && state.hp > 0) {
-        triggerMirrorEpiphany(state, heroId);
-      }
-    }
+    if (value >= R.erosionWarning && state.party.includes(heroId)) beginBreakdown(state, heroId);
     return;
   }
 
@@ -793,7 +1154,6 @@ function changeErosion(state, heroId, amount, action, source) {
     gainMp(state, -R.rampageMp);
     state.passionByHero[heroId] = 0;
     state.erosionByHero[heroId] = R.rampageErosion;
-    state.strainedByHero[heroId] = false;
     state.events.push({ type: "rampage", heroId, erosion: R.rampageErosion });
   }
 }
@@ -826,6 +1186,7 @@ function stripShield(state, amount) {
   state.enemyShield = Math.max(state.ruleLockActive ? 1 : 0, before - amount);
   if (before > 0 && state.enemyShield === 0) {
     state.shieldReturnTurn = state.withered ? 0 : state.turn + R.shieldReturnDelay;
+    if (state.enemyId === "platform" && state.charged) state.platformReleaseInterrupted = true;
     state.charged = false;
     state.events.push({ type: "break", shieldReturnTurn: state.shieldReturnTurn });
     if (state.engraving === "引灯匣" && !state.breakRewardUsed) {
@@ -906,24 +1267,24 @@ function playCard(state, round, card, slotIndex, action) {
   const { heroId, cardId, stars, effects, kind } = card;
   const { attack, shield, exposed, thread, selfErosion = 0 } = effects;
   const combo = state.combo;
-  const details = { heroId, cardId, slotIndex, stars, combo };
+  const details = { heroId, cardId, uid: card.uid, slotIndex, stars, combo, fixed: card.fixed, swift: card.swift };
   if (card.corrupted) {
-    const beforeMp = state.mp;
-    round.firstAttack = false;
-    attackEnemy(state, round, effects, "card", { ...details, weakPoint: false, fortune: false, threaded: false });
+    state.events.push({ type: "card", ...details, damage: 0, shieldDamage: 0 });
     receiveDamage(state, effects.hpCost, action, card.name);
-    changeErosion(state, heroId, selfErosion, action, cardId);
-    if (state.hp > 0) triggerMirrorEpiphany(state, heroId);
+    if (state.hp > 0) {
+      changeErosion(state, heroId, selfErosion, action, cardId);
+      clearAnomaly(state, heroId);
+    }
     state.combo++;
-    return { combo, multiHitCount: 1, mpGain: state.mp - beforeMp };
+    return { combo, multiHitCount: 0, mpGain: 0 };
   }
   const { weaknesses, reflection } = ENEMIES[state.enemyId];
   const preAttackErosion = state.erosionByHero[heroId];
   const priorFrost = state.frost;
-  const frostGain = addFrost(state, effects.frost, effects.frostFloor);
+  const frostGain = addFrost(state, (effects.frost ?? 0) + (priorFrost > 0 ? effects.conditionalFrost ?? 0 : 0), effects.frostFloor);
   if (effects.passion) {
     state.passionByHero[heroId] = Math.min(R.maxPassion, state.passionByHero[heroId] + effects.passion);
-  } else if (kind !== "ephemeral") {
+  } else if (kind === "normal" || kind === "ritual") {
     state.passionByHero[heroId] = stars === null ? 0 : Math.min(R.maxPassion, state.passionByHero[heroId] + stars);
   }
   if (exposed) state.exposedUntil = Math.max(state.exposedUntil, state.turn + exposed - 1);
@@ -935,9 +1296,9 @@ function playCard(state, round, card, slotIndex, action) {
   }
 
   const activeFortune = state.fortuneUntil >= state.turn;
-  const slips = effects.consumeFortune ? (round.held.luckySlip ?? 0) + Number(activeFortune) : 0;
+  const slips = effects.consumeFortune ? state.hand.filter(entry => entry.cardId === "luckySlip").length + Number(activeFortune) : 0;
   if (effects.consumeFortune) {
-    round.held.luckySlip = 0;
+    state.hand = state.hand.filter(entry => entry.cardId !== "luckySlip");
     state.fortuneUntil = 0;
   }
   const silk = effects.consumeSilk ? round.trap + round.thread : 0;
@@ -949,21 +1310,21 @@ function playCard(state, round, card, slotIndex, action) {
     if (state.exposedUntil >= state.turn) state.exposedUntil++;
   }
   const block = (effects.block ?? 0) + slips * 8;
-  round.block += block;
+  addBlock(state, round, block);
   const hannya = heroId === "江晚照" && attack > 0;
   const flame = hannya && preAttackErosion >= 50;
   const frenzy = hannya && preAttackErosion >= 75;
-  const multiHitCount = effects.consumeCombo ? 3 + combo : effects.multiHit ? 2 : 1;
+  const multiHitCount = (effects.consumeCombo ? 3 + combo : effects.multiHit ? 2 : 1) + (effects.extraHits ?? 0);
   if (attack > 0) {
     const fortune = activeFortune && !effects.consumeFortune;
     const threaded = round.thread > 0;
-    const weakPoint = weaknesses.includes(HEROES[heroId].weakness) || (fortune && weaknesses.includes("福运"));
+    const weakPoint = weaknesses.includes(HEROES[heroId]?.weakness) || (fortune && weaknesses.includes("福运"));
     const engraving = state.engraving === "破冰刃" && state.turn === 1 && round.firstAttack
       ? ENGRAVINGS.破冰刃 : null;
     if (fortune) state.fortuneUntil = 0;
     round.firstAttack = false;
     const damage = attackEnemy(state, round, {
-      attack: attack + combo * (effects.comboDamage ?? 0) + slips * 10 + silk * 12 +
+      attack: attack + round.nextAttack + (state.swapsUsedThisTurn > 0 ? effects.swapAttack ?? 0 : 0) + combo * (effects.comboDamage ?? 0) + slips * 10 + silk * 12 +
         (flame ? 5 : 0) + (weakPoint ? R.weaknessDamage : 0) +
         (fortune ? R.fortuneDamage : 0) + (engraving?.attack ?? 0),
       shield: shield + (weakPoint ? R.weaknessShield : 0) + (fortune ? R.fortuneShield : 0) +
@@ -972,6 +1333,7 @@ function playCard(state, round, card, slotIndex, action) {
       executeBonus: effects.erosionExecute ? Math.floor(preAttackErosion / 4) : effects.executeBonus, multiHitCount,
       shredShell: effects.shredShell || heroId === "谢霜序" || heroId === "温绫", deviceDamage: effects.deviceDamage,
     }, "card", { ...details, weakPoint, fortune, threaded });
+    round.nextAttack = 0;
     if (reflection && multiHitCount === 1 && damage >= reflection.threshold) {
       receiveDamage(state, reflection.damage, action, "reflection");
       state.events.push({ type: "reflection", damage: reflection.damage });
@@ -994,11 +1356,26 @@ function playCard(state, round, card, slotIndex, action) {
   }
   if (effects.fortune) state.fortuneUntil = state.turn + 1;
   const heal = (effects.heal ?? 0) + (frenzy ? 5 : 0);
-  if (state.hp > 0) state.hp = clamp(state.hp + heal, R.maxHp);
+  if (state.hp > 0) state.hp = clamp(state.hp + heal, state.hpCap);
   if (effects.teamCleanse) {
     for (const id of state.party) changeErosion(state, id, -effects.teamCleanse, action, cardId);
   }
   changeErosion(state, heroId, selfErosion, action, cardId);
+  if (effects.generate) {
+    for (let count = 0; count < effects.generate.count && state.hand.length < R.handLimit; count++) {
+      state.hand.push(instance(state, heroId, effects.generate.cardId));
+    }
+  }
+  if (effects.discount) round.discount = effects.discount;
+  if (effects.nextTeammateDiscount) round.teammateDiscount = { heroId, amount: effects.nextTeammateDiscount };
+  round.nextAttack += effects.nextAttack ?? 0;
+  state.swapsLeft += effects.swaps ?? 0;
+  if (effects.draw) drawCards(state, effects.draw);
+  if (effects.delay && state.enemyActionCount <= 2) {
+    const before = state.enemyActionCount;
+    state.enemyActionCount = Math.min(state.enemyActionMax, before + effects.delay);
+    state.events.push({ type: "enemyCount", before, after: state.enemyActionCount, source: "tactic" });
+  }
   const refund = (effects.mp ?? 0) + (priorFrost > 0 ? effects.frostRefund ?? 0 : 0) +
     (preAttackErosion >= 75 && state.erosionByHero[heroId] < 75 ? effects.quellRefund ?? 0 : 0);
   const beforeMp = state.mp;
@@ -1007,35 +1384,9 @@ function playCard(state, round, card, slotIndex, action) {
   return { block, heal, mpGain: state.mp - beforeMp, frostGain, combo, multiHitCount };
 }
 
-function resolveSeal(state, round, { heroId, seal }) {
-  if (seal === null) return;
-  const candidate = [...state.sealTrack, seal];
-  const distinct = new Set(candidate).size;
-  if (candidate.length < 3 || distinct === 2) {
-    state.sealTrack = candidate.slice(-2);
-    return;
-  }
-  state.sealTrack = [];
-  if (distinct === 1) {
-    const generatedCardId = FUSION_CARD_BY_SEAL[seal];
-    state.fusedCards = [...state.fusedCards, { heroId, cardId: generatedCardId }].slice(-2);
-    state.events.push({ type: "sealResonance", mode: "triple", seal, heroId, generatedCardId });
-    return;
-  }
-  const partnerId = state.party.find(id => id !== heroId) ?? heroId;
-  let damage = 0;
-  let shieldDamage = 0;
-  if (state.hp > 0 && state.enemyHp > 0) {
-    const weakness = ENEMIES[state.enemyId].weaknesses.includes(HEROES[partnerId].weakness);
-    const before = state.enemyShield;
-    damage = attackEnemy(state, round, {
-      attack: 12 + (weakness ? R.weaknessDamage : 0), shield: 1 + (weakness ? R.weaknessShield : 0),
-    }, "trinityPursuit", { heroId: partnerId, weakPoint: weakness });
-    shieldDamage = before - state.enemyShield;
-  }
-  gainMp(state, 3);
-  round.discount = { heroId, amount: Math.max(round.discount?.amount ?? 0, 3) };
-  state.events.push({ type: "sealResonance", mode: "trinity", heroId, partnerId, damage, shieldDamage, mp: 3, discount: 3 });
+function addBlock(state, round, block) {
+  state.block += block;
+  round.blockGained += block;
 }
 
 function enemyErosion(state, action, amount, source, target = null) {
@@ -1049,12 +1400,13 @@ function enemyErosion(state, action, amount, source, target = null) {
       state.events.push({ type: "soulWard", heroId: id });
     }
     changeErosion(state, id, total, action, source);
+    if (state.status !== "active") break;
   }
 }
 
 function interruptCharge(state, intent) {
   state.charged = false;
-  if (state.enemyId === "platform") state.stunnedUntil = state.turn;
+  if (state.enemyId === "platform" && intent.type === "charge") state.platformReleaseInterrupted = true;
   state.events.push({ type: "intentInterrupted", intent: intent.name });
 }
 
@@ -1068,39 +1420,48 @@ function respond(state, round, intent, action) {
     state.events.push({ type: "intentInterrupted", intent: name });
     return;
   }
-  if (round.trap) {
-    const layers = round.trap;
-    round.block += 10 * layers;
+  const layers = round.trap;
+  if (layers) {
+    round.trap = 0;
+    addBlock(state, round, 10 * layers);
     const beforeMp = state.mp;
     gainMp(state, 3 * layers);
     attackEnemy(state, round, { attack: 18 * layers, shield: round.thread, shredShell: true },
       "silkCounter", { intent: name, layers, mp: state.mp - beforeMp });
   }
-  if (type === "charge" && (round.trap || round.interruptCharge ||
+  if (type === "charge" && (layers || round.interruptCharge ||
       (state.enemyId === "platform" && round.shieldBreak >= 2))) {
     interruptCharge(state, intent);
     return;
   }
-  if (state.enemyHp === 0 || round.broke || state.stunnedUntil === state.turn) return;
+  if (state.enemyHp === 0) return;
+  if (round.broke || state.stunnedUntil === state.turn) {
+    interruptCharge(state, intent);
+    return;
+  }
 
   state.charged = type === "charge";
   if (state.mimicTag === "shield") shield++;
   if (state.mimicTag === "erosion") erosion += 5;
   if (state.engraving === "断丝铭" && ENGRAVINGS.断丝铭.intents.includes(type)) {
-    round.block += ENGRAVINGS.断丝铭.block;
+    addBlock(state, round, ENGRAVINGS.断丝铭.block);
   }
   const freeze = state.frozenUntil >= state.turn ? 0.5 : 1;
   const weak = round.weak ? 0.75 : 1;
-  const hpDamage = Math.max(0, Math.floor(damage * freeze * weak) - round.block);
+  const incoming = Math.floor(damage * freeze * weak);
+  const blocked = Math.min(state.block, incoming);
+  state.block -= blocked;
+  const hpDamage = incoming - blocked;
   const deviceFocus = type === "device" ? focus : null;
   if (type === "device") erosion = Math.floor(erosion * (1 - round.disarm));
   const spikeErosion = state.deviceHp > 0 && state.deviceMode === "erosion"
     ? Math.floor(10 * (1 - round.disarm)) : 0;
-  state.events.push({ type: "enemyResponse", intent: name, damage: hpDamage, block: round.block, erosion, focus: deviceFocus,
+  if (hpDamage === 0) erosion = 0;
+  state.events.push({ type: "enemyResponse", intent: name, damage: hpDamage, block: blocked, erosion, focus: deviceFocus,
     charged: type === "release" && charged, shield: state.withered ? 0 : shield });
   receiveDamage(state, hpDamage, action, name);
   enemyErosion(state, action, erosion, name, deviceFocus);
-  if (spikeErosion) enemyErosion(state, action, spikeErosion, "引浊钉桩", focus);
+  if (hpDamage > 0 && spikeErosion) enemyErosion(state, action, spikeErosion, "引浊钉桩", focus);
   restoreShield(state, shield + (state.ruleLockActive ? enemy.lockedShieldRegen ?? 0 : 0));
 
   if (type === "device") {
@@ -1122,9 +1483,9 @@ function finishBattle(state, status) {
 function applyDuoSynergy(state, round, combo, action) {
   const { name, block = 0, frost = 0, heal = 0, mp = 0, cleanse, damage = 0 } = combo;
   const before = { hp: state.hp, mp: state.mp };
-  round.block += block;
+  addBlock(state, round, block);
   const frostGain = addFrost(state, frost);
-  if (state.hp > 0) state.hp = clamp(state.hp + heal, R.maxHp);
+  if (state.hp > 0) state.hp = clamp(state.hp + heal, state.hpCap);
   gainMp(state, mp);
   const cleansed = cleanse ? Math.min(state.erosionByHero[cleanse.heroId], cleanse.amount) : 0;
   if (cleansed) changeErosion(state, cleanse.heroId, -cleansed, action, name);
@@ -1136,7 +1497,7 @@ function applyDuoSynergy(state, round, combo, action) {
 
 function recordPlay(state, round, heroId, action) {
   round.played++;
-  if (round.participants.has(heroId)) return false;
+  if (heroId === null || round.participants.has(heroId)) return false;
   const newSynergy = round.participants.size === 1;
   if (newSynergy) {
     gainMp(state, R.synergyMp);
@@ -1157,165 +1518,9 @@ function recordPlay(state, round, heroId, action) {
   return newSynergy;
 }
 
-function snapshot(state) {
-  const phase = state.phase ?? (state.enemyId === "high" && state.enemyHp <= state.enemyMaxHp * R.phaseTwoHpFraction ? 2 : 1);
-  return {
-    ...liveMechanics(state.enemyId, state.ruleLockActive), ...withoutLegacyDebuff(state),
-    erosionByHero: { ...state.erosionByHero }, passionByHero: { ...state.passionByHero },
-    strainedByHero: partyMap(HERO_ORDER, id => state.party.includes(id) && isStrained(state, id)),
-    awakenedCardByHero: { ...partyMap(HERO_ORDER, () => null), ...state.awakenedCardByHero },
-    sealTrack: [...(state.sealTrack ?? [])], fusedCards: [...(state.fusedCards ?? [])],
-    mirrorUsedByHero: { ...state.mirrorUsedByHero }, unlockedSynergies: state.unlockedSynergies ?? [], phase, events: [],
-  };
-}
-
 function pay(state, cost) {
   if (state.mp < cost) throw new RangeError("Not enough MP to play the turn");
   gainMp(state, -cost);
-}
-
-function playPlayerPhase(state, action, trace) {
-  validateAction(state, action);
-  const next = snapshot(state);
-  const { tuning, slots = [] } = action;
-  const openingFocus = getEnemyIntent(next).focus;
-  trace.slots = Array(slots.length).fill(null);
-  trace.cost = action.retreat ? R.retreatCost : 0;
-  trace.tuningCost = 0;
-  trace.synergy = false;
-  const round = {
-    firstAttack: true, block: 0, weak: false, trap: 0, disarm: 0, shieldBreak: 0,
-    broke: false, interruptCharge: false, played: 0, participants: new Set(),
-    thread: next.threadUntil >= next.turn ? 1 : 0,
-    rituals: eligibleRituals(next, tuning), usedNames: new Set(), held: {}, discount: null,
-  };
-  if (action.retreat) {
-    pay(next, R.retreatCost);
-    return { next, round };
-  }
-
-  if (action.unlockLock && next.ruleLockActive) {
-    next.ruleLockActive = false;
-    if (next.enemyId === "flower") {
-      next.withered = true;
-      next.flowerMist = false;
-      next.shieldReturnTurn = 0;
-    }
-    next.events.push({ type: "unlockLock" });
-  }
-  if (tuning && tuning.type !== "catalyze") {
-    pay(next, R.tuningCost);
-    trace.tuningCost = trace.cost = R.tuningCost;
-    const { type: tuningType, heroId } = tuning;
-    next.events.push({ type: "tuning", tuningType, heroId });
-    if (tuningType === "inspire") {
-      next.passionByHero[heroId] = Math.min(R.maxPassion, next.passionByHero[heroId] + 1);
-    } else {
-      changeErosion(next, heroId, -R.purifyErosion, action, "purify");
-    }
-  }
-  if (action.violateTaboo) {
-    const taboo = ENEMIES[next.enemyId].taboo;
-    next.events.push({ type: "taboo", name: taboo.name, damage: taboo.damage });
-    receiveDamage(next, taboo.damage, action, taboo.name);
-    enemyErosion(next, action, taboo.erosion, taboo.name, taboo.target);
-    if (taboo.restoreAll) restoreShield(next, next.enemyMaxShield);
-  }
-
-  for (const [index, choice] of slots.entries()) {
-    if (choice == null) continue;
-    const willPlay = next.hp > 0 && next.enemyHp > 0;
-    const card = chooseCard(next, round, choice, index, tuning, willPlay);
-    if (!willPlay) {
-      if (card.effects.consumeFortune) round.held.luckySlip = 0;
-      moveHand(next, round, card, willPlay);
-      trace.slots[index] = { card };
-      continue;
-    }
-
-    const cost = card.cost - card.discount + card.tuningExtraCost;
-    pay(next, cost);
-    trace.cost += cost;
-    trace.tuningCost += card.tuningExtraCost;
-    if (card.catalyzed) next.events.push({ type: "tuning", tuningType: "catalyze", slotIndex: index });
-    next.events.push({ type: "cardCost", slotIndex: index, cost, discount: card.discount });
-    const eventCount = next.events.length;
-    const enemyHp = next.enemyHp;
-    const effects = playCard(next, round, card, index, action);
-    moveHand(next, round, card, willPlay);
-    const beforeResonanceMp = next.mp;
-    resolveSeal(next, round, card);
-    effects.mpGain += next.mp - beforeResonanceMp;
-    const events = next.events.slice(eventCount);
-    const enemyHpLoss = enemyHp - next.enemyHp;
-    const synergy = recordPlay(next, round, card.heroId, action);
-    trace.synergy ||= synergy;
-    trace.slots[index] = { card, effects, events, cost, enemyHpLoss, synergy };
-  }
-  return { next, round, openingFocus };
-}
-
-// A surviving result is ready for the next turn, including MP recovery and enemy opening effects.
-function simulateTurn(state, action, trace) {
-  const { next, round, openingFocus } = playPlayerPhase(state, action, trace);
-  next.events.unshift({ type: "turnCost", cost: trace.cost });
-  trace.mpAfterPlayerAction = next.mp;
-  if (action.retreat) {
-    trace.mpAfterResponse = next.mp;
-    trace.block = 0;
-    return finishBattle(next, "retreated");
-  }
-  if (next.hp > 0 && next.enemyHp > 0) {
-    const intent = { ...getEnemyIntent(next), focus: openingFocus };
-    if (!round.broke && next.stunnedUntil !== next.turn) {
-      respond(next, round, intent, action);
-    } else if (intent.type === "charge" && next.enemyId === "platform" && round.shieldBreak >= 2) {
-      interruptCharge(next, intent);
-    }
-  }
-  trace.mpAfterResponse = next.mp;
-  trace.block = round.block;
-  if (next.hp === 0) return finishBattle(next, "lost");
-  if (next.enemyHp === 0) return finishBattle(next, "won");
-
-  next.turn++;
-  next.combo = 0;
-  gainMp(next, R.roundMp);
-  if (next.flowerMist && round.played <= 1) {
-    gainMp(next, -3);
-    next.events.push({ type: "flowerMist", mp: -3 });
-  }
-  for (const marker of ["fortuneUntil", "threadUntil", "exposedUntil"]) {
-    if (next[marker] < next.turn) next[marker] = 0;
-  }
-  if (next.shieldReturnTurn === next.turn) {
-    restoreShield(next, next.enemyMaxShield);
-    next.shieldReturnTurn = 0;
-    if (!next.withered) next.events.push({ type: "shieldRestored", shield: next.enemyShield });
-  }
-  if (next.enemyId === "street" && next.turn % 3 === 0) {
-    next.shadowShell = R.shadowShellLayers;
-    next.events.push({ type: "shadowShell", layers: next.shadowShell });
-  }
-  if (next.enemyId === "mirror") next.mimicTag = next.turn % 2 === 0 ? next.lastHighCostTag : null;
-  if (next.stunnedUntil < next.turn - 1) next.stunnedUntil = 0;
-  return next;
-}
-
-function detachSetup(result) {
-  // Returning a new snapshot must not share mutable setup data.
-  result.party = [...result.party];
-  result.favorByHero = { ...result.favorByHero };
-  result.unlockedSynergies = [...result.unlockedSynergies];
-  result.fusedCards = result.fusedCards.map(entry => ({ ...entry }));
-  if (result.deckByHero) {
-    result.deckByHero = partyMap(Object.keys(result.deckByHero), id => [...result.deckByHero[id]]);
-  }
-  return result;
-}
-
-export function resolveTurn(state, action = {}) {
-  return detachSetup(simulateTurn(state, action, {}));
 }
 
 // Damage is the resolved hit total, including fixed damage and overkill.
@@ -1326,7 +1531,7 @@ function outgoingEffects(events) {
   let frostDamage = 0;
   let willBreakShield = false;
   for (const event of events) {
-    if (["card", "pursuit", "frostBurst", "silkCounter", "duoSynergy", "trinityPursuit"].includes(event.type)) {
+    if (["card", "pursuit", "frostBurst", "silkCounter", "duoSynergy"].includes(event.type)) {
       damage += event.damage;
       shieldBreak += event.shieldDamage ?? 0;
     }
@@ -1339,21 +1544,19 @@ function outgoingEffects(events) {
 
 function cardPreview(slot) {
   const { card, effects: played, events = [], cost = 0, enemyHpLoss = 0, synergy = false } = slot;
-  const { cardId, heroId, name, kind, category, emblem, tagLine, effects, catalyzed, discount, seal } = card;
+  const { cardId, heroId, uid, name, kind, category, emblem, tagLine, effects, discount, seal, fixed,
+    swift, ethereal, exhaust, branchId, spark } = card;
   const effectiveStars = card.stars;
-  const stars = catalyzed ? 1 : effectiveStars;
-  const baseEffects = catalyzed ? regularCard(heroId, cardId).ranks[0] : effects;
+  const stars = effectiveStars;
+  const baseEffects = effects;
   const baseAttack = baseEffects.attack;
   const { damage, shieldBreak, frostDamage, willBreakShield } = outgoingEffects(events);
   const isWeaknessHit = events.some(event => event.type === "card" && event.weakPoint);
   const pursuitHit = events.find(event => event.type === "pursuit");
-  const resonance = events.find(event => event.type === "sealResonance");
-  const willTriggerResonance = resonance?.mode === "triple"
-    ? { mode: "triple", seal: resonance.seal, generatedCardId: resonance.generatedCardId }
-    : resonance ? { mode: "trinity" } : null;
-  const tuningExtraCost = played ? card.tuningExtraCost : 0;
   const badges = [];
-  if (catalyzed) badges.push(`催化合星 +${R.tuningCost}灵`);
+  if (swift) badges.push("迅速");
+  if (fixed) badges.push("常驻秘技");
+  if (branchId) badges.push(`灵光 · ${EPIPHANY_BRANCHES[branchId].title}`);
   if (played && discount) badges.push(`接力减免 ${discount}灵`);
   if (isWeaknessHit) badges.push(`弱点 +${R.weaknessDamage}伤/+${R.weaknessShield}盾`);
   if (pursuitHit) badges.push("双尾追击");
@@ -1362,17 +1565,15 @@ function cardPreview(slot) {
   if (events.some(event => event.type === "freeze")) badges.push("冻结");
   if (events.some(event => event.type === "deviceBroken")) badges.push("器械击破");
   if (synergy) badges.push(`协力 +${R.synergyMp}灵`);
-  if (card.fusion || resonance?.mode === "triple") badges.push("三印合星");
-  if (resonance?.mode === "trinity") badges.push("三才协力");
-  if (card.corrupted) badges.push("浊念蚀牌");
+  if (card.corrupted) badges.push("浊念妄执");
   if (card.awakened || events.some(event => event.type === "mirrorEpiphany")) badges.push("明镜灵光");
   if (!played) badges.push("战斗提前结束");
 
   const preview = {
     cardId, heroId, name, stars, kind, category, emblem, tagLine, effectiveStars,
-    seal, willTriggerResonance,
-    isFusion: Boolean(card.fusion), isCorrupted: Boolean(card.corrupted), isAwakened: Boolean(card.awakened),
-    cardCost: card.cost, discount: played ? discount : 0, tuningExtraCost, effectiveCost: cost,
+    uid, seal, fixed, swift, ethereal, exhaust, branchId, spark, willTriggerResonance: null,
+    isFusion: false, isCorrupted: Boolean(card.corrupted), isAwakened: Boolean(card.awakened),
+    cardCost: card.cost, discount: played ? discount : 0, tuningExtraCost: 0, effectiveCost: cost,
     willPlay: Boolean(played),
     baseAttack, projectedDamage: damage, enemyHpLoss,
     damageDelta: damage > baseAttack ? "boosted" : damage < baseAttack ? "reduced" : "normal",
@@ -1399,7 +1600,8 @@ export function previewCardEffect(state, card, options = {}) {
   const trace = {};
   const slots = Array.from({ length: slotIndex }, (_, index) => priorSlots[index] ?? null);
   slots.push(card);
-  playPlayerPhase(state, { ...emergency, slots, tuning: prefixTuning(tuning, slots.length) }, trace);
+  playPlayerPhase(state, { ...emergency, slots, tuning }, trace);
+  if (!trace.slots[slotIndex]) throw new RangeError(`Card unavailable in slot ${slotIndex + 1}`);
   return cardPreview(trace.slots[slotIndex]);
 }
 
@@ -1407,7 +1609,7 @@ export function previewTurnOutcome(state, action = {}) {
   const trace = {};
   let result;
   try {
-    result = detachSetup(simulateTurn(state, action, trace));
+    result = simulateTurn(state, action, trace);
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     return {
@@ -1438,9 +1640,146 @@ export function previewTurnOutcome(state, action = {}) {
   };
 }
 
+const COMPACT_NUMBERS = {
+  cardSerial: 1000000, deckRng: 0xffffffff, enemyIntentIndex: 100000, enemyActionCount: 5, swapsLeft: 12,
+  swapsUsedThisTurn: 6, block: 1000, combo: 6, frost: R.maxFrost, frozenUntil: 100000, fortuneUntil: 100000,
+  threadUntil: 100000, exposedUntil: 100000, shieldReturnTurn: 100000, stunnedUntil: 100000,
+  shadowShell: R.shadowShellLayers, deviceHp: R.deviceMaxHp, phase: 2, wardCharges: ENGRAVINGS.镇魂纹.charges,
+};
+const COMPACT_FLAGS = ["charged", "frozenBurst", "flowerMist", "withered", "platformReleaseInterrupted", "breakRewardUsed"];
+const PILE_KEYS = ["drawPile", "hand", "discardPile", "exhaustPile"];
+const COMPACT_CARD_IDS = Object.keys(CARD_META);
+
+function deckTag(state) {
+  const { party } = state;
+  const cardIndex = id => COMPACT_CARD_IDS.indexOf(id);
+  const heroState = party.map(id => [
+    state.deckByHero[id].map(cardIndex), cardIndex(state.fixedCardByHero[id]), cardIndex(state.epiphanySparkByHero[id]),
+    state.cardsPlayedByHero[id], state.breakdownByHero[id]?.remaining ?? 0, state.breakdownProtectedUntil[id] ?? 0,
+    state.ritualDiscountByHero[id] ?? 0,
+    Number(state.fixedUsedByHero[id]) | (Number(state.ritualUsedByHero[id]) << 1) | (Number(state.mirrorUsedByHero[id]) << 2),
+    cardIndex(state.awakenedCardByHero[id]),
+  ]);
+  const piles = PILE_KEYS.map(key => state[key].map(card =>
+    [cardIndex(card.cardId), Number(card.uid.split("#")[1]), party.indexOf(card.heroId)]));
+  const offered = [state.pendingEpiphany, ...state.epiphanyQueue].filter(Boolean)
+    .map(entry => [party.indexOf(entry.heroId), cardIndex(entry.cardId), entry.turn]);
+  const chosen = Object.entries(state.epiphanyByCard).map(([id, branch]) => [cardIndex(id), branch]);
+  const data = [
+    1, state.enemyId, party.map(id => HERO_ORDER.indexOf(id)), state.turn, state.deckSeed,
+    heroState, piles, offered, chosen, Object.keys(COMPACT_NUMBERS).map(key => state[key]),
+    COMPACT_FLAGS.reduce((bits, key, index) => bits | (Number(state[key]) << index), 0),
+    state.mimicTag, state.lastHighCostTag, state.deviceMode, cardIndex(state.deviceLockedCard),
+    UNLOCK_CATALOG.duoSynergies.map(combo => Number(state.unlockedSynergies.includes(combo.name))).join(""),
+  ];
+  return btoa(JSON.stringify(data)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+export function restoreCompactDeck(state, token) {
+  if (typeof token !== "string" || !/^[\w-]{1,8192}$/.test(token)) return false;
+  try {
+    const [version, enemy, partyIds, turn, seed, heroes, piles, offered, chosen, numbers, flags,
+      mimic, highCost, device, locked, synergies] = JSON.parse(atob(token.replaceAll("-", "+").replaceAll("_", "/")));
+    const int = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
+    const { party } = state;
+    if (version !== 1 || enemy !== state.enemyId || !Array.isArray(partyIds) ||
+        partyIds.join() !== party.map(id => HERO_ORDER.indexOf(id)).join() || turn !== state.turn ||
+        !int(seed, 0, 0xffffffff) || !Array.isArray(heroes) || heroes.length !== party.length ||
+        !Array.isArray(piles) || piles.length !== PILE_KEYS.length || !Array.isArray(offered) ||
+        !Array.isArray(chosen) || !Array.isArray(numbers) || numbers.length !== Object.keys(COMPACT_NUMBERS).length ||
+        !int(flags, 0, (1 << COMPACT_FLAGS.length) - 1) || ![null, "shield", "erosion"].includes(mimic) ||
+        ![null, "shield", "erosion"].includes(highCost) || ![null, "lock", "erosion"].includes(device) ||
+        !/^[01]{5}$/.test(synergies)) return false;
+    const next = snapshot(state);
+    for (const [index, [key, max]] of Object.entries(Object.entries(COMPACT_NUMBERS))) {
+      if (!int(numbers[index], key === "phase" || key === "enemyActionCount" ? 1 : 0, max)) return false;
+      next[key] = numbers[index];
+    }
+    if (next.enemyActionCount > next.enemyActionMax) return false;
+    next.deckSeed = seed;
+    for (const [index, key] of COMPACT_FLAGS.entries()) next[key] = Boolean(flags & (1 << index));
+    for (const [index, id] of party.entries()) {
+      const [loadout, fixed, spark, played, progress, protectedUntil, discount, used, awakened] = heroes[index];
+      const cards = loadout.map(n => COMPACT_CARD_IDS[n]);
+      if (!cards.includes(COMPACT_CARD_IDS[fixed]) || !cards.includes(COMPACT_CARD_IDS[spark]) ||
+          !int(played, 0, 100000) || !int(progress, 0, 2) || !int(protectedUntil, 0, turn + 1) ||
+          ![0, 6].includes(discount) || !int(used, 0, 7) || (awakened !== -1 && !cards.includes(COMPACT_CARD_IDS[awakened]))) return false;
+      next.deckByHero[id] = cards;
+      next.fixedCardByHero[id] = COMPACT_CARD_IDS[fixed];
+      next.epiphanySparkByHero[id] = COMPACT_CARD_IDS[spark];
+      next.cardsPlayedByHero[id] = played;
+      next.breakdownByHero[id] = progress ? { remaining: progress } : null;
+      next.strainedByHero[id] = Boolean(progress);
+      next.breakdownProtectedUntil[id] = protectedUntil;
+      next.ritualDiscountByHero[id] = discount;
+      next.fixedUsedByHero[id] = Boolean(used & 1);
+      next.ritualUsedByHero[id] = Boolean(used & 2);
+      next.mirrorUsedByHero[id] = Boolean(used & 4);
+      next.awakenedCardByHero[id] = COMPACT_CARD_IDS[awakened] ?? null;
+    }
+    validateDeck(party, next.deckByHero);
+    const unique = new Set();
+    const copies = new Map();
+    for (const [index, key] of PILE_KEYS.entries()) {
+      if (!Array.isArray(piles[index]) || piles[index].length > (key === "hand" ? R.handLimit : 256)) return false;
+      next[key] = [];
+      for (const [cardIndex, serial, owner] of piles[index]) {
+        const cardId = COMPACT_CARD_IDS[cardIndex];
+        const meta = CARD_META[cardId];
+        const heroId = owner === -1 ? null : party[owner];
+        if (!meta || heroId === undefined || !int(serial, 1, next.cardSerial) || unique.has(serial) ||
+            meta.kind === "ritual" || (cardId === "erosionSpike" ? !heroId || (key !== "exhaustPile" &&
+              (key !== "hand" || !next.breakdownByHero[heroId])) : heroId !== meta.heroId)) return false;
+        if (meta.kind === "normal" && (!next.deckByHero[heroId].includes(cardId) || cardId === next.fixedCardByHero[heroId])) return false;
+        copies.set(cardId, (copies.get(cardId) ?? 0) + 1);
+        if ((meta.kind === "normal" && copies.get(cardId) > 2) || (meta.kind === "tactic" && copies.get(cardId) > 1)) return false;
+        unique.add(serial);
+        const { swift, ethereal, exhaust, corrupted } = meta;
+        next[key].push({ uid: `${cardId}#${serial}`, heroId, cardId, swift, ethereal, exhaust, corrupted });
+      }
+    }
+    next.epiphanyByCard = {};
+    next.epiphanyChosenByHero = {};
+    for (const [index, branch] of chosen) {
+      const cardId = COMPACT_CARD_IDS[index];
+      const heroId = CARD_META[cardId]?.heroId;
+      if (!Object.hasOwn(EPIPHANY_BRANCHES, branch) || !next.deckByHero[heroId]?.includes(cardId) ||
+          next.epiphanyChosenByHero[heroId]) return false;
+      next.epiphanyByCard[cardId] = branch;
+      next.epiphanyChosenByHero[heroId] = true;
+    }
+    const queued = new Set();
+    const queue = [];
+    for (const [index, cardIndex, offeredTurn] of offered) {
+      const heroId = party[index];
+      const cardId = COMPACT_CARD_IDS[cardIndex];
+      if (!next.deckByHero[heroId]?.includes(cardId) || next.epiphanyChosenByHero[heroId] ||
+          queued.has(heroId) || !int(offeredTurn, 1, turn)) return false;
+      queued.add(heroId);
+      queue.push({ heroId, cardId, turn: offeredTurn, branches: EPIPHANY_BY_CARD[cardId] });
+    }
+    const deviceLockedCard = COMPACT_CARD_IDS[locked] ?? null;
+    if (locked !== -1 && !(CARD_META[deviceLockedCard]?.kind === "normal" && party.includes(CARD_META[deviceLockedCard].heroId))) return false;
+    next.pendingEpiphany = queue.shift() ?? null;
+    next.epiphanyQueue = queue;
+    next.mimicTag = mimic;
+    next.lastHighCostTag = highCost;
+    next.deviceMode = device;
+    next.deviceLockedCard = deviceLockedCard;
+    next.unlockedSynergies = UNLOCK_CATALOG.duoSynergies.filter((_, index) => synergies[index] === "1").map(combo => combo.name);
+    next.status = next.hp <= 0 ? "lost" : next.enemyHp <= 0 && next.enemyMaxHp > 0 ? "won" : "active";
+    next.events = [];
+    recalculateHpCap(next);
+    Object.assign(state, next);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function formatCompactCombatTag(state) {
   if (state.status !== "active") return "态：非战斗";
-  const tags = [];
+  const tags = [`敌动 ${state.enemyActionCount}/${state.enemyActionMax}`];
   if (state.fortuneUntil >= state.turn) tags.push("福运");
   if (state.frost) tags.push(`寒霜×${state.frost}`);
   if (state.frozenUntil >= state.turn) tags.push("冻结");
@@ -1450,14 +1789,12 @@ export function formatCompactCombatTag(state) {
     const rounds = state.exposedUntil - state.turn + 1;
     tags.push(rounds > 1 ? `易伤×${rounds}` : "易伤");
   }
-  if (state.shieldReturnTurn > state.turn) {
-    tags.push(`破防${state.shieldReturnTurn - state.turn}轮后回满盾`);
-  }
+  if (state.shieldReturnTurn > state.turn) tags.push(`破防${state.shieldReturnTurn - state.turn}轮后回满盾`);
   if (state.charged) tags.push("蓄力");
   if (state.shadowShell) tags.push(`影壳×${state.shadowShell}`);
   if (state.flowerMist) tags.push("花雾");
   if (state.withered) tags.push("凋萎");
-  if (state.enemyId === "platform" && getEnemyIntent(state)?.interrupted) tags.push("释放被打断");
+  if (state.platformReleaseInterrupted) tags.push("释放被打断");
   if (state.mimicTag) tags.push(state.mimicTag === "shield" ? "拟态回盾" : "拟态侵蚀");
   if (state.lastHighCostTag) tags.push(state.lastHighCostTag === "shield" ? "镜记回盾" : "镜记侵蚀");
   if (state.deviceHp) {
@@ -1465,57 +1802,68 @@ export function formatCompactCombatTag(state) {
     if (state.deviceLockedCard) tags.push(`封牌 ${state.deviceLockedCard}`);
   }
   if (state.phase === 2) tags.push("二阶段");
-  if (state.sealTrack?.length) tags.push(`灵印 ${state.sealTrack.map(seal => SEAL_LABELS[seal]).join("")}`);
-  for (const { heroId, cardId } of state.fusedCards ?? []) tags.push(`合星 ${heroId}:${cardId}`);
-  for (const id of HERO_ORDER.filter(id => state.party.includes(id))) {
+  for (const id of state.party) {
     if (state.erosionByHero[id] >= R.erosionWarning) tags.push(`${id}逼近临界`);
     if (state.mirrorUsedByHero[id]) tags.push(`${id}明镜已用`);
-    if (isStrained(state, id)) tags.push(`${id} 蚀化`);
-    const awakened = state.awakenedCardByHero?.[id];
-    if (awakened) tags.push(`${id} 灵光${awakened === AWAKENED_CARD_BY_HERO[id] ? "" : `:${awakened}`}`);
+    if (state.breakdownByHero[id]) tags.push(`崩溃 ${id}(剩${state.breakdownByHero[id].remaining})`);
   }
-  return `态：${tags.join("、") || "无"}`;
+  for (const [cardId, branch] of Object.entries(state.epiphanyByCard)) tags.push(`灵光 ${CARD_META[cardId].name}:${branch}`);
+  const tactics = state.hand.filter(card => card.heroId === null).map(card => CARD_META[card.cardId].name);
+  if (tactics.length) tags.push(`策令 ${tactics.join("/")}`);
+  tags.push(`牌序 ${deckTag(state)}`);
+  return `态：${tags.join("、")}`;
 }
 
 function tacticalPrompt(state, action, trace) {
-  const lines = ["【本回合战术排轴】"];
-  const { tuning } = action;
-  if (tuning) {
-    const { name, cost } = TUNING_ACTIONS[tuning.type];
-    const card = trace.slots[tuning.slotIndex]?.card;
-    const target = card ? `${card.heroId} · ${card.name}（升格 2★）` : tuning.heroId;
-    lines.push(`- 守境律调（${cost}灵）：${name} → ${target}`);
+  const lines = ["【V7.0 守境构筑战法 · 本回合战术排轴】"];
+  if (action.tuning) {
+    const { name, cost } = TUNING_ACTIONS[action.tuning.type];
+    lines.push(`- 守境律调（${cost}灵） ${name} → ${action.tuning.heroId}`);
   }
-  for (let index = 0; index < R.slots; index++) {
-    const slot = trace.slots[index];
-    if (!slot) {
-      lines.push(`- 第 ${index + 1} 张：空`);
-      continue;
-    }
-    const { heroId, name, kind, fusion, awakened, catalyzed } = slot.card;
-    const prefix = kind === "ritual" ? "[真名仪式] " : fusion ? "[2★特技] "
-      : kind === "ephemeral" ? "[临时牌] " : awakened ? "[2★灵光] " : catalyzed ? "[2★催化] " : "";
-    const cost = slot.effects ? `${slot.cost}灵${catalyzed ? "，含律调" : ""}` : "提前结束，未出牌";
-    const hints = cardPreview(slot).badges.filter(badge => badge !== "战斗提前结束");
-    lines.push(`- 第 ${index + 1} 张（${cost}）：${prefix}${heroId} · ${name}${hints.length ? `（${hints.join("；")}）` : ""}`);
+  for (const [index, slot] of trace.slots.entries()) {
+    if (!slot) continue;
+    const { heroId, name, kind, fixed } = slot.card;
+    const prefix = fixed ? "常驻秘技" : kind === "ritual" ? "真名仪式" : kind === "tactic" ? "守境策令"
+      : kind === "ephemeral" ? "临时牌" : heroId;
+    const hints = cardPreview(slot).badges.filter(badge => badge !== "战斗提前结束" && badge !== prefix);
+    const owner = heroId && prefix !== heroId ? ` · ${heroId}` : "";
+    lines.push(`- 第 ${index + 1} 张（${slot.effects ? slot.cost + "灵" : "提前结束，未出牌"}） ${prefix}${owner} · ${name}${hints.length ? `（${hints.join("、")}）` : ""}`);
+  }
+  const events = trace.events;
+  const swaps = events.filter(event => event.type === "swap");
+  lines.push(`- 免费换牌 ${Math.max(state.swapsUsedThisTurn, swaps.length)} 次${swaps.length ? " · " +
+    swaps.map(event => `${CARD_META[event.cardId].name}→${CARD_META[event.drawn].name}`).join("、") : ""}`);
+  const counts = events.filter(event => event.type === "enemyCount");
+  lines.push(`- 敌动 ${counts[0]?.before ?? state.enemyActionCount}${counts.map(event => "→" + event.after).join("")}/${state.enemyActionMax}`);
+  for (const event of events) {
+    if (event.type === "epiphanyOffered") lines.push(`- ${event.heroId}的${CARD_META[event.cardId].name}触发灵光一闪`);
+    if (event.type === "epiphanyChosen") lines.push(`- ${event.heroId}选择${CARD_META[event.cardId].name}的${EPIPHANY_BRANCHES[event.branchId].title}分支`);
+    if (event.type === "breakdown") lines.push(`- ${event.heroId}侵蚀崩溃，体力上限压低${R.breakdownHpLock}`);
+    if (event.type === "breakdownCleared") lines.push(`- ${event.heroId}解封，激情满5，下一次真名仪式只需6灵`);
+    if (event.type === "mentalCollapse") lines.push("- 全员侵蚀崩溃，精神溃散");
+    if (event.type === "intentInterrupted") lines.push(`- 打断 ${event.intent}`);
   }
   const emergency = [];
-  if (action.unlockLock) emergency.push("破锁互动（0灵/0伤/0盾）");
+  if (action.unlockLock) emergency.push("破锁互动");
   if (action.retreat) emergency.push(`划裂撤退（${R.retreatCost}灵）`);
   if (action.violateTaboo) emergency.push(`触犯禁忌（${ENEMIES[state.enemyId].taboo.name}）`);
-  const charm = [];
-  if (action.useCharmOnFatal) charm.push("致命敌伤");
-  if (action.useCharmOnCritical) charm.push("侵蚀临界");
-  emergency.push(charm.length ? `授权守境旧护符（${charm.join("、")}）` : "未启用护符");
+  if (action.useCharmOnFatal) emergency.push("致命敌伤授权守境旧护符");
+  if (action.useCharmOnCritical) emergency.push("侵蚀临界授权守境旧护符");
   if (action.useMirrorOnCritical) emergency.push("侵蚀临界可握手唤名（真名明镜）");
-  lines.push(`- 牌槽外应急：${emergency.join("；")}`);
-  lines.push("请按 V6.2 守境战法，依出牌顺序支付灵力、结算灵印、临时牌和回灵，再结算敌方意图和 MVU 变量。");
+  if (emergency.length) lines.push(`- 应急行动 ${emergency.join("、")}`);
+  lines.push("按 V7.0 守境构筑战法依序结算。普通牌与回合结束各减1敌动，迅速牌不扣敌动，完全格挡时不加侵蚀。");
+  const { hp, hpCap, mp, enemyHp, enemyShield } = trace.result;
+  lines.push(`- 结算后 己方 ${hp}/${hpCap}体、${mp}灵 · 敌方 ${enemyHp}体、${enemyShield}盾`);
+  if (trace.result.status === "active") {
+    lines.push(`- 下轮战局 第${trace.result.turn}轮 · ${getEnemyIntent(trace.result).name}｜${formatCompactCombatTag(trace.result)}`);
+    lines.push("更新楼层的下回合意图时，原样保留上行的轮次、意图与态标签。");
+  }
   return lines.join("\n");
 }
 
 export function compileTacticalPrompt(state, action = {}) {
   const trace = {};
-  playPlayerPhase(state, action, trace);
+  simulateTurn(state, action, trace);
   return tacticalPrompt(state, action, trace);
 }
 
@@ -1527,40 +1875,57 @@ export function applyStandardRest(carry) {
   for (const id of carry.party) {
     erosionByHero[id] = clamp((erosionByHero[id] ?? HEROES[id].erosion) - rest.erosion, R.criticalErosion);
   }
-  return { ...withoutLegacyDebuff(carry), hp: R.maxHp, mp: clamp(carry.mp + rest.mp, R.maxMp), erosionByHero };
+  const { pressure, pressureByHero, ...snapshot } = carry;
+  return { ...snapshot, hp: R.maxHp, mp: clamp(carry.mp + rest.mp, R.maxMp), erosionByHero };
 }
 
 
 function scoreTurn(before, after) {
-  if (after.status === "lost") return -10000 + after.hp;
-  if (after.status === "won") return 10000 + after.hp + after.mp / 10 + after.charmCount;
+  if (after.status === "lost") return -100000 + after.hp;
+  if (after.status === "won") return 100000 + after.hp + after.mp / 10 + after.charmCount * 10;
   const damage = before.enemyHp - after.enemyHp;
   const defense = after.hp - before.hp;
-  const hpWeight = 1.45 + Math.max(0, 80 - before.hp) / 21;
-  let score = damage + defense * hpWeight + (before.enemyShield - after.enemyShield) * 4;
-  score += after.mp * 0.8 + Math.min(after.mp, 17) * 1.25 + after.frost * 3;
-  score += (after.fortuneUntil ? 7 : 0) + (after.exposedUntil ? 8 : 0);
-  score += (after.charmCount - before.charmCount) * 28 + (before.deviceHp - after.deviceHp) * 6;
+  const hpWeight = 1.2 + Math.max(0, 75 - before.hp) / 24;
+  let score = damage + defense * hpWeight + (before.enemyShield - after.enemyShield) * 3.5;
+  score += after.mp * 0.65 + Math.min(after.mp, 17) * 1.2 + after.frost * 2;
+  score += (after.fortuneUntil ? 5 : 0) + (after.exposedUntil ? 6 : 0);
+  score += (after.charmCount - before.charmCount) * 35 + (before.deviceHp - after.deviceHp) * 6;
+  if (after.enemyIntentIndex === before.enemyIntentIndex) score += after.enemyActionCount * 1.5;
   for (const id of after.party) {
     const passion = after.passionByHero[id];
     const erosion = after.erosionByHero[id];
-    score += passion * 2.2 + (passion === R.maxPassion ? 7 : 0);
-    score -= Math.max(0, erosion - (id === "江晚照" ? 86 : 62)) * 0.8;
-    if (id === "江晚照" && erosion >= 50 && erosion < 90) score += erosion >= 75 ? 13 : 7;
-    if (after.mirrorUsedByHero[id] && !before.mirrorUsedByHero[id]) score -= 10;
+    score += passion * 2.1 + (passion === R.maxPassion ? 6 : 0);
+    score -= Math.max(0, erosion - (id === "江晚照" ? 72 : 55)) * 0.8;
+    if (id === "江晚照" && erosion >= 50 && erosion < 79) score += erosion >= 75 ? 10 : 5;
+    if (after.mirrorUsedByHero[id] && !before.mirrorUsedByHero[id]) score -= 12;
+    if (after.breakdownByHero[id]) score -= 32 + after.breakdownByHero[id].remaining * 8;
+    if (after.ritualDiscountByHero[id]) score += 12;
+  }
+  for (const event of after.events) {
+    if (event.type === "epiphanyChosen" && !before.epiphanyByCard[event.cardId]) {
+      const card = CARD_META[event.cardId];
+      score += 6 + (event.branchId === "swift" && !card.swift ? 3 : 0);
+      if (event.branchId === "guard" && before.hp < 75) score += 3;
+    }
+    if (event.type === "card" && event.cardId === "tacticWard") score -= 5;
   }
   return score;
 }
 
-function pickAiTurn(state, emergency) {
-  const beamWidth = 15;
+export function pickAiTurn(state, emergency = {}, { epiphanyBranch, beamWidth = 5 } = {}) {
+  const heuristics = partyMap(state.party, heroId => {
+    if (state.hp < 66 || state.erosionByHero[heroId] >= 68) return "guard";
+    if (heroId === "林栖" || heroId === "温绫" || heroId === "姜眠") return "swift";
+    return "power";
+  });
+  const common = { ...emergency, epiphanyChoice: epiphanyBranch ?? heuristics };
   let best;
   function evaluate(action, layer) {
     let result;
     try {
       result = simulateTurn(state, action, {});
     } catch (error) {
-      if (error instanceof RangeError && error.message === "Not enough MP to play the turn") return;
+      if (error instanceof RangeError) return;
       throw error;
     }
     const score = scoreTurn(state, result);
@@ -1568,52 +1933,92 @@ function pickAiTurn(state, emergency) {
     if (!best || score > best.score) best = entry;
     layer.push(entry);
   }
+
+  const opening = { ...common, slots: [] };
   let layer = [];
-  evaluate({ ...emergency, slots: [] }, layer);
-  for (const heroId of state.party) {
-    if (state.passionByHero[heroId] === R.maxPassion - 1) {
-      evaluate({ ...emergency, slots: [], tuning: { type: "inspire", heroId } }, layer);
+  evaluate(opening, layer);
+  for (const id of state.party) {
+    if (state.passionByHero[id] === R.maxPassion - 1) {
+      evaluate({ ...opening, tuning: { type: "inspire", heroId: id } }, layer);
     }
-    if (state.erosionByHero[heroId] >= (heroId === "江晚照" ? 83 : 36)) {
-      evaluate({ ...emergency, slots: [], tuning: { type: "purify", heroId } }, layer);
+    if (state.erosionByHero[id] >= (id === "江晚照" ? 81 : 60) && !state.breakdownByHero[id]) {
+      evaluate({ ...opening, tuning: { type: "purify", heroId: id } }, layer);
     }
   }
   for (let depth = 0; depth < R.slots && layer.length; depth++) {
     const nextLayer = [];
-    for (const { action } of layer) {
-      const { slots, tuning } = action;
-      for (const card of getAvailableCards(state, { ...action, priorSlots: slots })) {
-        const choice = { heroId: card.heroId, cardId: card.cardId };
-        const nextSlots = [...slots, choice];
-        evaluate({ ...action, slots: nextSlots }, nextLayer);
-        if (!tuning && card.kind === "normal" && card.stars === 1) {
-          evaluate({ ...action, slots: nextSlots, tuning: { type: "catalyze", slotIndex: depth } }, nextLayer);
+    for (const { action, result } of layer) {
+      if (result.status === "won") continue;
+      let next;
+      try {
+        ({ next } = playPlayerPhase(state, action, {}));
+      } catch (error) {
+        if (error instanceof RangeError) continue;
+        throw error;
+      }
+      if (next.status !== "active" || !next.hp || !next.enemyHp) continue;
+      const addCards = (base, cards) => {
+        for (const { uid, heroId, cardId } of cards) {
+          evaluate({ ...base, slots: [...base.slots, { uid, heroId, cardId }] }, nextLayer);
+        }
+      };
+      addCards(action, currentCards(next));
+      const hand = next.hand.filter(card => !card.corrupted);
+      if (next.swapsLeft > 0 && hand.length && (next.drawPile.length || next.discardPile.length) &&
+          (depth === 0 || next.swapsLeft > 1 || hand.length <= 2)) {
+        const sorted = hand.map(entry => cardFace(next, entry)).sort((a, b) =>
+          (b.cost - b.effects.attack / 5) - (a.cost - a.effects.attack / 5));
+        for (const target of depth === 0 ? sorted.slice(0, 2) : sorted.slice(0, 1)) {
+          const swapped = { ...action, swaps: [...(action.swaps ?? []), { target: target.uid, beforeSlot: depth }] };
+          const pool = getAvailableCards(state, { ...swapped, priorSlots: swapped.slots });
+          if (pool.length) addCards(swapped, pool);
         }
       }
     }
-    layer = nextLayer.sort((a, b) => b.score - a.score).slice(0, beamWidth);
+    const seen = new Set();
+    layer = nextLayer.sort((a, b) => b.score - a.score).filter(({ action, result }) => {
+      // Symmetric copies and different orders leading to the same result otherwise crowd the search.
+      const key = [result.hp, result.mp, result.enemyHp, result.enemyShield, result.enemyActionCount,
+        result.frost, result.combo, result.fortuneUntil, result.exposedUntil, result.swapsUsedThisTurn,
+        ...Object.values(result.passionByHero), ...Object.values(result.erosionByHero),
+        ...action.slots.map(card => card.cardId).sort()].join("/");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, beamWidth);
   }
-  return { action: best.action, result: detachSetup(best.result) };
+  if (!epiphanyBranch && best.result.status === "active") {
+    for (const event of best.result.events.filter(entry => entry.type === "epiphanyChosen")) {
+      for (const branch of Object.keys(EPIPHANY_BRANCHES)) {
+        if (best.action.epiphanyChoice[event.heroId] === branch) continue;
+        evaluate({ ...best.action, epiphanyChoice: { ...best.action.epiphanyChoice, [event.heroId]: branch } }, []);
+      }
+    }
+  }
+  return { action: best.action, result: best.result };
 }
 
 // unlockTurn=0 starts with the lock resolved; a positive turn keeps it until that turn's interaction.
+
+
 export function runAiBattle({
   unlockTurn = 0, maxTurns = 30, useCharmOnFatal = true, useCharmOnCritical = true,
-  useMirrorOnCritical = true, ...options
+  useMirrorOnCritical = true, epiphanyBranch, beamWidth, ...options
 }) {
   const enemy = ENEMIES[options.enemyId];
-  let state = createBattleState({
+  const initialState = createBattleState({
     ...options, ruleLockActive: options.ruleLockActive ?? (Boolean(enemy?.ruleLock) && unlockTurn > 0),
   });
+  let state = initialState;
   const history = [];
   while (state.status === "active" && history.length < maxTurns) {
     const emergency = {
       unlockLock: state.ruleLockActive && state.turn >= unlockTurn,
       useCharmOnFatal, useCharmOnCritical, useMirrorOnCritical,
     };
-    const { action, result } = pickAiTurn(state, emergency);
+    const { action, result } = pickAiTurn(state, emergency, { epiphanyBranch, beamWidth });
     history.push({ turn: state.turn, action, state: result });
     state = result;
   }
-  return { won: state.status === "won", turns: history.length, state, history };
+  return { won: state.status === "won", turns: history.length, state, initialState, history };
 }

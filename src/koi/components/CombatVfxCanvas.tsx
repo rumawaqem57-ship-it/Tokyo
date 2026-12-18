@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { usePerfTier } from '../liteMode';
 import type { CardEmblem } from '../battle/combat-engine.d.ts';
 
 export interface VfxBurst {
@@ -37,13 +38,12 @@ function seeded(seed: number, i: number) {
 
 export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const sizeRef = useRef({ w: 0, h: 0 });
+  const perf = usePerfTier();
 
   useEffect(() => {
-    try {
-      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    } catch {
-      // ignore
-    }
+    if (perf === 'lite') return;
+    const balanced = perf === 'balanced';
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -55,7 +55,7 @@ export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
 
     const sync = () => {
       const rect = canvas.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, balanced ? 1.25 : 2);
       const w = Math.max(2, Math.round(rect.width * dpr));
       const h = Math.max(2, Math.round(rect.height * dpr));
       if (canvas.width !== w || canvas.height !== h) {
@@ -63,8 +63,11 @@ export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
         canvas.height = h;
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      return { w: rect.width, h: rect.height };
+      sizeRef.current = { w: rect.width, h: rect.height };
     };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(canvas);
 
     const draw = (now: number) => {
       if (disposed) return;
@@ -79,7 +82,7 @@ export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
           : elapsed - hitstopMs;
       const rawT = clamp01(simElapsed / DURATION_MS);
       const celT = Math.min(1, Math.floor(rawT * 18) / 18);
-      const { w, h } = sync();
+      const { w, h } = sizeRef.current;
       ctx.clearRect(0, 0, w, h);
 
       const sx = w * 0.25;
@@ -131,7 +134,7 @@ export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
           ctx.stroke();
 
           // Gravity-arcing sparks (StS2-style flying embers / steel chips)
-          const sparkCount = burst.heavy ? 18 : 11;
+          const sparkCount = burst.heavy ? (balanced ? 9 : 18) : (balanced ? 6 : 11);
           const dt = pt * 0.62;
           const gravity = 460 * scale;
           for (let i = 0; i < sparkCount; i++) {
@@ -158,7 +161,7 @@ export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
 
           // Crystalline rotating shield shatter shards on BREAK!
           if (burst.brokeShield) {
-            const shardCount = 14;
+            const shardCount = balanced ? 7 : 14;
             for (let i = 0; i < shardCount; i++) {
               const ang = (i / shardCount) * Math.PI * 2 + seeded(burst.id, i + 90) * 0.4;
               const spd = (170 + seeded(burst.id, i + 120) * 260) * scale;
@@ -199,9 +202,11 @@ export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
     return () => {
       disposed = true;
       window.cancelAnimationFrame(rafId);
+      observer.disconnect();
     };
-  }, [burst]);
+  }, [burst, perf]);
 
+  if (perf === 'lite') return null;
   return <canvas ref={canvasRef} className="koi-vfx__canvas" aria-hidden="true" />;
 }
 

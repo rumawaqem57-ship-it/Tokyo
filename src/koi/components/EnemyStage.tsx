@@ -17,6 +17,8 @@ interface Props {
   committed: TurnPreview | null;
   preview: TurnPreview | null;
   targeted: boolean;
+  aimedSwift?: boolean;
+  liveActionCount?: number;
   impulseKey?: number;
 }
 
@@ -72,7 +74,7 @@ function collectMonsterStatuses(state: BattleState | null): StatusBadge[] {
   return badges;
 }
 
-export default function EnemyStage({ enemy, statData, state, weakness, highThreat, ready, committed, preview, targeted, impulseKey }: Props) {
+export default function EnemyStage({ enemy, statData, state, weakness, highThreat, ready, committed, preview, targeted, aimedSwift, liveActionCount, impulseKey }: Props) {
   const visual = resolveEnemyVisual(enemy);
   const battle = statData.战局;
   const lockStatus = statData.世界.当前委托.规则锁状态;
@@ -89,6 +91,20 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
   const liveShield = Math.max(0, shields - (committed?.totalShieldBreak ?? 0));
   const hoverShield = Math.max(0, shields - (preview?.totalShieldBreak ?? (shields - liveShield)));
   const showsHover = preview !== null;
+  const actionMax = state?.enemyActionMax ?? (enemyId ? ENEMIES[enemyId].actionMax : 4);
+  const actionNow = liveActionCount ?? state?.enemyActionCount ?? actionMax;
+  const previewBreaks = Boolean(preview?.willBreakShield);
+  const nextCount = showsHover && !aimedSwift ? Math.max(0, actionNow - 1) : actionNow;
+  const willTriggerEnemy = showsHover && !aimedSwift && !previewBreaks && actionNow <= 1;
+  const clockHint = !showsHover
+    ? (actionNow <= 1 ? '再出非迅速牌触发' : `还剩 ${actionNow} 步`)
+    : aimedSwift
+      ? '迅速·不推条'
+      : previewBreaks
+        ? '破防打断'
+        : willTriggerEnemy
+          ? '→ 0 触发反击!'
+          : `→ ${nextCount}`;
   const statuses = useMemo(() => collectMonsterStatuses(state), [state]);
   const [trailHp, setTrailHp] = useState(liveHp);
   const [shieldHitKey, setShieldHitKey] = useState(0);
@@ -113,6 +129,18 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
       data-phase={state?.phase ?? 1}>
       <div className="koi-enemy__art">
         <div className="koi-enemy__intent" title={[intentText, ...tags].join(' · ')}>
+          {ready && state && (
+            <span
+              className="koi-enemy__clock"
+              data-urgent={actionNow <= 1 || willTriggerEnemy || undefined}
+              data-swift={showsHover && aimedSwift || undefined}
+              data-break={showsHover && previewBreaks || undefined}
+              title={`敌方行动计数 ${actionNow}/${actionMax}：每打出 1 张非迅速牌 -1，归零立即发动意图（迅速牌不扣减；破防可打断）`}
+            >
+              <b>{actionNow}</b>
+              <small>{clockHint}</small>
+            </span>
+          )}
           <span className="koi-enemy__intent-text">{intentText}</span>
           {highThreat && <b data-threat>高危</b>}
           {lock && <b>规则锁</b>}

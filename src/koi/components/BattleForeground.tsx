@@ -102,6 +102,8 @@ interface Props {
 
 export default function BattleForeground({ party, active, state, statData, impulseKey, attacking = false, playerHit, onSelect }: Props) {
   const hp = state?.hp ?? statData.守境者.体力;
+  const hpCap = state?.hpCap ?? RULES.maxHp;
+  const hpLocked = hpCap < RULES.maxHp;
   const [hpTrail, setHpTrail] = useState(hp);
   useEffect(() => {
     if (hp >= hpTrail) {
@@ -113,15 +115,17 @@ export default function BattleForeground({ party, active, state, statData, impul
   }, [hp, hpTrail]);
   const hpPct = Math.max(0, Math.min(100, (hp / RULES.maxHp) * 100));
   const trailPct = Math.max(hpPct, Math.min(100, (hpTrail / RULES.maxHp) * 100));
+  const lockPct = Math.max(0, Math.min(100, ((RULES.maxHp - hpCap) / RULES.maxHp) * 100));
   const activeHeroMeta = active ? HEROINES[active] : null;
 
   return <>
     <div className="koi-party-strip" aria-label="在场搭档" data-hit={playerHit ? playerHit.source : undefined}>
-      <div className="koi-party-strip__hp">
-        <b>体 {hp}/{RULES.maxHp}</b>
-        <div className="koi-party-strip__hp-track" role="progressbar" aria-label="队伍体力" aria-valuemin={0} aria-valuemax={RULES.maxHp} aria-valuenow={hp}>
+      <div className="koi-party-strip__hp" data-locked={hpLocked || undefined}>
+        <b>体 {hp}/{hpCap}{hpLocked && <em className="koi-party-strip__cap-lock">锁−{RULES.maxHp - hpCap}</em>}</b>
+        <div className="koi-party-strip__hp-track" role="progressbar" aria-label="队伍体力" aria-valuemin={0} aria-valuemax={hpCap} aria-valuenow={hp}>
           <span className="koi-party-strip__hp-trail" style={{ width: `${trailPct}%` }} />
           <span className="koi-party-strip__hp-fill" style={{ width: `${hpPct}%` }} data-low={hp <= 35 || undefined} />
+          {hpLocked && <span className="koi-party-strip__hp-lock" style={{ width: `${lockPct}%` }} aria-hidden />}
         </div>
         {playerHit && <em key={playerHit.id} className="koi-party-strip__hp-pop">−{playerHit.damage}</em>}
       </div>
@@ -130,13 +134,18 @@ export default function BattleForeground({ party, active, state, statData, impul
           const hero = HEROINES[heroId];
           const erosion = state?.erosionByHero[heroId] ?? statData.女主[heroId].侵蚀度;
           const passion = state?.passionByHero[heroId] ?? statData.女主[heroId].激情;
+          const breakdown = state?.breakdownByHero?.[heroId];
+          const ritualDiscount = state?.ritualDiscountByHero?.[heroId] ?? 0;
           const isCurrent = active === heroId;
           return <div className="koi-party-strip__member" key={heroId} data-active={isCurrent}
+            data-breakdown={Boolean(breakdown) || undefined}
             style={{ '--hero-accent': hero.color } as CSSProperties}>
             <button type="button" aria-label={`切换至 ${heroId}`} aria-pressed={isCurrent}
-              title={`${heroId} · 侵蚀 ${erosion}% · 激情 ${passion}/${RULES.maxPassion}`}
+              title={`${heroId} · 侵蚀 ${erosion}% · 激情 ${passion}/${RULES.maxPassion}${breakdown ? ` · 崩溃中（还需 ${breakdown.remaining} 张妄执解封）` : ''}${ritualDiscount > 0 ? ` · 真名仪式减 ${ritualDiscount} 灵` : ''}`}
               className="koi-party-strip__avatar" onClick={() => onSelect(heroId)}>
               <CombatPortrait heroId={heroId} />
+              {breakdown && <span className="koi-party-strip__status-tag" data-tone="breakdown">崩·剩{breakdown.remaining}</span>}
+              {!breakdown && ritualDiscount > 0 && <span className="koi-party-strip__status-tag" data-tone="ritual">仪−{ritualDiscount}灵</span>}
               <span className="koi-party-strip__name" aria-hidden>{heroId}</span>
             </button>
             <progress className="koi-party-strip__erosion" aria-label={heroId + '侵蚀度'}

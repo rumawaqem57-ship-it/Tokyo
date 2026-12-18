@@ -8,8 +8,11 @@ import {
   COMMISSIONS,
   countCommissionsByCategory,
   filterCommissions,
+  formatCommissionFailure,
   getUniPhoneBridge,
   resolveBoardCommissions,
+  resolveCommissionDispatchMode,
+  runCommissionDispatch,
 } from './commissions.ts';
 import { DEFAULT_STAT_DATA, type StatData } from './mvuState.ts';
 
@@ -147,4 +150,118 @@ test('接单和续案分别生成行动提示，演练接受自选编队', () =>
   assert.notEqual(battle.party, party);
   assert.deepEqual(makeDemoBattle(DEFAULT_STAT_DATA, undefined, 'platform', []).party,
     makeDemoBattle(DEFAULT_STAT_DATA, undefined, 'platform').party);
+});
+
+test('本地演示模式接单保留原有演练行为，不触碰真实酒馆发送', async () => {
+  const item = COMMISSIONS[0];
+  const party = ['林栖', '谢霜序'] as const;
+  let accepted: { id: string; party: readonly string[] } | null = null;
+  let sendCalled = 0;
+  const toasts: string[] = [];
+  const res = await runCommissionDispatch({
+    available: false,
+    isGenerating: false,
+    item,
+    party,
+    active: false,
+    acceptDemo: (picked, team) => { accepted = { id: picked.id, party: team }; },
+    send: async () => { sendCalled++; return { ok: true }; },
+    notify: msg => toasts.push(msg),
+  });
+  assert.deepEqual(res, { ok: true, demo: true });
+  assert.deepEqual(accepted, { id: item.id, party });
+  assert.equal(sendCalled, 0);
+  assert.equal(toasts[0], `已受托「${item.title}」（本地演示）`);
+});
+
+test('真实酒馆接单区分未写入失败与已写入生成失败，且仅在同一提示词时走仅重试生成', async () => {
+  const item = COMMISSIONS[0];
+  const party = ['林栖', '谢霜序'] as const;
+  const prompt = buildAcceptCommissionPrompt(item, party, false);
+  const calls: Array<{ text: string; mode: string }> = [];
+  const toasts: string[] = [];
+
+  // 1) 未写入即失败
+  const failUnwritten = await runCommissionDispatch({
+    available: true,
+    isGenerating: false,
+    item,
+    party,
+    active: false,
+    acceptDemo: () => { throw new Error('should not call demo'); },
+    send: async (text, mode) => {
+      calls.push({ text, mode });
+      return { ok: false, written: false, error: '连接断开' };
+    },
+    notify: msg => toasts.push(msg),
+  });
+  assert.deepEqual(failUnwritten, { ok: false, written: false, error: '连接断开' });
+  assert.equal(calls[0].mode, 'commission');
+  assert.match(toasts[0], /尚未写入酒馆消息/);
+  assert.equal(
+    resolveCommissionDispatchMode({ commissionId: item.id, prompt, written: false, error: '连接断开' }, item.id, prompt),
+    'commission',
+  );
+
+  // 2) 已写入但生成失败
+  const failWritten = await runCommissionDispatch({
+    available: true,
+    isGenerating: false,
+    item,
+    party,
+    active: false,
+    acceptDemo: () => { throw new Error('should not call demo'); },
+    send: async (text, mode) => {
+      calls.push({ text, mode });
+      return { ok: false, written: true, error: '模型返回 503' };
+    },
+    notify: msg => toasts.push(msg),
+  });
+  assert.deepEqual(failWritten, { ok: false, written: true, error: '模型返回 503' });
+  assert.match(toasts[1], /已写入酒馆，但 AI 生成失败/);
+  assert.equal(formatCommissionFailure({ written: true, error: '模型返回 503' }), '委托消息已写入酒馆，但 AI 生成失败：模型返回 503');
+
+  const retryState = { commissionId: item.id, prompt, written: true, error: '模型返回 503' };
+  // 保持原委托与编队：应走 retry-generation，避免重复插入用户消息
+  assert.equal(resolveCommissionDispatchMode(retryState, item.id, prompt), 'retry-generation');
+  // 修改编队后提示词改变：不再走旧的 retry-generation
+  const changedPrompt = buildAcceptCommissionPrompt(item, ['林栖', '姜眠'], false);
+  assert.equal(resolveCommissionDispatchMode(retryState, item.id, changedPrompt), 'commission');
+
+  // 3) 按原编队重试生成
+  const retryOk = await runCommissionDispatch({
+    available: true,
+    isGenerating: false,
+    item,
+    party,
+    active: false,
+    retryGeneration: true,
+    acceptDemo: () => { throw new Error('should not call demo'); },
+    send: async (text, mode) => {
+      calls.push({ text, mode });
+      return { ok: true };
+    },
+    notify: msg => toasts.push(msg),
+  });
+  assert.deepEqual(retryOk, { ok: true });
+  assert.equal(calls[2].mode, 'retry-generation');
+  assert.equal(calls[2].text, prompt);
+});
+
+test('真实酒馆生成中拦截委托派发并返回明确错误', async () => {
+  const toasts: string[] = [];
+  let sendCalled = 0;
+  const res = await runCommissionDispatch({
+    available: true,
+    isGenerating: true,
+    item: COMMISSIONS[2],
+    party: ['温绫', '林栖'],
+    active: false,
+    acceptDemo: () => {},
+    send: async () => { sendCalled++; return { ok: true }; },
+    notify: msg => toasts.push(msg),
+  });
+  assert.deepEqual(res, { ok: false, written: false, error: '请等待当前楼层生成完成' });
+  assert.equal(sendCalled, 0);
+  assert.equal(toasts[0], '请等待当前楼层生成完成');
 });

@@ -5,40 +5,46 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>守境夜行录</title>
     <script>
-      // 首帧前同步显示模式与浅/深主题，避免手机框或深色主题首帧闪烁
+      // ? display.ts?liteMode.ts ???????????????????
       (function () {
+        var saved, forced;
         try {
-          var raw = localStorage.getItem('koi-settings');
-          var parsed = raw ? JSON.parse(raw) : null;
-          var mode = parsed && parsed.display;
-          if (mode !== 'desktop' && mode !== 'mobile') mode = 'auto';
-          document.documentElement.dataset.displayMode = mode;
-          var narrow = window.matchMedia('(max-width: 768px)').matches;
-          document.documentElement.dataset.mobile =
-            mode === 'mobile' || (mode === 'auto' && narrow) ? 'true' : 'false';
-          var theme = parsed && parsed.theme === 'dark' ? 'dark' : 'light';
-          document.documentElement.dataset.theme = theme;
+          saved = JSON.parse(localStorage.getItem('koi-settings') || 'null');
         } catch (e) {}
-      })();
-    </script>
-    <script>
-      // 精简渲染模式：首帧前定下来，避免粒子与重滤镜先跑起来再被关掉
-      (function () {
         try {
-          var forced = null;
-          try { forced = localStorage.getItem('koi-force-lite'); } catch (e) {}
-          var lite;
-          if (forced === '1') lite = true;
-          else if (forced === '0') lite = false;
-          else if (new URLSearchParams(location.search).get('lite') === '1') lite = true;
-          else {
-            var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            var cores = navigator.hardwareConcurrency || 8;
-            var mem = navigator.deviceMemory || 8;
-            lite = reduced || cores <= 4 || mem <= 4;
-          }
-          document.documentElement.dataset.lite = lite ? 'true' : 'false';
+          forced = localStorage.getItem('koi-force-lite');
         } catch (e) {}
+
+        var root = document.documentElement;
+        var vv = window.visualViewport;
+        var width = vv ? vv.width : window.innerWidth;
+        var height = vv ? vv.height : window.innerHeight;
+        var touch = window.matchMedia('(pointer: coarse)').matches;
+        var mode = saved && saved.display;
+        if (mode !== 'desktop' && mode !== 'mobile') mode = 'auto';
+        var boxed = mode === 'mobile' && !root.dataset.fullscreen;
+        var effectiveWidth = boxed && width > 768 ? 430 : width;
+        root.dataset.displayMode = mode;
+        root.dataset.layout = boxed || effectiveWidth <= 600 ? 'sm' : effectiveWidth < 1024 ? 'md' : 'lg';
+        root.dataset.mobile = String(boxed || effectiveWidth <= (mode === 'desktop' ? 600 : 768));
+        root.dataset.short = String(height <= 520);
+        root.dataset.touch = String(touch);
+        root.dataset.theme = saved && saved.theme === 'dark' ? 'dark' : 'light';
+        var inset = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+        root.style.setProperty('--vv-bottom', inset + 'px');
+
+        var tier = saved && saved.perf;
+        if (forced === '1' || new URLSearchParams(window.location.search).get('lite') === '1') tier = 'lite';
+        else if (forced === '0') tier = 'full';
+        else if (tier !== 'full' && tier !== 'balanced' && tier !== 'lite') {
+          var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          var cores = navigator.hardwareConcurrency || 8;
+          var memory = navigator.deviceMemory || 8;
+          if (reduced || cores <= 4 || memory <= 4) tier = 'lite';
+          else tier = touch || window.innerWidth <= 1024 ? 'balanced' : 'full';
+        }
+        root.dataset.perf = tier;
+        root.dataset.lite = String(tier === 'lite');
       })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />

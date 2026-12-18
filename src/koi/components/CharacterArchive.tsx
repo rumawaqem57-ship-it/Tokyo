@@ -12,6 +12,7 @@ interface Props {
 export default function CharacterArchive({ onClose, statData }: Props) {
   const [selectedId, setSelectedId] = useState(ARCHIVE_MEMBERS[0].id);
   const [trueForm, setTrueForm] = useState(false);
+  const [smTab, setSmTab] = useState<'info' | 'art'>('info');
   const member = ARCHIVE_MEMBERS.find(item => item.id === selectedId) ?? ARCHIVE_MEMBERS[0];
   const hero = statData.女主[member.id];
   const accentStyle = { '--arc-accent': member.color } as CSSProperties;
@@ -24,7 +25,11 @@ export default function CharacterArchive({ onClose, statData }: Props) {
           <div className="koi-panel__title"><h2 id="koi-archive-title">人物档案</h2></div>
           <button type="button" className="koi-panel__close" aria-label="关闭角色档案" onClick={onClose}>×</button>
         </header>
-        <div className="koi-arc__body">
+        <div className="koi-arc__sm-tabs" role="tablist" aria-label="档案视图">
+          <button type="button" role="tab" aria-selected={smTab === 'info'} className={smTab === 'info' ? 'is-active' : ''} onClick={() => setSmTab('info')}>档案详情</button>
+          <button type="button" role="tab" aria-selected={smTab === 'art'} className={smTab === 'art' ? 'is-active' : ''} onClick={() => setSmTab('art')}>立绘赏析</button>
+        </div>
+        <div className="koi-arc__body" data-sm-tab={smTab}>
           <aside className="koi-arc__roster">
             <div className="koi-arc__list" role="group" aria-label="人物名册">
               {ARCHIVE_MEMBERS.map(item => (

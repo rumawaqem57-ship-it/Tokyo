@@ -1,37 +1,64 @@
 import { useEffect } from 'react';
 import type { DisplayMode } from './settings';
 
-/**
- * 显示模式（借鉴老项目 + zujie24/租借男友）：
- * - auto：窄屏（≤768px）自动进手机布局，宽屏走桌面
- * - desktop：强制全屏铺满
- * - mobile：强制「手机框」—— 430×900 竖屏居中，弹层/导航全部收进框内
- *
- * 两个 data 属性分工不同，别合并：
- * - data-display-mode = 原始选择（决定要不要画手机框）
- * - data-mobile       = 实际是否紧凑布局（mobile 或 auto+窄屏）
- * 因为手机框只有 430px 宽，但视口还是 1280，@media (max-width) 不会触发，
- * 所以紧凑规则必须挂在 data-mobile 上。
- */
-export function applyDisplayMode(mode: DisplayMode): void {
-  const root = document.documentElement;
-  if (root.dataset.displayMode !== mode) root.dataset.displayMode = mode;
+export type LayoutTier = 'lg' | 'md' | 'sm';
 
-  const narrow = window.matchMedia('(max-width: 768px)').matches;
-  const mobile = mode === 'mobile' || (mode === 'auto' && narrow);
-  const value = mobile ? 'true' : 'false';
-  if (root.dataset.mobile !== value) root.dataset.mobile = value;
+export function resolveLayoutMetrics({ mode, width, height, coarsePointer, fullscreen }: {
+  mode: DisplayMode;
+  width: number;
+  height: number;
+  coarsePointer: boolean;
+  fullscreen: boolean;
+}) {
+  const boxed = mode === 'mobile' && !fullscreen;
+  const effectiveWidth = boxed && width > 768 ? 430 : width;
+  const layout: LayoutTier = boxed || effectiveWidth <= 600 ? 'sm' : effectiveWidth < 1024 ? 'md' : 'lg';
+  const mobile = boxed || effectiveWidth <= (mode === 'desktop' ? 600 : 768);
+  return { layout, mobile, short: height <= 520, touch: coarsePointer, effectiveWidth };
 }
 
-/** 订阅 settings.display；auto 模式下跟随视口变化。 */
+export function applyDisplayMode(mode: DisplayMode): void {
+  const root = document.documentElement;
+  const vv = window.visualViewport;
+  const { layout, mobile, short, touch } = resolveLayoutMetrics({
+    mode,
+    width: vv?.width ?? window.innerWidth,
+    height: vv?.height ?? window.innerHeight,
+    coarsePointer: window.matchMedia('(pointer: coarse)').matches,
+    fullscreen: Boolean(root.dataset.fullscreen),
+  });
+  Object.assign(root.dataset, { displayMode: mode, layout, mobile: String(mobile), short: String(short), touch: String(touch) });
+  const kbInset = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+  root.style.setProperty('--vv-bottom', `${kbInset}px`);
+}
+
 export function useDisplayMode(mode: DisplayMode): void {
   useEffect(() => {
+    const vv = window.visualViewport;
+    const pointer = window.matchMedia('(pointer: coarse)');
+    let raf: number | undefined;
+    const schedule = () => {
+      if (raf !== undefined) return;
+      raf = requestAnimationFrame(() => {
+        raf = undefined;
+        applyDisplayMode(mode);
+      });
+    };
     applyDisplayMode(mode);
-    if (mode !== 'auto') return;
-
-    const query = window.matchMedia('(max-width: 768px)');
-    const onChange = () => applyDisplayMode('auto');
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
+    window.addEventListener('resize', schedule);
+    vv?.addEventListener('resize', schedule);
+    vv?.addEventListener('scroll', schedule);
+    document.addEventListener('fullscreenchange', schedule);
+    document.addEventListener('koi-fullscreen-change', schedule);
+    pointer.addEventListener('change', schedule);
+    return () => {
+      if (raf !== undefined) cancelAnimationFrame(raf);
+      window.removeEventListener('resize', schedule);
+      vv?.removeEventListener('resize', schedule);
+      vv?.removeEventListener('scroll', schedule);
+      document.removeEventListener('fullscreenchange', schedule);
+      document.removeEventListener('koi-fullscreen-change', schedule);
+      pointer.removeEventListener('change', schedule);
+    };
   }, [mode]);
 }

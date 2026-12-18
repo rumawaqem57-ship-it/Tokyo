@@ -73,6 +73,17 @@ export default function GalleryPanel({ onClose }: Props) {
 
       {preview && (
         <div className="koi-gallery__lightbox" onClick={() => setPreview(null)}>
+          <button
+            type="button"
+            className="koi-gallery__lb-close"
+            aria-label="关闭大图预览"
+            onClick={event => {
+              event.stopPropagation();
+              setPreview(null);
+            }}
+          >
+            ×
+          </button>
           <img src={preview.url} alt={preview.title} />
           <span className="koi-gallery__caption">
             {preview.title}

@@ -89,7 +89,7 @@ export default (env = {}, argv = {}) => {
         {
           test: /\.css$/i,
           use: packKoiCss
-            ? [path.join(ROOT, 'scripts', 'pack-koi-css.cjs'), 'postcss-loader']
+            ? [path.join(ROOT, 'scripts', 'pack-koi-css.cjs')]
             : cssUse,
         },
       ],
@@ -100,8 +100,12 @@ export default (env = {}, argv = {}) => {
       minimizer: [new TerserPlugin({
         extractComments: false,
         terserOptions: {
-          format: { comments: false },
-          compress: { passes: 2 },
+          ecma: 2020,
+          module: true,
+          toplevel: true,
+          format: { comments: false, ecma: 2020 },
+          compress: { passes: 3, ecma: 2020, module: true, toplevel: true, unsafe_arrows: true, pure_getters: true },
+          mangle: { module: true, toplevel: true },
         },
       })],
     },

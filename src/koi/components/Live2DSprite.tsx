@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { getCachedSprite, loadSpriteImage } from '../battle/spritePreloader';
-import { isLiteMode } from '../liteMode';
+import { usePerfTier } from '../liteMode';
 
 export interface Live2DSpriteProps {
   src: string;
@@ -20,97 +20,44 @@ export interface Live2DSpriteProps {
 const COLS = 20;
 const ROWS = 28;
 
-const VERT_SRC = `
-attribute vec2 a_uv;
-uniform vec2 u_canvas;
-uniform vec2 u_image;
-uniform float u_alignX;
-uniform float u_scale;
-uniform float u_time;
-uniform float u_phase;
-uniform float u_amp;
-uniform vec2 u_look;
-uniform float u_impulse;
-uniform float u_mode;
+const VERT_SRC = `attribute vec2 a_uv;
+uniform vec2 u_canvas,u_image,u_look;
+uniform float u_alignX,u_scale,u_time,u_phase,u_amp,u_impulse,u_mode;
 varying vec2 v_uv;
+void main(){
+v_uv=a_uv;float u=a_uv.x,v=a_uv.y;
+float ia=max(.01,u_image.x/max(1.,u_image.y)),ca=max(.01,u_canvas.x/max(1.,u_canvas.y));
+vec2 box=(ia>ca?vec2(1.,ca/ia):vec2(ia/ca,1.))*u_scale;
+float bw=sin(u_time*1.55+u_phase);
+float cm=exp(-pow((v-.44)/.17,2.))*exp(-pow((u-.5)/.3,2.))*u_amp;
+float dx=(u-.5)*.016*bw*cm,dy=-.0075*bw*cm;
+float hw=pow(clamp(1.-v,0.,1.),1.55),hm=smoothstep(.46,.14,v);
+float sw=(sin(u_time*.78+u_phase)*.0115+sin(u_time*1.64+u_phase*1.7)*.0038)*u_amp;
+float ag=sw+u_impulse*.024+u_look.x*.019*u_amp;
+vec2 pv=vec2(.5,1.04),rl=vec2(u+dx,v+dy)-pv;
+float c=cos(ag*hw),s=sin(ag*hw);
+vec2 sp=vec2(rl.x*c-rl.y*s,rl.x*s+rl.y*c)+pv;
+sp.x+=u_look.x*.014*hm*u_amp;
+sp.y+=(u_look.y*.011*hm+sin(u_time*1.55+u_phase-.7)*.0035*hm)*u_amp;
+float ew=smoothstep(.15,.44,abs(u-.5))*smoothstep(.06,.26,v)*smoothstep(.99,.68,v);
+float hf=mix(6.8,7.6,u_mode),hs=mix(2.15,2.55,u_mode);
+float wa=(.0068*u_amp+abs(u_impulse)*.014)*mix(1.,1.25,u_mode);
+sp.x+=sin(v*hf-u_time*hs+u*3.2+u_phase)*wa*ew+sin(u_time*1.12+u_phase*2.1+u*2.)*.0032*smoothstep(.32,.04,v)*u_amp;
+sp.y+=cos(v*hf-u_time*hs+u_phase)*wa*.35*ew;
+vec2 sc=vec2((1.-box.x)*u_alignX+sp.x*box.x,(1.-box.y)+sp.y*box.y);
+gl_Position=vec4(sc.x*2.-1.,1.-sc.y*2.,0.,1.);
+}`;
 
-void main() {
-  v_uv = a_uv;
-  float u = a_uv.x;
-  float v = a_uv.y;
-
-  // Contain + bottom-aligned sprite box inside canvas
-  float imgAspect = max(0.01, u_image.x / max(1.0, u_image.y));
-  float cvsAspect = max(0.01, u_canvas.x / max(1.0, u_canvas.y));
-  vec2 box = imgAspect > cvsAspect
-    ? vec2(1.0, cvsAspect / imgAspect)
-    : vec2(imgAspect / cvsAspect, 1.0);
-  box *= u_scale;
-
-  // 1) Localized chest/torso breathing (waist/hips stay anchored)
-  float breathWave = sin(u_time * 1.55 + u_phase);
-  float chestV = exp(-pow((v - 0.44) / 0.17, 2.0));
-  float chestU = exp(-pow((u - 0.50) / 0.30, 2.0));
-  float chestMask = chestV * chestU * u_amp;
-  float dx = (u - 0.50) * 0.016 * breathWave * chestMask;
-  float dy = -0.0075 * breathWave * chestMask;
-
-  // 2) Unified Body -> Neck -> Head smooth forward-kinematics sway
-  float heightW = pow(clamp(1.0 - v, 0.0, 1.0), 1.55);
-  float headMask = smoothstep(0.46, 0.14, v);
-  float idleSway = (sin(u_time * 0.78 + u_phase) * 0.0115
-    + sin(u_time * 1.64 + u_phase * 1.7) * 0.0038) * u_amp;
-  float angle = idleSway + u_impulse * 0.024 + u_look.x * 0.019 * u_amp;
-
-  // Pivot around lower-center waist so upper torso & head tilt organically together
-  vec2 pivot = vec2(0.50, 1.04);
-  vec2 rel = vec2(u + dx, v + dy) - pivot;
-  float c = cos(angle * heightW);
-  float s = sin(angle * heightW);
-  vec2 spun = vec2(rel.x * c - rel.y * s, rel.x * s + rel.y * c) + pivot;
-
-  // Subtle 2.5D head/upper-body pointer parallax + gentle nod
-  spun.x += u_look.x * 0.014 * headMask * u_amp;
-  spun.y += (u_look.y * 0.011 * headMask + sin(u_time * 1.55 + u_phase - 0.7) * 0.0035 * headMask) * u_amp;
-
-  // 3) Coupled hair, furisode sleeve & ribbon Physics3 S-wave ripple
-  float outerDist = abs(u - 0.50);
-  float edgeW = smoothstep(0.15, 0.44, outerDist) * smoothstep(0.06, 0.26, v) * smoothstep(0.99, 0.68, v);
-  float hairFreq = mix(6.8, 7.6, u_mode);
-  float hairSpeed = mix(2.15, 2.55, u_mode);
-  float waveAmp = (0.0068 * u_amp + abs(u_impulse) * 0.014) * mix(1.0, 1.25, u_mode);
-  float strandWave = sin(v * hairFreq - u_time * hairSpeed + u * 3.2 + u_phase);
-  spun.x += strandWave * waveAmp * edgeW;
-  spun.y += cos(v * hairFreq - u_time * hairSpeed + u_phase) * waveAmp * 0.35 * edgeW;
-
-  // Secondary micro-breeze on upper crown / halo / ribbons
-  float crownW = smoothstep(0.32, 0.04, v) * u_amp;
-  spun.x += sin(u_time * 1.12 + u_phase * 2.1 + u * 2.0) * 0.0032 * crownW;
-
-  // Map deformed [0..1] sprite coords to clip space [-1..1]
-  float left = (1.0 - box.x) * u_alignX;
-  float top = 1.0 - box.y;
-  vec2 screen = vec2(left + spun.x * box.x, top + spun.y * box.y);
-  vec2 clip = vec2(screen.x * 2.0 - 1.0, 1.0 - screen.y * 2.0);
-  gl_Position = vec4(clip, 0.0, 1.0);
-}
-`;
-
-const FRAG_SRC = `
-precision mediump float;
+const FRAG_SRC = `precision mediump float;
 uniform sampler2D u_tex;
 uniform float u_featherBottom;
 varying vec2 v_uv;
-
-void main() {
-  vec4 color = texture2D(u_tex, v_uv);
-  if (color.a < 0.004) discard;
-  float fade = u_featherBottom > 0.001
-    ? smoothstep(1.0, max(0.0, 1.0 - u_featherBottom), v_uv.y)
-    : 1.0;
-  gl_FragColor = vec4(color.rgb, color.a * fade);
-}
-`;
+void main(){
+vec4 color=texture2D(u_tex,v_uv);
+if(color.a<.004)discard;
+float fade=u_featherBottom>.001?smoothstep(1.,max(0.,1.-u_featherBottom),v_uv.y):1.;
+gl_FragColor=vec4(color.rgb,color.a*fade);
+}`;
 
 function buildMesh() {
   const verts = new Float32Array((COLS + 1) * (ROWS + 1) * 2);
@@ -154,14 +101,6 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string) 
   return shader;
 }
 
-function prefersReducedMotion(): boolean {
-  try {
-    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  } catch {
-    return false;
-  }
-}
-
 export default function Live2DSprite({
   src,
   alt = '',
@@ -181,7 +120,11 @@ export default function Live2DSprite({
   const texRef = useRef<WebGLTexture | null>(null);
   const paintRef = useRef<((now: number) => void) | null>(null);
   const imageSrcRef = useRef<string | undefined>(undefined);
-  const [fallback, setFallback] = useState(() => isLiteMode() || prefersReducedMotion());
+  const perf = usePerfTier();
+  const balanced = perf === 'balanced';
+  const cssBreathe = balanced && mode === 'vn-front';
+  const [webglFailed, setWebglFailed] = useState(false);
+  const fallback = webglFailed || perf === 'lite' || cssBreathe;
   const [ready, setReady] = useState(false);
   const [fallbackSrc, setFallbackSrc] = useState<string>();
 
@@ -255,7 +198,7 @@ export default function Live2DSprite({
     })) as WebGLRenderingContext | null;
 
     if (!gl) {
-      setFallback(true);
+      setWebglFailed(true);
       return;
     }
 
@@ -265,7 +208,7 @@ export default function Live2DSprite({
     if (!vs || !fs || !prog) {
       if (vs) gl.deleteShader(vs);
       if (fs) gl.deleteShader(fs);
-      setFallback(true);
+      setWebglFailed(true);
       return;
     }
     gl.attachShader(prog, vs);
@@ -275,7 +218,7 @@ export default function Live2DSprite({
       gl.deleteProgram(prog);
       gl.deleteShader(vs);
       gl.deleteShader(fs);
-      setFallback(true);
+      setWebglFailed(true);
       return;
     }
 
@@ -290,7 +233,7 @@ export default function Live2DSprite({
       gl.deleteProgram(prog);
       gl.deleteShader(vs);
       gl.deleteShader(fs);
-      setFallback(true);
+      setWebglFailed(true);
       return;
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
@@ -329,13 +272,13 @@ export default function Live2DSprite({
 
     let disposed = false;
     let rafId = 0;
-    let lastTs = performance.now();
-    const startTs = lastTs;
+    const startTs = performance.now();
+    let lastPaintTs = startTs - 33;
 
     const syncSize = () => {
       if (disposed) return;
       const rect = canvas.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, balanced ? 1.25 : 2);
       const w = Math.max(2, Math.round(rect.width * dpr));
       const h = Math.max(2, Math.round(rect.height * dpr));
       if (canvas.width !== w || canvas.height !== h) {
@@ -351,14 +294,16 @@ export default function Live2DSprite({
 
     const onContextLost = (event: Event) => {
       event.preventDefault();
-      if (!disposed) setFallback(true);
+      if (!disposed) setWebglFailed(true);
     };
     canvas.addEventListener('webglcontextlost', onContextLost);
 
     const paint = (now: number) => {
       if (disposed || document.hidden || !stateRef.current.hasTexture) return;
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
-      lastTs = now;
+      const elapsed = now - lastPaintTs;
+      if (balanced && elapsed < 33) return;
+      const dt = Math.min(0.05, Math.max(0.001, elapsed / 1000));
+      lastPaintTs = now;
 
       const s = stateRef.current;
       // Exponential look smoothing (jitter-free)
@@ -373,7 +318,6 @@ export default function Live2DSprite({
       s.impulseVel += acc * dt;
       s.impulse += s.impulseVel * dt;
 
-      syncSize();
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.useProgram(prog);
@@ -399,10 +343,21 @@ export default function Live2DSprite({
     texRef.current = tex;
     paintRef.current = paint;
     const draw = (now: number) => {
+      rafId = 0;
+      if (disposed || document.hidden) return;
       paint(now);
-      if (!disposed) rafId = window.requestAnimationFrame(draw);
+      rafId = window.requestAnimationFrame(draw);
     };
-    rafId = window.requestAnimationFrame(draw);
+    const onVisibility = () => {
+      if (document.hidden) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      } else if (!disposed && !rafId) {
+        rafId = window.requestAnimationFrame(draw);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    onVisibility();
 
     const teardown = () => {
       if (disposed) return;
@@ -412,6 +367,7 @@ export default function Live2DSprite({
       paintRef.current = null;
       stateRef.current.hasTexture = false;
       window.cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibility);
       ro?.disconnect();
       canvas.removeEventListener('webglcontextlost', onContextLost);
       try {
@@ -434,7 +390,7 @@ export default function Live2DSprite({
       window.removeEventListener('pagehide', onPageHide);
       teardown();
     };
-  }, [fallback]);
+  }, [balanced, fallback]);
 
   useLayoutEffect(() => {
     const gl = glRef.current;
@@ -453,11 +409,11 @@ export default function Live2DSprite({
           gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
           if (gl.getError() !== gl.NO_ERROR) {
-            setFallback(true);
+            setWebglFailed(true);
             return;
           }
         } catch {
-          setFallback(true);
+          setWebglFailed(true);
           return;
         }
         const state = stateRef.current;
@@ -482,14 +438,14 @@ export default function Live2DSprite({
     });
 
     return () => { cancelled = true; };
-  }, [src, fallback]);
+  }, [src, balanced, fallback]);
 
   if (fallback) {
     return (
       <img
         src={fallbackSrc ?? imageSrcRef.current}
         alt={alt}
-        className={`koi-l2d__fallback ${className}`.trim()}
+        className={`koi-l2d__fallback${cssBreathe ? ' koi-l2d__css-breathe' : ''} ${className}`.trim()}
         style={style}
         crossOrigin="anonymous"
         draggable={false}

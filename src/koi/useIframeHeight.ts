@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { isPseudoFullscreenActive, subscribeFullscreen } from './fullscreen';
 
 /**
  * iframe 高度守卫（S6 的前置子集）。
@@ -20,6 +21,7 @@ export function useIframeHeight() {
     if (!frame) return;
 
     const apply = () => {
+      if (isPseudoFullscreenActive()) return;
       try {
         const parentHeight = window.parent?.innerHeight || 800;
         const isMobile = parentHeight < 640;
@@ -27,11 +29,11 @@ export function useIframeHeight() {
           400,
           Math.min(isMobile ? 700 : 820, parentHeight - (isMobile ? 40 : 120)),
         );
-        const current = Number.parseFloat(frame!.style.height || '0');
+        const current = Number.parseFloat(frame.style.height || '0');
         if (Math.abs(current - target) > 1) {
-          frame!.style.height = `${target}px`;
-          frame!.style.width = '100%';
-          frame!.style.display = 'block';
+          frame.style.height = `${target}px`;
+          frame.style.width = '100%';
+          frame.style.display = 'block';
         }
         document.documentElement.dataset.koiFrameHeight = String(target);
       } catch {
@@ -42,7 +44,11 @@ export function useIframeHeight() {
     apply();
     const timer = window.setTimeout(apply, 300);
     window.addEventListener('resize', apply);
+    const unsubscribe = subscribeFullscreen(mode => {
+      if (mode === 'none') apply();
+    });
     return () => {
+      unsubscribe();
       window.removeEventListener('resize', apply);
       window.clearTimeout(timer);
     };

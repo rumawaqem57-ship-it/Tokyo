@@ -11,33 +11,50 @@ interface Props {
 }
 
 export default function HunterHudModal({ statData, status, onClose }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const closeBtn = useRef<HTMLButtonElement>(null);
   const [catalog, setCatalog] = useState(false);
   const { 世界: world, 守境者: hunter, 女主: heroines } = statData;
   const quest = world.当前委托;
   const loot = Object.entries(hunter.战利品与灵材);
 
   useEffect(() => {
-    const element = dialog.current;
     const previousFocus = document.activeElement;
-    element?.showModal();
+    closeBtn.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
     return () => {
-      element?.close();
+      window.removeEventListener('keydown', onKey);
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
     };
-  }, []);
+  }, [onClose]);
 
   return (
-    <dialog className="koi-hunter-dialog" ref={dialog} aria-labelledby="koi-hunter-title"
-      onCancel={event => { event.preventDefault(); onClose(); }}
-      onClick={event => { event.stopPropagation(); if (event.target === event.currentTarget) onClose(); }}>
-      <section className="koi-panel koi-hunter">
+    <div
+      className="koi-modal koi-hunter-modal"
+      onClick={event => {
+        event.stopPropagation();
+        onClose();
+      }}
+    >
+      <section
+        className="koi-panel koi-hunter"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="koi-hunter-title"
+        onClick={event => event.stopPropagation()}
+      >
         <header className="koi-panel__head">
           <div className="koi-panel__title">
             <h2 id="koi-hunter-title">守境手帐</h2>
             {status !== 'host' && <span>{status === 'demo' ? '本地演练' : '变量待同步 · 显示初值'}</span>}
           </div>
-          <button type="button" className="koi-panel__close" aria-label="关闭守境手帐" autoFocus onClick={onClose}>×</button>
+          <button ref={closeBtn} type="button" className="koi-panel__close" aria-label="关闭守境手帐" onClick={onClose}>×</button>
         </header>
         <nav className="koi-hunter__sections" aria-label="手帐章节">
           <button type="button" aria-pressed={!catalog} onClick={() => setCatalog(false)}>委托与契约</button>
@@ -83,7 +100,7 @@ export default function HunterHudModal({ statData, status, onClose }: Props) {
           </section>
         </div>}
       </section>
-    </dialog>
+    </div>
   );
 }
 

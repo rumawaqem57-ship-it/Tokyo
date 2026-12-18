@@ -1,12 +1,17 @@
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   analyzePartyTactics,
+  buildAcceptCommissionPrompt,
   COMMISSION_CATEGORIES,
   countCommissionsByCategory,
   filterCommissions,
   resolveBoardCommissions,
+  resolveCommissionDispatchMode,
+  type CommissionDispatchOptions,
+  type CommissionDispatchResult,
   type CommissionFilter,
   type CommissionItem,
+  type CommissionRetryState,
 } from '../game/commissions';
 import { DEFAULT_STAT_DATA, type StatData } from '../game/mvuState';
 import {
@@ -58,11 +63,24 @@ export interface PhoneDesktopProps {
   onResetPosition?: () => void;
   onResetData?: () => void;
   onMinimize?: () => void;
-  onDispatchCommission?: (item: CommissionItem, party: readonly HeroId[], active: boolean) => void;
+  onDispatchCommission?: (
+    item: CommissionItem,
+    party: readonly HeroId[],
+    active: boolean,
+    options?: CommissionDispatchOptions,
+  ) => Promise<CommissionDispatchResult> | CommissionDispatchResult | void;
   onDemoCommission?: (item: CommissionItem, party: readonly HeroId[]) => void;
   onCarryToStory?: (prompt: string) => void;
   onOpenHunter?: () => void;
   playerName?: string;
+  boardSelection?: {
+    selectedBoardId: string | null;
+    setSelectedBoardId: (id: string | null) => void;
+    partyById: Record<string, HeroId[]>;
+    setPartyById: (updater: (prev: Record<string, HeroId[]>) => Record<string, HeroId[]>) => void;
+    boardRetry: CommissionRetryState | null;
+    setBoardRetry: (next: CommissionRetryState | null) => void;
+  };
 }
 
 const BOARD_FILTERS: readonly { id: CommissionFilter; label: string }[] = [
@@ -148,8 +166,11 @@ export function PhoneDesktop({
   onCarryToStory,
   onOpenHunter,
   playerName = '守境人',
+  boardSelection,
 }: PhoneDesktopProps) {
-  const [route, setRoute] = useState<'desktop' | 'chat-app' | 'board-app' | 'map-app'>('desktop');
+  const [route, setRoute] = useState<'desktop' | 'chat-app' | 'board-app' | 'map-app'>(() =>
+    boardSelection?.boardRetry ? 'board-app' : 'desktop',
+  );
   const [tab, setTab] = useState<PhoneTab>('contacts');
   const [activeContactId, setActiveContactId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -158,12 +179,20 @@ export function PhoneDesktop({
   const [replyError, setReplyError] = useState<{ contactId: string; message: string } | null>(null);
   const [lastChannel, setLastChannel] = useState<PhoneHostChannel | null>(null);
 
-  // 委托栏 App 状态
+  // 委托栏 App 状态（若外层 FloatingPhoneWidget 托管，则在手机折叠重开后依然完整保留）
   const [boardFilter, setBoardFilter] = useState<CommissionFilter>('all');
   const [boardQuery, setBoardQuery] = useState('');
   const [hideDone, setHideDone] = useState(false);
-  const [selectedBoardId, setSelectedBoardId] = useState<string | null>(null);
-  const [partyById, setPartyById] = useState<Record<string, HeroId[]>>({});
+  const [localSelectedBoardId, setLocalSelectedBoardId] = useState<string | null>(null);
+  const [localPartyById, setLocalPartyById] = useState<Record<string, HeroId[]>>({});
+  const [localBoardRetry, setLocalBoardRetry] = useState<CommissionRetryState | null>(null);
+  const [boardSubmitting, setBoardSubmitting] = useState(false);
+  const selectedBoardId = boardSelection ? boardSelection.selectedBoardId : localSelectedBoardId;
+  const setSelectedBoardId = boardSelection ? boardSelection.setSelectedBoardId : setLocalSelectedBoardId;
+  const partyById = boardSelection ? boardSelection.partyById : localPartyById;
+  const setPartyById = boardSelection ? boardSelection.setPartyById : setLocalPartyById;
+  const boardRetry = boardSelection ? boardSelection.boardRetry : localBoardRetry;
+  const setBoardRetry = boardSelection ? boardSelection.setBoardRetry : setLocalBoardRetry;
 
   // 朋友圈与设置状态
   const [composeMomentOpen, setComposeMomentOpen] = useState(false);
@@ -606,37 +635,100 @@ export function PhoneDesktop({
                 </div>
               </div>
 
-              <footer className="koi-ph-bd-foot">
-                <button
-                  type="button"
-                  className="koi-ph-bd-cta is-pri"
-                  disabled={generating}
-                  data-testid="phone-board-accept-btn"
-                  onClick={() => {
-                    const isActive = board.activeId === selectedCommission.id && !completedSet.has(selectedCommission.id);
-                    onDispatchCommission?.(selectedCommission, selectedParty, isActive);
+              {(() => {
+                const isSelectedActive = board.activeId === selectedCommission.id && !completedSet.has(selectedCommission.id);
+                const activeBoardError = boardRetry && boardRetry.commissionId === selectedCommission.id ? boardRetry : null;
+                const currentPrompt = buildAcceptCommissionPrompt(selectedCommission, selectedParty, isSelectedActive);
+                const isRetryGeneration = Boolean(
+                  activeBoardError &&
+                  resolveCommissionDispatchMode(activeBoardError, selectedCommission.id, currentPrompt) === 'retry-generation',
+                );
+                const handleAccept = async () => {
+                  if (boardSubmitting || generating) return;
+                  if (!onDispatchCommission) {
                     if (connected) onMinimize?.();
-                    else flashNotice(isActive ? '已更新本地受托编队' : `已接取「${selectedCommission.title}」`);
-                  }}
-                >
-                  {board.activeId === selectedCommission.id && !completedSet.has(selectedCommission.id)
-                    ? '继续推进委托'
-                    : '接取此委托'}
-                </button>
-                {selectedCommission.enemyId && (
-                  <button
-                    type="button"
-                    className="koi-ph-bd-cta is-sec"
-                    data-testid="phone-board-demo-btn"
-                    onClick={() => {
-                      onMinimize?.();
-                      onDemoCommission?.(selectedCommission, selectedParty);
-                    }}
-                  >
-                    演练战斗 →
-                  </button>
-                )}
-              </footer>
+                    else flashNotice(isSelectedActive ? '已更新本地受托编队' : `已接取「${selectedCommission.title}」`);
+                    return;
+                  }
+                  setBoardSubmitting(true);
+                  try {
+                    const result = await onDispatchCommission(selectedCommission, selectedParty, isSelectedActive, {
+                      retryGeneration: isRetryGeneration,
+                    });
+                    if (!result || result.ok) {
+                      setBoardRetry(null);
+                      if (connected) onMinimize?.();
+                      else flashNotice(isSelectedActive ? '已更新本地受托编队' : `已接取「${selectedCommission.title}」`);
+                      return;
+                    }
+                    setBoardRetry({
+                      commissionId: selectedCommission.id,
+                      prompt: currentPrompt,
+                      written: result.written,
+                      error: result.error,
+                    });
+                  } finally {
+                    setBoardSubmitting(false);
+                  }
+                };
+                return <>
+                  {activeBoardError && (
+                    <div
+                      className={`koi-ph-bd-error ${activeBoardError.written ? 'is-written' : 'is-unwritten'}`}
+                      role="alert"
+                      data-testid="phone-board-error"
+                      data-written={String(activeBoardError.written)}
+                    >
+                      <strong>
+                        {activeBoardError.written
+                          ? '委托消息已写入酒馆，但 AI 生成失败'
+                          : '发送失败（尚未写入酒馆消息）'}
+                      </strong>
+                      <p>{activeBoardError.error}</p>
+                      <small>
+                        {activeBoardError.written
+                          ? (isRetryGeneration
+                            ? '已保留当前委托与编队；再次点击将仅重试生成，不会重复插入用户消息。'
+                            : '你修改了编队：酒馆末楼已有上一条未生成委托，请先核对聊天或切回原编队重试生成。')
+                          : '已保留当前委托与编队，可直接点击重试。'}
+                      </small>
+                    </div>
+                  )}
+                  <footer className="koi-ph-bd-foot">
+                    <button
+                      type="button"
+                      className="koi-ph-bd-cta is-pri"
+                      disabled={generating || boardSubmitting}
+                      data-testid="phone-board-accept-btn"
+                      onClick={() => { void handleAccept(); }}
+                    >
+                      {boardSubmitting
+                        ? '正在派发…'
+                        : isRetryGeneration
+                          ? '仅重试生成'
+                          : activeBoardError && !activeBoardError.written
+                            ? '重试接取委托'
+                            : isSelectedActive
+                              ? '继续推进委托'
+                              : '接取此委托'}
+                    </button>
+                    {selectedCommission.enemyId && (
+                      <button
+                        type="button"
+                        className="koi-ph-bd-cta is-sec"
+                        disabled={boardSubmitting}
+                        data-testid="phone-board-demo-btn"
+                        onClick={() => {
+                          onMinimize?.();
+                          onDemoCommission?.(selectedCommission, selectedParty);
+                        }}
+                      >
+                        演练战斗 →
+                      </button>
+                    )}
+                  </footer>
+                </>;
+              })()}
             </div>
           ) : (
             <div className="koi-ph-bd-list-wrap" data-testid="phone-board-list">
@@ -1192,7 +1284,12 @@ export interface FloatingPhoneWidgetProps
   connected?: boolean;
   generating?: boolean;
   completedIds?: readonly string[];
-  onDispatchCommission?: (item: CommissionItem, party: readonly HeroId[], active: boolean) => void;
+  onDispatchCommission?: (
+    item: CommissionItem,
+    party: readonly HeroId[],
+    active: boolean,
+    options?: CommissionDispatchOptions,
+  ) => Promise<CommissionDispatchResult> | CommissionDispatchResult | void;
   onDemoCommission?: (item: CommissionItem, party: readonly HeroId[]) => void;
   onCarryToStory?: (prompt: string) => void;
   onOpenHunter?: () => void;
@@ -1219,12 +1316,16 @@ export default function FloatingPhoneWidget({
   const [data, setData] = useState<PhoneDataState>(() => loadScopedPhoneData(scopeId).state);
   const [apiConfig, setApiConfig] = useState<PhoneApiConfig>(() => loadPhoneApiConfig());
   const [digestMethod, setDigestMethod] = useState<'injectPrompts' | 'extensionPrompt' | 'none'>('none');
+  const [selectedBoardId, setSelectedBoardId] = useState<string | null>(null);
+  const [partyById, setPartyById] = useState<Record<string, HeroId[]>>({});
+  const [boardRetry, setBoardRetry] = useState<CommissionRetryState | null>(null);
   const resetPosRef = useRef<() => void>(() => {});
   const minimizeRef = useRef<() => void>(() => {});
 
-  // 切换酒馆聊天存档时自动切换到对应作用域记录，防止串档失忆
+  // 切换酒馆聊天存档时自动切换到对应作用域记录，防止串档失忆与跨聊天误重试
   useEffect(() => {
     setData(loadScopedPhoneData(scopeId).state);
+    setBoardRetry(null);
   }, [scopeId]);
 
   // 每次聊天记录或主线状态更新时自动刷新 depth=1 防失忆备忘
@@ -1282,6 +1383,14 @@ export default function FloatingPhoneWidget({
         onCarryToStory={onCarryToStory}
         onOpenHunter={onOpenHunter}
         playerName={playerName}
+        boardSelection={{
+          selectedBoardId,
+          setSelectedBoardId,
+          partyById,
+          setPartyById,
+          boardRetry,
+          setBoardRetry,
+        }}
       />
     </FloatingPhoneOrb>
   );

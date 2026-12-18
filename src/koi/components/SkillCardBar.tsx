@@ -1,7 +1,13 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { COMBAT_RULES as RULES, HEROES, KEYWORD_GLOSSARY, SEAL_LABELS, UNLOCK_CATALOG } from '../battle/combat-engine.generated.mjs';
-import type { BattleAction, BattleCard, BattleState, CardEmblem, CardPreview, HeroId, Keyword, RegularCardId, SealType, SlotIndex, Tuning, TurnPreview } from '../battle/combat-engine.d.ts';
+import {
+  CARD_META, COMBAT_RULES as RULES, DEFAULT_FIXED_CARD_BY_HERO,
+  HEROES, KEYWORD_GLOSSARY, UNLOCK_CATALOG, swapHandCard,
+} from '../battle/combat-engine.generated.mjs';
+import type {
+  BattleAction, BattleCard, BattleState, CardEmblem, CardPreview, EpiphanyBranchId,
+  HeroId, HeroMap, Keyword, PendingEpiphany, RegularCardId, SlotIndex, Tuning, TurnPreview,
+} from '../battle/combat-engine.d.ts';
 import { resolveCardArtUrl } from '../battle/cardAssets';
 import { getCachedSprite, loadSpriteImage } from '../battle/spritePreloader';
 import { availableCards, cardKey, hasPlayableFollowup, planTurn, previewHandCard } from '../battle/skillDeck';
@@ -20,6 +26,8 @@ export interface CombatAim {
   committed: TurnPreview | null;
   preview: TurnPreview | null;
   targeted: boolean;
+  aimedSwift?: boolean;
+  liveActionCount?: number;
 }
 
 interface Props {
@@ -33,7 +41,12 @@ interface Props {
   onHeroFocus: (heroId: HeroId) => void;
   onCardStrike: (labels: string[], card?: CombatImpact['card']) => void;
   onConfirm: (action: BattleAction, prompt: string) => Promise<boolean>;
-  onDeckSwap?: (heroId: HeroId, nextDeck: readonly [RegularCardId, RegularCardId, RegularCardId, RegularCardId]) => void;
+  onDeckSwap?: (
+    heroId: HeroId,
+    nextDeck: readonly [RegularCardId, RegularCardId, RegularCardId, RegularCardId],
+    nextFixed?: RegularCardId,
+  ) => void;
+  onChooseEpiphany?: (heroId: HeroId, cardId: RegularCardId, branchId: EpiphanyBranchId) => void;
 }
 
 type HeroTuning = Exclude<Tuning, { type: 'catalyze' }>;
@@ -41,18 +54,27 @@ type Popup = HeroTuning['type'] | 'emergency' | 'deck' | null;
 type Drag = { key: string; x: number; y: number; anchorX: number; anchorY: number; locked: boolean };
 type ThrownCard = { id: number; entry: HandEntry; fromX: number; fromY: number; toX: number; toY: number };
 type Press = { id: number; x: number; y: number; anchorX: number; anchorY: number; moved: boolean };
+type ScheduledSwap = { target: string; beforeSlot: number };
 type HandEntry = ReturnType<typeof previewHandCard> & { card: BattleCard; tuning: Tuning | null; used: boolean; locked: boolean };
 type GlossaryTip = { keyword: Keyword; id: string; anchor: HTMLButtonElement; pinned: boolean };
 
 const PLAY_THRESHOLD = 70;
-
-const ALL_SEALS: readonly SealType[] = ['break', 'guard', 'arcane'];
+const BRANCH_ORDER: readonly EpiphanyBranchId[] = ['swift', 'power', 'guard'];
+const BRANCH_SUBTITLE: Readonly<Record<EpiphanyBranchId, string>> = {
+  swift: '控条速转',
+  power: '强化爆发',
+  guard: '护阵续航',
+};
+const BRANCH_BADGE: Readonly<Record<EpiphanyBranchId, string>> = {
+  swift: '灵光·疾',
+  power: '灵光·破',
+  guard: '灵光·镇',
+};
 
 function strikeLabels(hit: CardPreview): string[] {
   const labels = [
-    ...(hit.willTriggerResonance?.mode === 'triple' ? ['三印合星 · 2★特技'] : []),
-    ...(hit.willTriggerResonance?.mode === 'trinity' ? ['三才协力 · 合击+3灵'] : []),
-    ...(hit.isCorrupted ? ['明镜觉醒 · 招牌2★'] : []),
+    ...(hit.isCorrupted ? ['浊念净除'] : []),
+    ...(hit.swift && hit.kind === 'tactic' ? ['守境策令'] : []),
     ...(!hit.willBreakShield && hit.projectedShieldBreak > 0 ? ['削 ' + hit.projectedShieldBreak + ' 盾'] : []),
     ...(hit.frostDetonateDamage > 0 ? ['碎冰引爆 −' + hit.frostDetonateDamage] : hit.frostGain > 0 ? ['寒霜 +' + hit.frostGain] : []),
     ...(hit.multiHitCount >= 3 ? [`${hit.multiHitCount} 连击`] : []),
@@ -69,6 +91,26 @@ function lockedAt(event: PointerEvent<HTMLButtonElement>, start: Press) {
   return Boolean(target && event.currentTarget.closest('.koi-play')?.contains(target));
 }
 
+function allHeroRegularCards(heroId: HeroId): RegularCardId[] {
+  const base = Object.keys(HEROES[heroId].cards) as RegularCardId[];
+  const extras = UNLOCK_CATALOG.variantCards.filter(v => v.heroId === heroId).map(v => v.cardId);
+  return [...new Set([...base, ...extras])];
+}
+
+function computeLiveActionCount(state: BattleState, perSlot: readonly (CardPreview | null)[]): number {
+  let count = state.enemyActionCount;
+  for (const slot of perSlot) {
+    if (!slot?.willPlay) continue;
+    if (slot.cardId === 'tacticWard' && count <= 2) {
+      count = Math.min(state.enemyActionMax, count + 1);
+    } else if (!slot.swift) {
+      count--;
+      if (count <= 0) count = state.enemyActionMax;
+    }
+  }
+  return count;
+}
+
 export default function SkillCardBar(props: Props) {
   const { state, blocked, result, onFollow } = props;
   return (
@@ -83,8 +125,13 @@ export default function SkillCardBar(props: Props) {
   );
 }
 
-function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPreview, onHeroFocus, onCardStrike, onDeckSwap }: Props & { state: BattleState }) {
+function TacticalControls({
+  state, activeHero, blocked, demo, onConfirm, onPreview, onHeroFocus, onCardStrike, onDeckSwap, onChooseEpiphany,
+}: Props & { state: BattleState }) {
   const [played, setPlayed] = useState<BattleCard[]>([]);
+  const [swaps, setSwaps] = useState<ScheduledSwap[]>([]);
+  const [swapMode, setSwapMode] = useState(false);
+  const [epiphanyChoices, setEpiphanyChoices] = useState<HeroMap<EpiphanyBranchId>>({});
   const [tuning, setTuning] = useState<Tuning | null>(null);
   const [popup, setPopup] = useState<Popup>(null);
   const [unlockLock, setUnlockLock] = useState(false);
@@ -94,6 +141,7 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
   const [problem, setProblem] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
+  const [armedKey, setArmedKey] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [shot, setShot] = useState<Drag | null>(null);
   const [thrown, setThrown] = useState<ThrownCard | null>(null);
@@ -104,26 +152,68 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
   const suppressClick = useRef(false);
   const confirmLock = useRef(false);
   const autoTimer = useRef<number | null>(null);
+
   const disabled = Boolean(blocked) || sending;
   const full = played.length >= RULES.slots;
+  const hasChoices = Object.keys(epiphanyChoices).length > 0;
   const action = useMemo<BattleAction>(() => ({
-    slots: played, tuning, unlockLock: unlockLock && state.ruleLockActive,
-    useCharmOnFatal: charm && state.charmCount > 0, useCharmOnCritical: charm && state.charmCount > 0,
-  }), [played, tuning, unlockLock, charm, state.ruleLockActive, state.charmCount]);
+    slots: played,
+    tuning,
+    swaps: swaps.length ? swaps : undefined,
+    epiphanyChoice: hasChoices ? epiphanyChoices : undefined,
+    unlockLock: unlockLock && state.ruleLockActive,
+    useCharmOnFatal: charm && state.charmCount > 0,
+    useCharmOnCritical: charm && state.charmCount > 0,
+  }), [played, tuning, swaps, hasChoices, epiphanyChoices, unlockLock, charm, state.ruleLockActive, state.charmCount]);
+
   const plan = useMemo(() => planTurn(state, action), [state, action]);
   const outcome = plan.outcome;
-  const shouldConfirm = useMemo(() => played.length > 0 && Boolean(plan.prompt) &&
+
+  // 若回合初或排牌途中触发灵光一闪且尚未选择，则弹出三选一进化框并暂缓自动出击
+  const activeEpiphany: PendingEpiphany | null = useMemo(() => {
+    if (state.pendingEpiphany && !epiphanyChoices[state.pendingEpiphany.heroId]) {
+      return state.pendingEpiphany;
+    }
+    const offered = outcome.valid ? outcome.result?.pendingEpiphany ?? null : null;
+    if (offered && !epiphanyChoices[offered.heroId]) return offered;
+    return null;
+  }, [state.pendingEpiphany, outcome, epiphanyChoices]);
+
+  const shouldConfirm = useMemo(() => played.length > 0 && Boolean(plan.prompt) && !activeEpiphany &&
     (full || outcome.willDefeatEnemy || !hasPlayableFollowup(state, action)),
-  [state, action, played.length, full, plan.prompt, outcome.willDefeatEnemy]);
+  [state, action, played.length, full, plan.prompt, outcome.willDefeatEnemy, activeEpiphany]);
   const autoFiring = !disabled && !autoCancelled && shouldConfirm;
-  const acceptingCards = !disabled && !full && !outcome.willDefeatEnemy && !autoFiring;
+  const acceptingCards = !disabled && !full && !outcome.willDefeatEnemy && !autoFiring && !activeEpiphany;
   const slotIndex = Math.min(RULES.slots - 1, played.length) as SlotIndex;
+
+  // 计算当前换牌后的实时牌库与剩余换牌次数
+  const prePlaySwappedState = useMemo(() => {
+    if (played.length > 0 || swaps.length === 0) return state;
+    let cur = state;
+    for (const s of swaps) {
+      try { cur = swapHandCard(cur, s.target); } catch { break; }
+    }
+    return cur;
+  }, [state, swaps, played.length]);
+
+  const bonusSwaps = useMemo(
+    () => played.reduce((acc, card) => acc + (card.effects.swaps ?? 0), 0),
+    [played],
+  );
+  const liveSwapsLeft = Math.max(0, state.swapsLeft + bonusSwaps - swaps.length);
+  const drawCount = played.length > 0 && outcome.valid && outcome.result ? outcome.result.drawPile.length : prePlaySwappedState.drawPile.length;
+  const discardCount = played.length > 0 && outcome.valid && outcome.result ? outcome.result.discardPile.length : prePlaySwappedState.discardPile.length;
+  const exhaustCount = played.length > 0 && outcome.valid && outcome.result ? outcome.result.exhaustPile.length : prePlaySwappedState.exhaustPile.length;
+  const liveActionCount = useMemo(
+    () => outcome.valid && played.length > 0 ? computeLiveActionCount(state, outcome.perSlot) : state.enemyActionCount,
+    [state, outcome, played.length],
+  );
+  const liveBlock = outcome.valid && played.length > 0 ? outcome.totalBlock : state.block;
 
   const hand = useMemo<HandEntry[]>(() => {
     const pool = availableCards(state, { ...action, priorSlots: played });
     return pool.map(card => {
-      const isEphemeral = card.kind === 'ephemeral';
-      const usedIndex = !isEphemeral ? played.findIndex(used => used.name === card.name) : -1;
+      const usedIndex = played.findIndex(used => used.uid === card.uid);
       const usedPreview = usedIndex >= 0 ? outcome.perSlot[usedIndex] : null;
       const locked = state.deviceHp > 0 && state.deviceLockedCard === card.cardId;
       if (usedPreview) {
@@ -133,7 +223,7 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
         };
       }
       if (full || outcome.willDefeatEnemy) {
-        return { card, tuning, ...previewHandCard(state, card, {}), used: false, locked };
+        return { card, tuning, ...previewHandCard(state, card, { swaps: action.swaps, epiphanyChoice: action.epiphanyChoice }), used: false, locked };
       }
       const model = previewHandCard(state, card, { ...action, tuning, slotIndex, priorSlots: played });
       return { ...model, card, tuning, used: false, locked };
@@ -141,20 +231,21 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
   }, [state, tuning, played, full, outcome, action, slotIndex]);
 
   const aimedKey = drag?.key ?? hovered ?? focused;
-  const aimedCard = acceptingCards ? hand.find(entry => cardKey(entry.card) === aimedKey && !entry.used) : undefined;
+  const aimedCard = acceptingCards && !swapMode ? hand.find(entry => cardKey(entry.card) === aimedKey && !entry.used) : undefined;
   const preview = useMemo(() => {
     if (!aimedCard || aimedCard.error) return null;
     const projected = planTurn(state, { ...action, slots: [...played, aimedCard.card], tuning: aimedCard.tuning }).outcome;
     return projected.valid ? projected : null;
   }, [state, action, played, aimedCard]);
   const committed = played.length > 0 && outcome.valid ? outcome : null;
-  const targeted = acceptingCards && Boolean(drag?.locked);
+  const targeted = acceptingCards && !swapMode && Boolean(drag?.locked);
   const mp = outcome.valid && (played.length > 0 || tuning) ? outcome.mpAfterPlayerAction : state.mp;
   const aimedCost = aimedCard ? aimedCard.preview?.effectiveCost ?? aimedCard.card.cost : null;
+  const aimedSwift = Boolean(aimedCard?.card.swift || aimedCard?.preview?.swift);
 
   useLayoutEffect(() => {
-    onPreview({ committed, preview, targeted });
-  }, [onPreview, committed, preview, targeted]);
+    onPreview({ committed, preview, targeted, aimedSwift, liveActionCount });
+  }, [onPreview, committed, preview, targeted, aimedSwift, liveActionCount]);
   useLayoutEffect(() => () => onPreview(null), [onPreview]);
 
   function stopAuto() {
@@ -174,6 +265,7 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
     setAutoCancelled(true);
     setSending(true);
     setPopup(null);
+    setSwapMode(false);
     cancelDrag();
     let accepted = false;
     try {
@@ -202,46 +294,116 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
     stopAuto();
     setAutoCancelled(true);
     setPlayed(played.slice(0, remaining));
+    setSwaps(prev => prev.filter(item => item.beforeSlot <= remaining));
+    setSwapMode(false);
     setHovered(null);
     setFocused(null);
+    setArmedKey(null);
     setProblem(null);
     setShot(null);
     cancelDrag();
     onCardStrike([]);
   }
 
+  function canSwapEntry(entry: HandEntry): boolean {
+    return liveSwapsLeft > 0 && !entry.used && !entry.locked && !entry.card.fixed &&
+      entry.card.kind !== 'ritual' && !entry.card.corrupted && drawCount + discardCount > 0;
+  }
+
+  function executeSwap(entry: HandEntry) {
+    if (!canSwapEntry(entry)) {
+      setProblem('这张牌当前不可免费换出');
+      return;
+    }
+    const nextSwaps = [...swaps, { target: entry.card.uid, beforeSlot: played.length }];
+    const check = planTurn(state, { ...action, swaps: nextSwaps });
+    if (check.error) {
+      setProblem(check.error);
+      return;
+    }
+    setSwaps(nextSwaps);
+    setSwapMode(false);
+    setHovered(null);
+    setFocused(null);
+    setArmedKey(null);
+    setProblem(null);
+    playSfx('click');
+  }
+
+  function pickEpiphanyBranch(branchId: EpiphanyBranchId) {
+    if (!activeEpiphany) return;
+    const { heroId, cardId } = activeEpiphany;
+    playSfx('resonance');
+    if (state.pendingEpiphany?.heroId === heroId && state.pendingEpiphany.cardId === cardId && onChooseEpiphany && played.length === 0 && swaps.length === 0) {
+      onChooseEpiphany(heroId, cardId, branchId);
+      return;
+    }
+    setEpiphanyChoices(prev => ({ ...prev, [heroId]: branchId }));
+  }
+
   const displayedHero: HeroId = activeHero && state.party.includes(activeHero) ? activeHero : state.party[0];
   const displayedHeroMeta = HEROINES[displayedHero];
+
+  // 配卡弹窗本地草稿状态（6 选 4 + 指定常驻秘技）
+  const [deckDraft, setDeckDraft] = useState<RegularCardId[]>([]);
+  const [fixedDraft, setFixedDraft] = useState<RegularCardId>(DEFAULT_FIXED_CARD_BY_HERO[displayedHero]);
+
+  function openDeckPopup() {
+    const curDeck = [...(state.deckByHero[displayedHero] ?? Object.keys(HEROES[displayedHero].cards).slice(0, 4))] as RegularCardId[];
+    const curFixed = state.fixedCardByHero[displayedHero] ?? curDeck[0];
+    setDeckDraft(curDeck);
+    setFixedDraft(curDeck.includes(curFixed) ? curFixed : curDeck[0]);
+    setPopup(popup === 'deck' ? null : 'deck');
+  }
+
+  function toggleCardInDraft(cardId: RegularCardId) {
+    setDeckDraft(prev => {
+      if (prev.includes(cardId)) {
+        if (prev.length <= 1) return prev;
+        const next = prev.filter(id => id !== cardId);
+        if (fixedDraft === cardId) setFixedDraft(next[0]);
+        return next;
+      }
+      if (prev.length >= 4) return prev;
+      return [...prev, cardId];
+    });
+    playSfx('click');
+  }
+
+  function commitDeckDraft() {
+    if (!onDeckSwap || deckDraft.length !== 4) return;
+    const tuple = deckDraft as [RegularCardId, RegularCardId, RegularCardId, RegularCardId];
+    const nextFixed = tuple.includes(fixedDraft) ? fixedDraft : tuple[0];
+    onDeckSwap(displayedHero, tuple, nextFixed);
+    setPopup(null);
+    playSfx('resonance');
+  }
 
   const escape = useEffectEvent((event: KeyboardEvent) => {
     const tag = (event.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    if (!event.defaultPrevented && !disabled && state.party.length > 1) {
+    if (!event.defaultPrevented && !disabled && !activeEpiphany && state.party.length > 1) {
       if (event.key === 'q' || event.key === 'Q') {
         const cur = state.party.indexOf(displayedHero);
-        const prev = state.party[(cur - 1 + state.party.length) % state.party.length];
-        onHeroFocus(prev);
+        onHeroFocus(state.party[(cur - 1 + state.party.length) % state.party.length]);
         playSfx('click');
         event.preventDefault();
         return;
       }
       if (event.key === 'e' || event.key === 'E') {
         const cur = state.party.indexOf(displayedHero);
-        const next = state.party[(cur + 1) % state.party.length];
-        onHeroFocus(next);
+        onHeroFocus(state.party[(cur + 1) % state.party.length]);
         playSfx('click');
         event.preventDefault();
         return;
       }
     }
     if (event.key !== 'Escape' || event.defaultPrevented) return;
-    if (tip) {
-      setTip(null);
-      event.preventDefault();
-      return;
-    }
-    if (disabled) return;
-    if (press.current) cancelDrag();
+    if (tip) { setTip(null); event.preventDefault(); return; }
+    if (disabled || activeEpiphany) return;
+    if (swapMode) setSwapMode(false);
+    else if (press.current) cancelDrag();
+    else if (armedKey) { setArmedKey(null); setFocused(null); }
     else if (popup) setPopup(null);
     else if (autoFiring || played.length > 0) recall(Math.max(0, played.length - 1));
     else return;
@@ -269,9 +431,7 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
   useEffect(() => {
     if (!tip) return;
     const close = () => setTip(null);
-    const dismiss = (event: MouseEvent) => {
-      if (event.target !== tip.anchor) close();
-    };
+    const dismiss = (event: MouseEvent) => { if (event.target !== tip.anchor) close(); };
     window.addEventListener('click', dismiss, true);
     window.addEventListener('resize', close);
     window.addEventListener('scroll', close, true);
@@ -311,8 +471,10 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
     setProblem(null);
     setHovered(null);
     setFocused(null);
-    const heavyHit = Boolean(hit.willBreakShield || hit.effectiveStars === 2 || hit.kind === 'ritual' || hit.isFusion || hit.isCorrupted || hit.cardCost >= 9);
-    if (hit.willTriggerResonance || hit.isCorrupted) playSfx('resonance');
+    setArmedKey(null);
+    setSwapMode(false);
+    const heavyHit = Boolean(hit.willBreakShield || hit.effectiveStars === 2 || hit.kind === 'ritual' || hit.isCorrupted || hit.cardCost >= 9);
+    if (hit.isCorrupted || hit.branchId) playSfx('resonance');
     if (hit.willBreakShield) playSfx('shield-break');
     else if (hit.enemyHpLoss === 0 && hit.projectedShieldBreak === 0 && hit.block > 0) playSfx('guard');
     else if (hit.multiHitCount >= 3) playSfx('hit-multi');
@@ -324,10 +486,7 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
 
   function applyTuning(next: Tuning | null) {
     const candidate = planTurn(state, { ...action, tuning: next });
-    if (candidate.error) {
-      setProblem(candidate.error);
-      return false;
-    }
+    if (candidate.error) { setProblem(candidate.error); return false; }
     setTuning(next);
     setPopup(null);
     setProblem(null);
@@ -338,16 +497,14 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
   function triggerRetreat() {
     const retreat: BattleAction = { retreat: true };
     const candidate = planTurn(state, retreat);
-    if (candidate.error || !candidate.prompt) {
-      setProblem(candidate.error ?? '当前无法撤退');
-      return;
-    }
+    if (candidate.error || !candidate.prompt) { setProblem(candidate.error ?? '当前无法撤退'); return; }
     playSfx('click');
     void submitAction(retreat, candidate.prompt);
   }
 
   function beginDrag(event: PointerEvent<HTMLButtonElement>, entry: HandEntry) {
-    onHeroFocus(entry.card.heroId);
+    if (entry.card.heroId) onHeroFocus(entry.card.heroId);
+    if (swapMode) return;
     if (!event.isPrimary || event.button !== 0 || !acceptingCards || entry.error) return;
     const rect = (event.currentTarget.nextElementSibling ?? event.currentTarget).getBoundingClientRect();
     suppressClick.current = false;
@@ -363,7 +520,7 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
     if (start?.id !== event.pointerId) return;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
-    if (!start.moved && (event.pointerType === 'touch' ? -dy < 9 || Math.abs(dx) > -dy : Math.hypot(dx, dy) < 8)) return;
+    if (!start.moved && (event.pointerType === 'touch' ? -dy < 16 || Math.abs(dx) * 1.4 > -dy : Math.hypot(dx, dy) < 8)) return;
     start.moved = true;
     suppressClick.current = true;
     setDrag({
@@ -383,58 +540,47 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
     }
   }
 
+  // 当前视图卡牌：崩溃妄执 > 常驻秘技 > 0灵衍生 > 角色常规手牌(按费) > 真名仪式 > 守境策令(末尾常显)
   const activeCards = useMemo(() => {
-    const owned = hand.filter(entry => entry.card.heroId === displayedHero);
-    const sortWeight = (card: BattleCard) => (card.corrupted ? -3 : card.fusion ? -2 : card.kind === 'ephemeral' ? -1 : card.cost);
+    const owned = hand.filter(entry => entry.card.heroId === displayedHero || entry.card.heroId === null);
+    const sortWeight = (card: BattleCard) => (
+      card.corrupted ? -40
+        : card.fixed ? -30
+          : card.kind === 'ephemeral' ? -20
+            : card.kind === 'tactic' ? 40 + card.cost
+              : card.kind === 'ritual' ? 30
+                : card.cost
+    );
     return [...owned].sort((a, b) => sortWeight(a.card) - sortWeight(b.card));
   }, [hand, displayedHero]);
 
-  const handBadgesByHero = useMemo(() => {
-    const eph: Partial<Record<HeroId, number>> = {};
-    const fusion: Partial<Record<HeroId, number>> = {};
-    const corrupted: Partial<Record<HeroId, boolean>> = {};
+  const handStatsByHero = useMemo(() => {
+    const count: Partial<Record<HeroId, number>> = {};
+    const corrupted: Partial<Record<HeroId, number>> = {};
+    const spark: Partial<Record<HeroId, boolean>> = {};
+    let tacticCount = 0;
     for (const entry of hand) {
-      if (entry.card.kind !== 'ephemeral') continue;
-      if (entry.card.corrupted) corrupted[entry.card.heroId] = true;
-      else if (entry.card.fusion) fusion[entry.card.heroId] = (fusion[entry.card.heroId] ?? 0) + entry.card.copies;
-      else eph[entry.card.heroId] = (eph[entry.card.heroId] ?? 0) + entry.card.copies;
+      if (entry.used) continue;
+      if (entry.card.kind === 'tactic') { tacticCount++; continue; }
+      const h = entry.card.heroId;
+      if (!h) continue;
+      if (entry.card.corrupted) corrupted[h] = (corrupted[h] ?? 0) + 1;
+      else if (!entry.card.fixed && entry.card.kind !== 'ritual') count[h] = (count[h] ?? 0) + 1;
+      if (entry.card.spark) spark[h] = true;
     }
-    return { eph, fusion, corrupted };
+    return { count, corrupted, spark, tacticCount };
   }, [hand]);
 
-  const activeSealTrack: readonly SealType[] = outcome.valid && played.length > 0 ? outcome.projectedSealTrack : state.sealTrack;
-  const aimedSeal = aimedCard && !aimedCard.error ? aimedCard.card.seal : null;
-  const aimedResonance = aimedCard && !aimedCard.error ? aimedCard.preview?.willTriggerResonance ?? null : null;
-  const sealWhisper = useMemo(() => {
-    if (aimedResonance?.mode === 'triple') return `三印合星 · 凝0灵2★`;
-    if (aimedResonance?.mode === 'trinity') return `三才协力 · 合击+3灵`;
-    if (activeSealTrack.length === 2) {
-      const [a, b] = activeSealTrack;
-      if (a === b) return `再出「${SEAL_LABELS[a]}」→ 2★特技`;
-      const missing = ALL_SEALS.find(s => s !== a && s !== b)!;
-      return `补「${SEAL_LABELS[missing]}」→ 三才协力`;
-    }
-    return '三同合2★ · 三异协力';
-  }, [activeSealTrack, aimedResonance]);
-
-  const playedDistinct = useMemo(() => new Set(played.map(c => c.heroId)), [played]);
-  const toolsDisabled = disabled || autoFiring || full;
-  const note = blocked ?? problem ?? plan.error ?? (autoFiring ? '即将自动出击 · Esc 撤回' : null);
+  const playedDistinct = useMemo(() => new Set(played.map(c => c.heroId).filter(Boolean)), [played]);
+  const toolsDisabled = disabled || autoFiring || full || Boolean(activeEpiphany);
+  const note = blocked ?? problem ?? plan.error ?? (swapMode ? '点选一张手牌免费洗回重抽 · Esc 取消' : autoFiring ? '即将自动出击 · Esc 撤回' : null);
   const ghost = drag && hand.find(entry => cardKey(entry.card) === drag.key);
+  const heroPool = useMemo(() => allHeroRegularCards(displayedHero), [displayedHero]);
 
-  const variantForHero = UNLOCK_CATALOG.variantCards.find(v => v.heroId === displayedHero);
-  const currentDeck = (state.deckByHero?.[displayedHero] ?? Object.keys(HEROES[displayedHero].cards)) as readonly RegularCardId[];
-
-  function toggleVariantInDeck() {
-    if (!variantForHero || !onDeckSwap) return;
-    const defaultIds = Object.keys(HEROES[displayedHero].cards) as RegularCardId[];
-    const hasVariant = currentDeck.includes(variantForHero.cardId as RegularCardId);
-    const nextDeck = (hasVariant
-      ? defaultIds.slice(0, 4)
-      : [...defaultIds.slice(0, 3), variantForHero.cardId as RegularCardId]) as [RegularCardId, RegularCardId, RegularCardId, RegularCardId];
-    onDeckSwap(displayedHero, nextDeck);
-    playSfx('click');
-  }
+  const clockWillTick = Boolean(aimedCard && !aimedCard.error && !aimedSwift);
+  const clockHint = aimedCard && !aimedCard.error
+    ? (aimedSwift ? '迅速 · 不推敌动' : liveActionCount <= 1 ? '敌动归零 · 触发反击' : `出牌后敌动 ${liveActionCount - 1}`)
+    : (liveActionCount <= 1 ? '下张非迅速牌触发敌动' : `敌动倒计时 ${liveActionCount}/${state.enemyActionMax}`);
 
   return (
     <div className="koi-tactics__body" style={{ '--active-hero-accent': displayedHeroMeta.color } as CSSProperties}>
@@ -446,31 +592,55 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
             <b>{mp}</b><span>/{RULES.maxMp} 灵</span>
             {aimedCost !== null && <em aria-hidden>−{aimedCost} 灵</em>}
           </div>
+          {liveBlock > 0 && (
+            <span className="koi-tactics__shield-pill" title="本回合已累积护盾：完全挡住敌方攻击伤害时，本次攻击附带的侵蚀也将归零">
+              盾 +{liveBlock}
+            </span>
+          )}
         </div>
-        <div className="koi-tactics__tunings" role="group" aria-label="守境律调">
-          <span className="koi-tactics__label">守境律调 · {RULES.tuningCost}灵{played.length > 0 ? ` · 连击 ${played.length}` : ''}</span>
+        <div className="koi-tactics__tunings" role="group" aria-label="构筑与守境律调">
+          <span className="koi-tactics__label">
+            抽{drawCount} · 弃{discardCount}{exhaustCount > 0 ? ` · 耗${exhaustCount}` : ''}{played.length > 0 ? ` · 连${played.length}` : ''}
+          </span>
+          <button
+            type="button"
+            className="koi-tactics__chip koi-tactics__chip--swap"
+            disabled={toolsDisabled || liveSwapsLeft <= 0 || drawCount + discardCount === 0}
+            aria-pressed={swapMode}
+            data-selected={swapMode || undefined}
+            title="每回合 1 次免费换牌：把卡手牌洗回抽牌堆再抽 1 张，不耗灵力、不扣敌动"
+            onClick={() => {
+              setProblem(null);
+              setPopup(null);
+              setSwapMode(v => !v);
+              playSfx('click');
+            }}
+          >
+            换牌 ×{liveSwapsLeft}
+          </button>
           {(['inspire', 'purify'] as const).map(type => (
             <button type="button" key={type} className="koi-tactics__chip" disabled={toolsDisabled}
-              title={type === 'inspire' ? '渡灵：激情 +1' : '净浊：侵蚀 −' + RULES.purifyErosion + '（临界拉回60%下可触发灵光觉醒）'}
+              title={type === 'inspire' ? `渡灵（${RULES.tuningCost}灵）：激情 +1` : `净浊（${RULES.tuningCost}灵）：侵蚀 −${RULES.purifyErosion}`}
               aria-expanded={popup === type} aria-pressed={tuning?.type === type}
               onClick={() => {
                 setProblem(null);
+                setSwapMode(false);
                 if (tuning?.type === type) applyTuning(null);
                 else setPopup(popup === type ? null : type);
               }}>{type === 'inspire' ? '渡灵' : '净浊'}</button>
           ))}
           <button type="button" aria-expanded={popup === 'emergency'} className="koi-tactics__chip"
             data-selected={Boolean(action.unlockLock || action.useCharmOnCritical)} disabled={toolsDisabled}
-            onClick={() => { setProblem(null); setPopup(popup === 'emergency' ? null : 'emergency'); }}>应急</button>
-          {onDeckSwap && variantForHero && (
+            onClick={() => { setProblem(null); setSwapMode(false); setPopup(popup === 'emergency' ? null : 'emergency'); }}>应急</button>
+          {onDeckSwap && (
             <button type="button" aria-expanded={popup === 'deck'} className="koi-tactics__chip"
-              data-selected={currentDeck.includes(variantForHero.cardId as RegularCardId)} disabled={disabled || played.length > 0}
-              title="切换当前角色的构筑变体牌"
-              onClick={() => { setProblem(null); setPopup(popup === 'deck' ? null : 'deck'); }}>配卡</button>
+              disabled={disabled || played.length > 0 || swaps.length > 0}
+              title="开战首轮可从 6 张角色牌中编选 4 张并指定常驻秘技"
+              onClick={() => { setProblem(null); setSwapMode(false); openDeckPopup(); }}>配卡</button>
           )}
         </div>
         {popup && !disabled && (
-          <div className="koi-tactics__popup" role="group"
+          <div className="koi-tactics__popup" data-kind={popup} role="group"
             aria-label={popup === 'emergency' ? '应急行动' : popup === 'deck' ? '构筑配卡' : popup === 'inspire' ? '渡灵' : '净浊'}>
             {popup === 'emergency' ? <>
               <button type="button" disabled={!state.ruleLockActive} aria-pressed={action.unlockLock}
@@ -481,14 +651,42 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
                 划裂撤退 {RULES.retreatCost}灵
               </button>
               {state.ruleLockActive && <small>{demo && state.enemyId === 'flower' ? '演练证据已齐，可投递旧信。' : '证据齐备后可执行破锁互动。'}</small>}
-            </> : popup === 'deck' && variantForHero ? <>
-              <small>{displayedHero} 当前构筑（4 张）：点击切换变体牌</small>
-              <button type="button" aria-pressed={currentDeck.includes(variantForHero.cardId as RegularCardId)}
-                onClick={toggleVariantInDeck}>
-                {currentDeck.includes(variantForHero.cardId as RegularCardId) ? '已装配：' : '装配变体：'}{variantForHero.name}（{variantForHero.cost}灵）
-              </button>
-              <small>{variantForHero.shortLines.join(' · ')}</small>
-            </> : state.party.map(heroId => (
+            </> : popup === 'deck' ? (
+              <div className="koi-deck-builder">
+                <div className="koi-deck-builder__head">
+                  <b>{displayedHero} 构筑（{deckDraft.length}/4）</b>
+                  <small>选 4 张入库，点 ★ 设为常驻秘技</small>
+                </div>
+                <div className="koi-deck-builder__list">
+                  {heroPool.map(cardId => {
+                    const meta = CARD_META[cardId];
+                    const selected = deckDraft.includes(cardId);
+                    const isFixed = selected && fixedDraft === cardId;
+                    return (
+                      <div key={cardId} className="koi-deck-builder__row" data-selected={selected || undefined} data-fixed={isFixed || undefined}>
+                        <button type="button" className="koi-deck-builder__pick" onClick={() => toggleCardInDraft(cardId)}>
+                          <span>{selected ? '✓' : '+'} {meta.name}</span>
+                          <em>{meta.cost}灵{meta.swift ? ' · 迅速' : ''}</em>
+                          <small>{meta.shortLines[0]}</small>
+                        </button>
+                        {selected && (
+                          <button type="button" className="koi-deck-builder__star" aria-pressed={isFixed}
+                            title="设为每回合常驻秘技（固定槽）"
+                            onClick={() => { setFixedDraft(cardId); playSfx('click'); }}>
+                            {isFixed ? '★ 常驻' : '☆ 设常驻'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="koi-deck-builder__foot">
+                  <button type="button" className="koi-deck-builder__apply" disabled={deckDraft.length !== 4} onClick={commitDeckDraft}>
+                    应用构筑并重发手牌
+                  </button>
+                </div>
+              </div>
+            ) : state.party.map(heroId => (
               <button type="button" key={heroId} onClick={() => applyTuning({ type: popup as HeroTuning['type'], heroId })}>{heroId}</button>
             ))}
             <button type="button" className="koi-tactics__popup-close" aria-label="关闭选项" onClick={() => setPopup(null)}>×</button>
@@ -516,10 +714,11 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
               (state.passionByHero[heroId] ?? 0) + Number(tuning?.type === 'inspire' && tuning.heroId === heroId),
             );
             const synergyReady = played.length > 0 && playedDistinct.size === 1 && !playedDistinct.has(heroId) && !full;
-            const ephCount = handBadgesByHero.eph[heroId] ?? 0;
-            const fusionCount = handBadgesByHero.fusion[heroId] ?? 0;
-            const isStrained = Boolean(handBadgesByHero.corrupted[heroId] || state.strainedByHero[heroId]);
-            const isAwakened = Boolean(state.awakenedCardByHero[heroId]);
+            const breakdown = (outcome.valid && played.length > 0 ? outcome.result?.breakdownByHero[heroId] : undefined) ?? state.breakdownByHero[heroId];
+            const ritualDiscount = state.ritualDiscountByHero[heroId] ?? 0;
+            const hasEpiphany = Boolean(state.epiphanyChosenByHero[heroId] || epiphanyChoices[heroId]);
+            const hasSpark = Boolean(handStatsByHero.spark[heroId]);
+            const handCount = handStatsByHero.count[heroId] ?? 0;
             const ritualReady = passion >= RULES.maxPassion;
             return (
               <button
@@ -530,29 +729,36 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
                 className="koi-hero-switcher__tab"
                 data-synergy={synergyReady || undefined}
                 data-ritual={ritualReady || undefined}
-                data-strained={isStrained || undefined}
+                data-strained={Boolean(breakdown) || undefined}
                 style={{ '--hero-accent': hero.color } as CSSProperties}
                 onClick={() => {
                   if (!isSelected) playSfx('click');
                   setTip(null);
                   setHovered(null);
+                  setArmedKey(null);
                   onHeroFocus(heroId);
                 }}
               >
                 <span className="koi-hero-switcher__crest" aria-hidden />
                 <strong>{heroId}</strong>
+                <span className="koi-hero-switcher__count">{handCount}手</span>
                 <span className="koi-hero-switcher__erosion" data-critical={erosion >= RULES.erosionWarning}>
                   蚀{erosion}%
                 </span>
                 <PassionPips value={passion} />
-                {isStrained && <em className="koi-hero-switcher__strain">蚀牌</em>}
-                {fusionCount > 0 && <em className="koi-hero-switcher__fusion">2★×{fusionCount}</em>}
-                {isAwakened && <em className="koi-hero-switcher__awakened">灵光</em>}
-                {ephCount > 0 && <em className="koi-hero-switcher__eph">0灵×{ephCount}</em>}
+                {breakdown && <em className="koi-hero-switcher__strain">崩·剩{breakdown.remaining}</em>}
+                {ritualDiscount > 0 && <em className="koi-hero-switcher__awakened">仪−{ritualDiscount}</em>}
+                {!breakdown && hasSpark && !hasEpiphany && <em className="koi-hero-switcher__fusion">✦灵光</em>}
+                {hasEpiphany && <em className="koi-hero-switcher__awakened">已进化</em>}
                 {synergyReady && <em className="koi-hero-switcher__synergy">协力+{RULES.synergyMp}灵</em>}
               </button>
             );
           })}
+          {handStatsByHero.tacticCount > 0 && (
+            <span className="koi-hero-switcher__tactic-pill" title="已抽到的守境策令显示在手牌末尾，迅速不推敌动">
+              策令 ×{handStatsByHero.tacticCount}
+            </span>
+          )}
         </div>
         <div
           key={displayedHero}
@@ -560,21 +766,26 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
           role="tabpanel"
           aria-label={displayedHero + '的技能牌'}
           data-dragging={Boolean(drag)}
+          data-swap-mode={swapMode || undefined}
           style={{ '--hero-accent': displayedHeroMeta.color, '--deck-cards': activeCards.length } as CSSProperties}
         >
           {activeCards.map((entry, cardIdx) => {
             const key = cardKey(entry.card);
             const roleBadge = cardRole(entry);
             const labelId = glossaryId + '-card-' + cardIdx;
-            return <div key={key} className="koi-skill-slot"
+            const swappable = swapMode && canSwapEntry(entry);
+            const cardAccent = entry.card.heroId ? HEROINES[entry.card.heroId].color : '#eab308';
+            return <div key={key} className="koi-skill-slot" style={{ '--hero-accent': cardAccent } as CSSProperties}
               onPointerEnter={event => {
                 if (event.pointerType === 'touch') return;
                 setHovered(key);
               }}
               onPointerLeave={() => setHovered(value => value === key ? null : value)}>
               <button type="button" className="koi-skill__play" aria-labelledby={labelId + ' ' + labelId + '-cost'}
-                aria-describedby={labelId + '-lines'} title={entry.error ?? (entry.used ? '本轮已出' : undefined)}
-                disabled={!acceptingCards || entry.used || entry.locked} aria-disabled={Boolean(entry.error) || entry.locked || undefined}
+                aria-describedby={labelId + '-lines'}
+                title={swapMode ? (swappable ? '点击免费换牌（洗回重抽）' : '此牌不可换出') : entry.error ?? (entry.used ? '本轮已出' : undefined)}
+                disabled={swapMode ? !swappable : (!acceptingCards || entry.used || entry.locked)}
+                aria-disabled={swapMode ? !swappable : (Boolean(entry.error) || entry.locked || undefined)}
                 onFocus={event => {
                   if (!event.currentTarget.matches(':focus-visible')) return;
                   setFocused(key);
@@ -589,18 +800,31 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
                 onPointerCancel={cancelDrag}
                 onLostPointerCapture={cancelDrag}
                 onClick={event => {
+                  if (swapMode) {
+                    if (swappable) executeSwap(entry);
+                    return;
+                  }
                   if (event.detail !== 0 && suppressClick.current) {
                     suppressClick.current = false;
+                    return;
+                  }
+                  const needArm = event.detail !== 0 && typeof document !== 'undefined'
+                    && (document.documentElement.dataset.layout === 'sm' || document.documentElement.dataset.touch === 'true');
+                  if (needArm && armedKey !== key) {
+                    setArmedKey(key);
+                    setFocused(key);
+                    playSfx('click');
                     return;
                   }
                   playCard(entry, event.currentTarget);
                 }} />
               <div className="koi-skill" {...cardAttributes(entry)} data-used={entry.used}
-                data-locked={entry.locked || undefined} data-drag-source={drag?.key === key}>
-                <CardFace entry={entry} roleBadge={roleBadge} labelId={labelId}>
+                data-locked={entry.locked || undefined} data-drag-source={drag?.key === key}
+                data-armed={armedKey === key || undefined} data-swappable={swappable || undefined}>
+                <CardFace entry={entry} roleBadge={roleBadge} labelId={labelId} swappable={swappable}>
                   <div className="koi-skill__keywords">
                     {entry.keywords.length === 0 && <span className="koi-skill__footer-note">
-                      {HEROINES[entry.card.heroId].style} · {roleBadge}
+                      {entry.card.heroId ? HEROINES[entry.card.heroId].style : '守境策令'} · {roleBadge}
                     </span>}
                     {entry.keywords.map(keyword => {
                       const id = glossaryId + key + keyword;
@@ -633,19 +857,16 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
           })}
         </div>
         <div className="koi-tactics__bottom-rail">
-          <div className="koi-seal-rail" data-resonance={aimedResonance?.mode || undefined} role="status"
-            aria-label={`三印灵轨：当前 ${activeSealTrack.map(s => SEAL_LABELS[s]).join('') || '空'}，${sealWhisper}`}>
-            <span className="koi-seal-rail__gems" aria-hidden>
-              {[0, 1, 2].map(idx => {
-                const filled = activeSealTrack[idx];
-                const isPreviewSlot = !filled && aimedSeal && idx === activeSealTrack.length;
-                const seal = filled ?? (isPreviewSlot ? aimedSeal : undefined);
-                return <i key={idx} className="koi-seal-gem" data-seal={seal} data-preview={isPreviewSlot || undefined}>
-                  {seal ? SEAL_LABELS[seal] : ''}
-                </i>;
+          <div className="koi-clock-rail" data-urgent={liveActionCount <= 1 || undefined} data-swift={aimedSwift || undefined} role="status"
+            aria-label={`敌方行动计数 ${liveActionCount} / ${state.enemyActionMax}，${clockHint}`}>
+            <span className="koi-clock-rail__pips" aria-hidden>
+              {Array.from({ length: state.enemyActionMax }, (_, idx) => {
+                const fullPip = idx < liveActionCount;
+                const willDrop = clockWillTick && idx === liveActionCount - 1;
+                return <i key={idx} className="koi-clock-pip" data-state={willDrop ? 'drop' : fullPip ? 'full' : 'empty'} />;
               })}
             </span>
-            <span className="koi-seal-rail__hint">{sealWhisper}</span>
+            <span className="koi-clock-rail__hint">{clockHint}</span>
           </div>
           <div className="koi-tactics__crystals" role="img" aria-label={`剩余出牌 ${RULES.slots - played.length} / ${RULES.slots}`}>
             {Array.from({ length: RULES.slots }, (_, index) => <i key={index} data-full={index < RULES.slots - played.length} aria-hidden />)}
@@ -653,25 +874,66 @@ function TacticalControls({ state, activeHero, blocked, demo, onConfirm, onPrevi
         </div>
       </div>
 
-      <button type="button" className="koi-tactics__endturn" disabled={disabled || Boolean(plan.error)}
+      <button type="button" className="koi-tactics__endturn" disabled={disabled || Boolean(plan.error) || Boolean(activeEpiphany)}
         onClick={() => { if (plan.prompt) void submitAction(action, plan.prompt); }}>
         {sending ? '出击中…' : '结束回合 »'}
       </button>
+
+      {activeEpiphany && createPortal(
+        <div className="koi-epiphany-backdrop" role="dialog" aria-modal="true" aria-label="灵光一闪 · 选择流派进化"
+          onClick={event => event.stopPropagation()}>
+          <div className="koi-epiphany-modal">
+            <div className="koi-epiphany-modal__head">
+              <span className="koi-epiphany-modal__eyebrow">✦ 灵光一闪 · 永久流派进化</span>
+              <h3>{activeEpiphany.heroId} · 《{CARD_META[activeEpiphany.cardId].name}》</h3>
+              <p>三选一永久改造本场牌库中所有同名牌（含常驻秘技）</p>
+            </div>
+            <div className="koi-epiphany-modal__grid">
+              {BRANCH_ORDER.map(branchId => {
+                const branch = activeEpiphany.branches[branchId];
+                const baseMeta = CARD_META[activeEpiphany.cardId];
+                const nextCost = Math.max(0, baseMeta.cost - (branch.costReduction ?? 0));
+                return (
+                  <button
+                    type="button"
+                    key={branchId}
+                    className="koi-epiphany-card"
+                    data-branch={branchId}
+                    onClick={() => pickEpiphanyBranch(branchId)}
+                  >
+                    <div className="koi-epiphany-card__top">
+                      <span className="koi-epiphany-card__tag">{BRANCH_SUBTITLE[branchId]}</span>
+                      <b className="koi-epiphany-card__cost">
+                        {nextCost !== baseMeta.cost ? <>{baseMeta.cost}→<em>{nextCost}灵</em></> : `${nextCost}灵`}
+                      </b>
+                    </div>
+                    <strong>{branch.title}进化</strong>
+                    <p>{branch.description}</p>
+                    <span className="koi-epiphany-card__cta">选择此进化 →</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+
       {ghost && drag && acceptingCards && createPortal(
         <>
           <div className="koi-skill koi-skill--drag" aria-hidden {...cardAttributes(ghost)}
-            style={{ '--hero-accent': HEROINES[ghost.card.heroId].color,
+            style={{ '--hero-accent': ghost.card.heroId ? HEROINES[ghost.card.heroId].color : '#eab308',
               left: Math.max(70, Math.min(window.innerWidth - 70, drag.x)), top: Math.max(213, drag.y) } as CSSProperties}>
             <CardFace entry={ghost} roleBadge={cardRole(ghost)} />
           </div>
           <TargetingArrow {...drag} />
-        </>, document.body
+        </>, document.body,
       )}
       {shot && !drag && createPortal(<TargetingArrow {...shot} strike />, document.body)}
       {thrown && createPortal(
         <div key={thrown.id} className="koi-skill koi-skill--thrown" aria-hidden {...cardAttributes(thrown.entry)}
           style={{
-            '--hero-accent': HEROINES[thrown.entry.card.heroId].color,
+            '--hero-accent': thrown.entry.card.heroId ? HEROINES[thrown.entry.card.heroId].color : '#eab308',
             '--throw-from-x': `${thrown.fromX}px`, '--throw-from-y': `${thrown.fromY}px`,
             '--throw-dx': `${thrown.toX - thrown.fromX}px`, '--throw-dy': `${thrown.toY - thrown.fromY}px`,
           } as CSSProperties}>
@@ -708,27 +970,29 @@ function GlossaryPopover({ id, tip }: { id: string; tip: GlossaryTip }) {
 
 function cardAttributes({ card, preview, error }: HandEntry) {
   return {
-    'data-emblem': card.emblem,
+    'data-emblem': card.emblem ?? 'tactic',
     'data-kind': card.kind,
-    'data-seal': card.seal ?? undefined,
     'data-cost': preview?.effectiveCost ?? card.cost,
-    'data-rank': card.kind === 'ritual' ? 'ritual' : card.fusion ? '2' : card.kind === 'ephemeral' ? 'ephemeral' : preview?.effectiveStars ?? card.stars,
-    'data-fusion': card.fusion || preview?.isFusion || undefined,
+    'data-rank': card.kind === 'ritual' ? 'ritual' : card.kind === 'tactic' ? 'tactic' : card.kind === 'ephemeral' ? 'ephemeral' : preview?.effectiveStars ?? card.stars,
+    'data-fixed': card.fixed || undefined,
+    'data-swift': card.swift || preview?.swift || undefined,
+    'data-spark': card.spark || undefined,
+    'data-branch': card.branchId || preview?.branchId || undefined,
     'data-corrupted': card.corrupted || preview?.isCorrupted || undefined,
     'data-awakened': card.awakened || preview?.isAwakened || undefined,
-    'data-resonates': preview?.willTriggerResonance?.mode || undefined,
-    'data-discounted': Boolean(preview && (preview.discount > 0 || card.awakened)),
+    'data-discounted': Boolean(preview && (preview.discount > 0 || card.awakened || card.branchId === 'swift')),
     'data-unaffordable': Boolean(error?.includes('灵力不足')),
   };
 }
 
 function cardRole({ card, shortLines }: HandEntry) {
   if (card.kind === 'ritual') return '仪式';
-  if (card.kind === 'ephemeral') return '衍生';
+  if (card.kind === 'tactic') return '策令';
+  if (card.kind === 'ephemeral') return card.corrupted ? '妄执' : '衍生';
   const effects = shortLines.join(' ');
   if (/削盾\s+(?:[2-9]|\d{2,})|破坏器械/.test(effects)) return '破盾';
   if (/格挡\s+\d|回体\s+\d/.test(effects)) return '庇护';
-  if (/回灵|降蚀|生成/.test(effects)) return '运转';
+  if (/回灵|降蚀|抽\s*\d|换牌|生成/.test(effects)) return '运转';
   if (/伤\s+\d/.test(effects)) return '重击';
   return effects.includes('削盾') ? '破盾' : '运转';
 }
@@ -744,10 +1008,10 @@ function renderCardLine(line: string) {
 }
 
 const ROLE_SEALS = {
-  破盾: '破', 庇护: '庇', 重击: '重', 运转: '运', 仪式: '仪', 衍生: '吉',
+  破盾: '破', 庇护: '庇', 重击: '重', 运转: '运', 仪式: '仪', 衍生: '吉', 策令: '策', 妄执: '蚀',
 } satisfies Record<ReturnType<typeof cardRole>, string>;
 
-function CardArtwork({ url, emblem }: { url: string; emblem: CardEmblem }) {
+function CardArtwork({ url, emblem }: { url: string; emblem: CardEmblem | null }) {
   const [src, setSrc] = useState(() => getCachedSprite(url)?.src);
 
   useEffect(() => {
@@ -762,48 +1026,55 @@ function CardArtwork({ url, emblem }: { url: string; emblem: CardEmblem }) {
   return src
     ? <img className="koi-skill__artwork" src={src} alt="" draggable={false}
         onError={() => setSrc(undefined)} />
-    : <span className="koi-skill__art" aria-hidden><CardEmblemIcon emblem={emblem} /></span>;
+    : <span className="koi-skill__art" aria-hidden>{emblem && <CardEmblemIcon emblem={emblem} />}</span>;
 }
 
-function CardFace({ entry: { card, preview, shortLines, locked }, roleBadge, labelId, children }: {
+function CardFace({ entry: { card, preview, shortLines, locked }, roleBadge, labelId, swappable, children }: {
   entry: HandEntry;
   roleBadge: ReturnType<typeof cardRole>;
   labelId?: string;
+  swappable?: boolean;
   children?: ReactNode;
 }) {
   const isAwakened = Boolean(card.awakened || preview?.isAwakened);
+  const branchId = card.branchId ?? preview?.branchId;
+  const isSwift = Boolean(card.swift || preview?.swift);
   const rank = card.corrupted
-    ? '蚀牌'
-    : card.fusion
-      ? (card.kind === 'ephemeral' && card.copies > 1 ? `2★特技×${card.copies}` : '2★特技')
+    ? '妄执·耗尽'
+    : card.kind === 'tactic'
+      ? '策令·耗尽'
       : card.kind === 'ritual'
-        ? '仪式'
-        : card.kind === 'ephemeral'
-          ? `临时×${card.copies}`
-          : isAwakened ? '2★灵光' : (preview?.effectiveStars ?? card.stars) === 2 ? '2★' : '1★';
+        ? (card.cost < RULES.ritualCost ? '解封仪式' : '真名仪式')
+        : card.fixed
+          ? (branchId ? `常驻·${BRANCH_BADGE[branchId]}` : '常驻秘技')
+          : branchId
+            ? BRANCH_BADGE[branchId]
+            : card.kind === 'ephemeral'
+              ? `临时×${card.copies}`
+              : isAwakened ? '2★灵光' : '常规';
   const cost = preview?.effectiveCost ?? card.cost;
   const artUrl = resolveCardArtUrl(card);
-  const sealType = card.corrupted ? 'corrupted' : card.fusion ? 'fusion' : card.seal ?? undefined;
-  const sealText = card.corrupted ? '蚀' : card.fusion ? '星' : card.seal ? SEAL_LABELS[card.seal] : ROLE_SEALS[roleBadge];
-  const sealTitle = card.corrupted ? '浊念蚀牌 · 克服后触发觉醒' : card.fusion ? '三印合星 · 0灵2★特技'
-    : card.seal ? `灵印·${SEAL_LABELS[card.seal]}（三同合2★ / 三异协力）` : roleBadge;
+  const sealType = card.corrupted ? 'corrupted' : card.kind === 'tactic' ? 'tactic' : card.fixed ? 'fixed' : undefined;
+  const sealText = card.corrupted ? '蚀' : card.fixed ? '固' : card.kind === 'tactic' ? '策' : ROLE_SEALS[roleBadge];
+  const sealTitle = card.corrupted ? '浊念妄执 · 打出两张解封并使真名仪式 −6 灵'
+    : card.fixed ? '常驻秘技 · 每回合固定就绪不占抽牌'
+      : card.kind === 'tactic' ? '守境策令 · 迅速不推敌动，打出后本场耗尽'
+        : roleBadge;
+
   return (
     <>
       <CardArtwork key={artUrl} url={artUrl} emblem={card.emblem} />
       <span className="koi-skill__sheen" aria-hidden />
+      {swappable && <span className="koi-skill__swap-banner">⇄ 点击换牌</span>}
       <div className="koi-skill__head">
         <span className="koi-skill__cost" id={labelId && labelId + '-cost'}>
           <b>{cost}</b><i>灵</i>
         </span>
         <div className="koi-skill__top-right">
           {locked ? <span className="koi-skill__locked-tag">铁索封牌</span> : <>
-            {preview?.willTriggerResonance && (
-              <span className="koi-skill__resonate" data-mode={preview.willTriggerResonance.mode}>
-                {preview.willTriggerResonance.mode === 'triple' ? '合星' : '三才'}
-              </span>
-            )}
+            {card.spark && !branchId && <span className="koi-skill__spark" title="打出将触发灵光一闪 3 选 1 永久进化">✦灵光</span>}
+            {isSwift && <span className="koi-skill__swift" title="迅速：打出不扣减敌方行动计数">⚡迅速</span>}
             {Boolean(preview?.discount) && <span className="koi-skill__discount">−{preview?.discount}灵</span>}
-            {isAwakened && !preview?.discount && <span className="koi-skill__discount">灵光−2</span>}
             {preview?.isWeaknessHit && <span className="koi-skill__weak">弱点</span>}
           </>}
           <span className="koi-skill__seal" data-seal={sealType} title={sealTitle}>{sealText}</span>

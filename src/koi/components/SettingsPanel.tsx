@@ -2,10 +2,12 @@ import { useState, type CSSProperties } from 'react';
 import { playSfx } from '../audio';
 import {
   AUTO_LABEL,
+  PERF_LABEL,
   SPEED_LABEL,
   type AutoWait,
   type DisplayMode,
   type KoiSettings,
+  type PerfPreference,
   type TextSpeed,
   type ThemeMode,
 } from '../settings';
@@ -115,6 +117,21 @@ export default function SettingsPanel({ settings, onChange, onClose, onHome }: P
                   onChange={value => onChange({ display: value })}
                 />
                 <p className="koi-settings__desc">手机模式会把画面收进竖屏框；桌面铺满宽屏；自动按屏幕比例切换。</p>
+              </div>
+
+              <div className="koi-settings__group">
+                <p className="koi-settings__group-title">渲染性能档位</p>
+                <Segmented<PerfPreference>
+                  value={settings.perf}
+                  options={[
+                    ['auto', PERF_LABEL.auto],
+                    ['full', PERF_LABEL.full],
+                    ['balanced', PERF_LABEL.balanced],
+                    ['lite', PERF_LABEL.lite],
+                  ]}
+                  onChange={value => onChange({ perf: value })}
+                />
+                <p className="koi-settings__desc">自动按设备选档，均衡减少动效，精简使用静态立绘并关闭粒子。</p>
               </div>
 
               <div className="koi-settings__group koi-settings__group--row">

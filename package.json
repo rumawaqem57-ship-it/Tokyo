@@ -3,6 +3,9 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
   "description": "爱意寄居 · SillyTavern 楼层剧本前端（酒馆助手 iframe · React 单文件构建）",
   "scripts": {
     "build": "node scripts/build.mjs koi",

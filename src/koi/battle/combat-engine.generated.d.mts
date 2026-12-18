@@ -1,2 +1,2 @@
-// The generated runtime and its authoritative source share the V5.0 API declarations.
+// The generated runtime and its authoritative source share the V7.0 API declarations.
 export * from './combat-engine';

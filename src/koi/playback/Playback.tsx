@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SceneLocation, ScriptLine } from '../script/types';
-import { buildAcceptCommissionPrompt, COMMISSIONS, type CommissionItem } from '../game/commissions';
+import {
+  COMMISSIONS, runCommissionDispatch,
+  type CommissionDispatchOptions, type CommissionDispatchResult, type CommissionItem,
+} from '../game/commissions';
 import { HEROINES, canonicalHero, type HeroId } from './characters';
 import { DEFAULT_STAT_DATA, readMvuFloor, useMvuStatData, type MvuSnapshot } from '../game/mvuState';
-import { COMBAT_RULES, ENEMIES, ENEMY_PROFILES, resolveTurn } from '../battle/combat-engine.generated.mjs';
-import type { BattleAction, BattleState, EnemyId } from '../battle/combat-engine.d.ts';
+import { COMBAT_RULES, ENEMIES, ENEMY_PROFILES, chooseEpiphany, createBattleState, resolveTurn } from '../battle/combat-engine.generated.mjs';
+import type { BattleAction, BattleState, EnemyId, EpiphanyBranchId, RegularCardId } from '../battle/combat-engine.d.ts';
 import { battleStateFromStatData, demoStatData, DEMO_LOCATION, DEMO_PARTY, identifyEnemy, makeDemoBattle, readTurn, splitCombatIntent, tacticalPromptForDisplay } from '../battle/skillDeck';
 import { warmBattleSprites } from '../battle/spritePreloader';
 import CombatTopBar from '../components/CombatTopBar';
@@ -34,6 +37,7 @@ import { writeRerollGuard, clearRerollGuard } from '../session';
 import { AUTO_DELAY, SPEED_CPS, SPEED_LABEL, type KoiSettings, type TextSpeed } from '../settings';
 import { ambienceForThemeLabel, moodForPhase, playSfx, setAmbience, setBgmMood, setGenerating, unlockAudio } from '../audio';
 import { isLiteMode } from '../liteMode';
+import { useFullscreen } from '../fullscreen';
 import { imagesFor, themeFor } from './locations';
 
 const SPEED_ORDER: TextSpeed[] = ['instant', 'slow', 'normal', 'fast'];
@@ -48,16 +52,15 @@ function demoImpact(state: BattleState): string[] {
   let broke = false;
   const highlights: string[] = [];
   for (const event of state.events) {
-    if (event.type === 'card' || event.type === 'pursuit' || event.type === 'trinityPursuit' || event.type === 'silkCounter') {
+    if (event.type === 'card' || event.type === 'pursuit' || event.type === 'silkCounter') {
       if (typeof event.damage === 'number') damage += event.damage;
       if (typeof event.shieldDamage === 'number') shields += event.shieldDamage;
     }
     if (event.type === 'frostBurst' && typeof event.damage === 'number') frost += event.damage;
     if (event.type === 'break') broke = true;
     if (event.type === 'mirrorEpiphany') highlights.push(event.heroId + ' · 明镜觉醒');
-    if (event.type === 'sealResonance') {
-      highlights.push(event.mode === 'triple' ? '三印合星 · 2★特技' : '三才协力 · 合击+3灵');
-    }
+    if (event.type === 'breakdownCleared') highlights.push(event.heroId + ' · 解封·仪式减6灵');
+    if (event.type === 'epiphanyChosen') highlights.push(event.heroId + ' · 灵光进化');
   }
   return [
     ...(damage > 0 ? ['−' + damage] : []),
@@ -92,16 +95,17 @@ type LiveTurn = { enemy: string; floor: number; turn: number };
 function demoSummary(state: BattleState): string {
   if (state.status === 'won') return '讨伐完成';
   if (state.status === 'retreated') return '已划裂撤离';
-  if (state.status === 'lost') return '体力耗尽，演练结束';
+  if (state.status === 'lost') return state.events.some(event => event.type === 'mentalCollapse')
+    ? '全员侵蚀崩溃，演练结束' : '体力耗尽，演练结束';
   const changes = state.events.flatMap(event => {
     if (event.type === 'unlockLock') return ['规则锁已破'];
     if (event.type === 'break') return ['已破防'];
     if (event.type === 'frostBurst') return ['寒霜引爆 ' + event.damage + '伤'];
     if (event.type === 'synergy') return ['双人协力 +' + event.mp + '灵'];
-    if (event.type === 'sealResonance') {
-      return [event.mode === 'triple' ? '三印合星凝成2★特技' : `三才协力(${event.partnerId}合击+3灵)`];
-    }
-    if (event.type === 'erosionStrain') return [event.heroId + '侵蚀临界·生出蚀牌'];
+    if (event.type === 'breakdown') return [event.heroId + '侵蚀崩溃'];
+    if (event.type === 'breakdownCleared') return [event.heroId + '解封·真名仪式减6灵'];
+    if (event.type === 'epiphanyOffered') return [event.heroId + '触发灵光一闪'];
+    if (event.type === 'epiphanyChosen') return [event.heroId + '灵光进化'];
     if (event.type === 'mirrorEpiphany') return [event.heroId + '明镜觉醒·招牌2★'];
     return [];
   });
@@ -194,6 +198,7 @@ export default function Playback({
   const incomingStory = useMemo(() => ({
     storyKey: engine.storyKey, lines: engine.lines, raw: engine.raw, floorId: engine.floorId,
   }), [engine.storyKey, engine.lines, engine.raw, engine.floorId]);
+  const fullscreen = useFullscreen();
   const [story, setStory] = useState(incomingStory);
   const { lines } = story;
   const [index, setIndex] = useState(() => Math.min(Math.max(0, initialIndex), Math.max(0, lines.length - 1)));
@@ -325,11 +330,11 @@ export default function Playback({
       setImpact(null);
       return;
     }
-    if (card) setSelectedHero(card.heroId);
+    if (card?.heroId) setSelectedHero(card.heroId);
     setImpact({ id: ++impactId.current, labels, card });
     impactTimer.current = window.setTimeout(() => setImpact(null), COMBAT_IMPACT_MS);
     if (card?.isCorrupted) {
-      triggerPlayerHit(COMBAT_RULES.strainCardHpCost, '浊念反噬', 'self');
+      triggerPlayerHit(COMBAT_RULES.breakdownCardHpCost, '浊念妄执', 'self');
     }
   }, [triggerPlayerHit]);
 
@@ -518,17 +523,23 @@ export default function Playback({
     triggerDemo('enter', undefined, { item, party });
   }
 
-  function dispatchCommission(item: CommissionItem, party: readonly HeroId[], active: boolean) {
-    if (!engine.available) {
-      acceptDemoCommission(item, party);
-      showToast(`已受托「${item.title}」（本地演示）`);
-      return;
-    }
-    if (engine.isGenerating) {
-      showToast('请等待当前楼层生成完成');
-      return;
-    }
-    void engine.send(buildAcceptCommissionPrompt(item, party, active));
+  function dispatchCommission(
+    item: CommissionItem,
+    party: readonly HeroId[],
+    active: boolean,
+    options?: CommissionDispatchOptions,
+  ): Promise<CommissionDispatchResult> {
+    return runCommissionDispatch({
+      available: engine.available,
+      isGenerating: engine.isGenerating,
+      item,
+      party,
+      active,
+      retryGeneration: options?.retryGeneration,
+      acceptDemo: acceptDemoCommission,
+      send: (text, mode) => engine.send(text, mode),
+      notify: showToast,
+    });
   }
 
   function carryPhoneToStory(prompt: string) {
@@ -589,7 +600,8 @@ export default function Playback({
       if (!mvu.canPlan || floor === null || floor !== engine.floors.at(-1)) return false;
       const hit = { floor, enemyId: activeBattle.enemyId, hp: activeBattle.enemyHp, shield: activeBattle.enemyShield };
       pendingHit.current = action.retreat || struck ? null : hit;
-      const sent = await engine.send(prompt, true);
+      const sentRes = await engine.send(prompt, 'structured');
+      const sent = sentRes.ok;
       if (!sent && pendingHit.current === hit) pendingHit.current = null;
       return sent;
     }
@@ -789,15 +801,6 @@ export default function Playback({
     onSettingsChange({ speed: next });
   };
 
-  const toggleFullscreen = () => {
-    try {
-      if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.();
-      else void document.exitFullscreen?.();
-    } catch {
-      showToast('当前环境不支持全屏');
-    }
-  };
-
   const submit = () => {
     const content = draft.trim();
     if (!content) return;
@@ -831,7 +834,11 @@ export default function Playback({
       <div className="koi-play__shade" aria-hidden />
       {renderedCombat && <div className="koi-play__impact-backdrop" ref={impactBackdrop} aria-hidden />}
       {settings.particles && (
-        <AmbientParticles paused={opening || inTransition} density={18} tone={locationPhase === '夜' ? 'cool' : 'warm'} />
+        <AmbientParticles
+          paused={opening || inTransition || historyOpen || inputOpen || settingsOpen || archiveOpen || hunterOpen || chaptersOpen || saveMode !== null}
+          density={18}
+          tone={locationPhase === '夜' ? 'cool' : 'warm'}
+        />
       )}
 
       <header className="koi-play__header">
@@ -888,10 +895,17 @@ export default function Playback({
           showToast('正在重生成…');
           void engine.reroll();
         }}
-        onFullscreen={toggleFullscreen}
+        onFullscreen={() => { void fullscreen.toggle(); }}
+        fullscreenActive={fullscreen.active}
         onSettings={() => setSettingsOpen(true)}
       />
       </header>
+      {fullscreen.active && (fullscreen.mode !== 'native' || boxHidden) && (
+        <button type="button" className="koi-fullscreen-exit" data-testid="koi-fullscreen-exit" onClick={event => {
+          event.stopPropagation();
+          void fullscreen.exit();
+        }}>退出全屏</button>
+      )}
 
       {renderedCombat ? (
         <div className="koi-battle-stage" ref={battleStage} data-shake={impact ? impactSeverity(impact) : undefined}
@@ -905,6 +919,7 @@ export default function Playback({
             <EnemyStage enemy={activeBattle?.enemyId ?? renderedBattle.enemyName} statData={statData} state={activeBattle}
               weakness={renderedBattle.weakness} highThreat={renderedBattle.highThreat} ready={!engine.available || renderedHost.mvu.ready}
               committed={combatAim?.committed ?? null} preview={combatAim?.preview ?? null} targeted={combatAim?.targeted ?? false}
+              aimedSwift={combatAim?.aimedSwift} liveActionCount={combatAim?.liveActionCount}
               impulseKey={impact?.id} />
             {impact && <CombatVfxLayer key={impact.id} impact={impact} backdrop={impactBackdrop.current} />}
             {playerHit && <PlayerHitOverlay key={playerHit.id} hit={playerHit} backdrop={impactBackdrop.current} />}
@@ -926,8 +941,26 @@ export default function Playback({
           onPreview={setCombatAim}
           onHeroFocus={setSelectedHero}
           onCardStrike={showEnemyImpact}
-          onDeckSwap={!engine.available && demoBattle ? (heroId, nextDeck) => {
-            setDemoBattle(prev => prev ? { ...prev, deckByHero: { ...prev.deckByHero, [heroId]: nextDeck } } : prev);
+          onDeckSwap={!engine.available && demoBattle?.turn === 1 ? (heroId, nextDeck, nextFixed) => {
+            setDemoBattle(prev => {
+              if (!prev || prev.turn !== 1) return prev;
+              const fixed = nextFixed && nextDeck.includes(nextFixed)
+                ? nextFixed
+                : prev.fixedCardByHero[heroId] && nextDeck.includes(prev.fixedCardByHero[heroId]!)
+                  ? prev.fixedCardByHero[heroId]!
+                  : nextDeck[0];
+              return createBattleState({
+                ...prev,
+                deckByHero: { ...prev.deckByHero, [heroId]: nextDeck },
+                fixedCardByHero: { ...prev.fixedCardByHero, [heroId]: fixed },
+              });
+            });
+          } : undefined}
+          onChooseEpiphany={!engine.available && demoBattle ? (heroId: HeroId, cardId: RegularCardId, branchId: EpiphanyBranchId) => {
+            setDemoBattle(prev => {
+              if (!prev) return prev;
+              try { return chooseEpiphany(prev, heroId, cardId, branchId); } catch { return prev; }
+            });
           } : undefined}
           blocked={inTransition ? '切屏中…' : demoFinishing ? '演练结算中…' : engine.isGenerating ? '正在生成新楼层…' :
             engine.available && !mvu.checked ? '战局同步中…' :
@@ -962,7 +995,7 @@ export default function Playback({
             <div className="koi-bottom__group">
               <button
                 type="button"
-                className="koi-bar-btn"
+                className="koi-bar-btn is-sm-primary"
                 title="自由输入"
                 onClick={() => {
                   if (!engine.available) {
@@ -974,26 +1007,26 @@ export default function Playback({
               >
                 ✎ 输入
               </button>
-              <button type="button" className="koi-bar-btn" title="保存当前进度（9 个存档位）" onClick={() => setSaveMode('save')}>
+              <button type="button" className="koi-bar-btn is-sm-primary" title="保存当前进度（9 个存档位）" onClick={() => setSaveMode('save')}>
                 存档
               </button>
-              <button type="button" className="koi-bar-btn" title="读取已保存的进度（9 个存档位）" onClick={() => setSaveMode('load')}>
+              <button type="button" className="koi-bar-btn is-sm-secondary" title="读取已保存的进度（9 个存档位）" onClick={() => setSaveMode('load')}>
                 读档
               </button>
-              <button type="button" className="koi-bar-btn" onClick={() => setHistoryOpen(true)}>
+              <button type="button" className="koi-bar-btn is-sm-primary" onClick={() => setHistoryOpen(true)}>
                 历史
               </button>
-              <button type="button" className="koi-bar-btn" onClick={back} disabled={index === 0}>
+              <button type="button" className="koi-bar-btn is-sm-secondary" onClick={back} disabled={index === 0}>
                 上一句
               </button>
               <button
                 type="button"
-                className={`koi-bar-btn ${auto ? 'is-active' : ''}`}
+                className={`koi-bar-btn is-sm-primary ${auto ? 'is-active' : ''}`}
                 onClick={() => setAuto(value => !value)}
               >
                 自动
               </button>
-              <button type="button" className="koi-bar-btn" onClick={cycleSpeed} title="切换打字速度">
+              <button type="button" className="koi-bar-btn is-sm-secondary" onClick={cycleSpeed} title="切换打字速度">
                 语速·{SPEED_LABEL[settings.speed]}
               </button>
             </div>
@@ -1006,7 +1039,7 @@ export default function Playback({
               )}
               <button
                 type="button"
-                className="koi-bar-btn"
+                className="koi-bar-btn is-sm-secondary"
                 title="上一楼层"
                 onClick={engine.prevFloor}
                 disabled={!engine.available || engine.floors.length === 0}
@@ -1015,7 +1048,7 @@ export default function Playback({
               </button>
               <button
                 type="button"
-                className="koi-bar-btn"
+                className="koi-bar-btn is-sm-secondary"
                 title="下一楼层"
                 onClick={engine.nextFloor}
                 disabled={!engine.available || engine.floors.length === 0}
@@ -1024,12 +1057,23 @@ export default function Playback({
               </button>
               <button
                 type="button"
-                className="koi-bar-btn"
+                className="koi-bar-btn is-sm-secondary"
                 aria-label="隐藏对话框"
                 onClick={() => setBoxHidden(true)}
               >
                 隐藏框
               </button>
+              <details className="koi-bottom__more">
+                <summary className="koi-bar-btn" aria-label="更多操作">更多 ⋯</summary>
+                <div className="koi-bottom__more-pop">
+                  <button type="button" onClick={e => { (e.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open'); setSaveMode('load'); }}>读档</button>
+                  <button type="button" disabled={index === 0} onClick={e => { (e.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open'); back(); }}>上一句</button>
+                  <button type="button" onClick={cycleSpeed}>语速·{SPEED_LABEL[settings.speed]}</button>
+                  <button type="button" disabled={!engine.available || engine.floors.length === 0} onClick={engine.prevFloor}>上层</button>
+                  <button type="button" disabled={!engine.available || engine.floors.length === 0} onClick={engine.nextFloor}>下层</button>
+                  <button type="button" onClick={e => { (e.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open'); setBoxHidden(true); }}>隐藏框</button>
+                </div>
+              </details>
             </div>
           </div>
         </div>

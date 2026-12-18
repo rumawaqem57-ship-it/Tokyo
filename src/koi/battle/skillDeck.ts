@@ -1,11 +1,11 @@
 import {
-  AWAKENED_CARD_BY_HERO, CARD_META, COMBAT_RULES as R, ENEMIES, ENEMY_PROFILES, ENGRAVINGS, SEAL_LABELS,
+  AWAKENED_CARD_BY_HERO, CARD_META, COMBAT_RULES as R, ENEMIES, ENEMY_PROFILES, ENGRAVINGS, TACTIC_CARDS,
   createBattleState, formatCompactCombatTag, getAvailableCards, getEnemyIntent,
-  previewCardEffect, previewTurnOutcome, resolveEnemyIdByName,
+  previewCardEffect, previewTurnOutcome, resolveEnemyIdByName, restoreCompactDeck,
 } from './combat-engine.generated.mjs';
 import type {
   BattleAction, BattleCard, BattleState, CardAvailabilityOptions, CardChoice, CardId, CardPreview,
-  CardPreviewOptions, EnemyId, EngravingId, FusionCardId, HeroId, RegularCardId, SealType,
+  CardPreviewOptions, EnemyId, EngravingId, EpiphanyBranchId, HeroId, RegularCardId,
 } from './combat-engine.d.ts';
 import type { StatData } from '../game/mvuState.ts';
 import { canonicalHero } from '../playback/characters.ts';
@@ -25,20 +25,24 @@ export const DEMO_LOCK_CLUES = '已找到邮筒下的铁皮信盒、未寄出的
 
 const COMBAT_TAG = /^(?:福运|丝线|易伤(?:×\d+)?|蓄力|破防待回盾|破防\d+轮后回满盾|寒霜\s*[×xX*]\s*\d+|冻结|冻裂待引爆|影壳×\d+|花雾|凋萎|释放被打断|拟态回盾|拟态侵蚀|镜记回盾|镜记侵蚀|(?:封妖铁索|引浊钉桩)×\d+|封牌 \w+|二阶段)$/;
 const HERO_COMBAT_TAG = /^(.*?)\s*(明镜已用|逼近临界|蚀化|灵光(?::\w+)?)$/;
-const SEAL_TAG = /^灵印 ([破守秘]{1,2})$/;
-const FUSION_TAG = /^合星 (.+?):(starBreak|starGuard|starArcane)$/;
-const SEAL_BY_LABEL = new Map<string, SealType>(Object.entries(SEAL_LABELS).map(([seal, label]) => [label, seal as SealType]));
+const LEGACY_TAG = /^(?:灵印 [破守秘]{1,2}|合星 .+?:\w+)$/;
+const ENEMY_ACTION_TAG = /^敌动 (\d)\/(\d)$/;
+const BREAKDOWN_TAG = /^崩溃 (.+?)\(剩([12])\)$/;
+const EPIPHANY_TAG = /^灵光 ([^:]+):(swift|power|guard)$/;
+const DECK_TAG = /^牌序 ([\w-]{1,8192})$/;
+const TACTIC_TAG = /^策令 (.+)$/;
 
 export function splitCombatIntent(value: string): { intent: string; tags: string[] } {
   const match = /(?:^|[\s|｜;；])态\s*[:：]\s*/.exec(value);
   if (!match) return { intent: value.trim(), tags: [] };
   const tags = value.slice(match.index + match[0].length).split(/[、，,；;｜|\n]+/)
     .map(tag => tag.trim()).filter(tag => {
-      const heroine = HERO_COMBAT_TAG.exec(tag)?.[1] ?? FUSION_TAG.exec(tag)?.[1];
-      return COMBAT_TAG.test(tag) || SEAL_TAG.test(tag) || Boolean(heroine && canonicalHero(heroine));
+      const heroine = HERO_COMBAT_TAG.exec(tag)?.[1];
+      return [COMBAT_TAG, LEGACY_TAG, ENEMY_ACTION_TAG, BREAKDOWN_TAG, EPIPHANY_TAG, DECK_TAG, TACTIC_TAG]
+        .some(pattern => pattern.test(tag)) || Boolean(heroine && canonicalHero(heroine));
     });
   return { intent: value.slice(0, match.index).replace(/[\s|｜;；]+$/, '').trim(),
-    tags: tags.filter((tag, index) => FUSION_TAG.test(tag) || tags.indexOf(tag) === index) };
+    tags: [...new Set(tags)] };
 }
 
 const CHINESE_DIGITS = '零一二三四五六七八九';
@@ -63,18 +67,41 @@ export function readEngraving(weapon: string): EngravingId | null {
   return equipped && Object.hasOwn(ENGRAVINGS, equipped) ? equipped as EngravingId : null;
 }
 
-function applyCompactTags(state: BattleState, tags: readonly string[]): void {
+export function applyCompactTags(state: BattleState, tags: readonly string[]): void {
+  const serialized = tags.map(tag => DECK_TAG.exec(tag)?.[1]).find(Boolean);
+  if (serialized && restoreCompactDeck(state, serialized)) return;
   for (const tag of tags) {
-    const seals = SEAL_TAG.exec(tag)?.[1];
-    if (seals) {
-      state.sealTrack = Array.from(seals, label => SEAL_BY_LABEL.get(label)!);
+    const count = ENEMY_ACTION_TAG.exec(tag);
+    if (count && Number(count[2]) === state.enemyActionMax) {
+      state.enemyActionCount = Math.max(1, Math.min(state.enemyActionMax, Number(count[1])));
       continue;
     }
-    const fusion = FUSION_TAG.exec(tag);
-    if (fusion) {
-      const heroId = canonicalHero(fusion[1]);
-      if (heroId && state.party.includes(heroId)) {
-        state.fusedCards = [...state.fusedCards, { heroId, cardId: fusion[2] as FusionCardId }].slice(-2);
+    const breakdown = BREAKDOWN_TAG.exec(tag);
+    if (breakdown) {
+      const hero = canonicalHero(breakdown[1]);
+      if (hero && state.breakdownByHero[hero]) state.breakdownByHero[hero]!.remaining = Number(breakdown[2]);
+      continue;
+    }
+    const epiphany = EPIPHANY_TAG.exec(tag);
+    if (epiphany) {
+      const card = Object.values(CARD_META).find(meta => meta.kind === 'normal' && meta.heroId &&
+        (meta.cardId === epiphany[1] || meta.name === epiphany[1]) &&
+        state.deckByHero[meta.heroId]?.includes(meta.cardId as RegularCardId));
+      if (card?.heroId) {
+        state.epiphanyByCard[card.cardId as RegularCardId] = epiphany[2] as EpiphanyBranchId;
+        state.epiphanyChosenByHero[card.heroId] = true;
+      }
+      continue;
+    }
+    const tactics = TACTIC_TAG.exec(tag);
+    if (tactics) {
+      for (const name of tactics[1].split('/')) {
+        const id = Object.entries(TACTIC_CARDS).find(([, card]) => card.name === name)?.[0];
+        const index = state.drawPile.findIndex(card => card.cardId === id);
+        if (index < 0) continue;
+        const evicted = state.hand.findIndex(card => !card.corrupted && card.heroId !== null);
+        if (state.hand.length < R.handLimit) state.hand.push(state.drawPile.splice(index, 1)[0]);
+        else if (evicted >= 0) [state.hand[evicted], state.drawPile[index]] = [state.drawPile[index], state.hand[evicted]];
       }
       continue;
     }
@@ -87,7 +114,7 @@ function applyCompactTags(state: BattleState, tags: readonly string[]): void {
     else if (tag === '破防待回盾') state.shieldReturnTurn = state.turn + 1;
     else if (tag === '花雾' && state.ruleLockActive) state.flowerMist = true;
     else if (tag === '凋萎' && state.enemyId === 'flower' && !state.ruleLockActive) state.withered = true;
-    else if (tag === '释放被打断' && state.turn > 1) state.stunnedUntil = state.turn - 1;
+    else if (tag === '释放被打断') state.platformReleaseInterrupted = true;
     else if (tag === '拟态回盾') state.mimicTag = 'shield';
     else if (tag === '拟态侵蚀') state.mimicTag = 'erosion';
     else if (tag === '镜记回盾') state.lastHighCostTag = 'shield';
@@ -108,7 +135,7 @@ function applyCompactTags(state: BattleState, tags: readonly string[]): void {
       const locked = /^封牌 (\w+)$/.exec(tag)?.[1];
       if (locked && Object.hasOwn(CARD_META, locked)) {
         const meta = CARD_META[locked as CardId];
-        if (meta.kind === 'normal' && state.party.includes(meta.heroId)) state.deviceLockedCard = locked as RegularCardId;
+        if (meta.kind === 'normal' && meta.heroId && state.party.includes(meta.heroId)) state.deviceLockedCard = locked as RegularCardId;
       }
       const refill = /^破防(\d+)轮后回满盾$/.exec(tag);
       if (refill) state.shieldReturnTurn = state.turn + Number(refill[1]);
@@ -117,13 +144,11 @@ function applyCompactTags(state: BattleState, tags: readonly string[]): void {
       if (heroTag && hero && state.party.includes(hero)) {
         const [effect, cardId] = heroTag[2].split(':');
         if (effect === '明镜已用') state.mirrorUsedByHero[hero] = true;
-        if (effect === '蚀化' && !state.awakenedCardByHero[hero]) state.strainedByHero[hero] = true;
         if (effect === '灵光') {
           const id = cardId ?? AWAKENED_CARD_BY_HERO[hero];
           const meta = Object.hasOwn(CARD_META, id) ? CARD_META[id as CardId] : undefined;
           if (meta?.kind === 'normal' && meta.heroId === hero) {
             state.awakenedCardByHero[hero] = id as RegularCardId;
-            state.strainedByHero[hero] = false;
           }
         }
       }
@@ -140,17 +165,23 @@ export function battleStateFromStatData(data: StatData, trackedTurn?: number): B
   const party = [...battle.在场搭档];
   const hunter = data.守境者;
   const lock = data.世界.当前委托.规则锁状态;
+  const { intent, tags } = splitCombatIntent(battle.下回合意图);
+  const actualErosion = Object.fromEntries(party.map(id => [id, data.女主[id].侵蚀度]));
+  const taggedBreakdown = new Set(tags.map(tag => BREAKDOWN_TAG.exec(tag)?.[1]).filter(Boolean));
   const state = createBattleState({
     party, enemyId, hp: hunter.体力, mp: hunter.灵力,
     ruleLockActive: ENEMIES[enemyId].ruleLock && lock !== '已勘破' && lock !== '无需破锁',
     favorByHero: Object.fromEntries(party.map(id => [id, data.女主[id].好感度])),
-    erosionByHero: Object.fromEntries(party.map(id => [id, data.女主[id].侵蚀度])),
+    erosionByHero: Object.fromEntries(party.map(id => [id, taggedBreakdown.has(id) ?
+      Math.max(R.erosionWarning, actualErosion[id]) : actualErosion[id]])),
     engraving: readEngraving(hunter.守境武装),
     charmCount: hunter.战利品与灵材['守境旧护符']?.数量 ?? 0,
   });
-  const { intent, tags } = splitCombatIntent(battle.下回合意图);
   const intentIndex = ENEMIES[enemyId].intents.findIndex(entry => intent.includes(entry.name));
   state.turn = readTurn(intent) ?? trackedTurn ?? (intentIndex >= 0 ? intentIndex + 1 : 1);
+  state.enemyIntentIndex = intentIndex >= 0 ? intentIndex : (state.turn - 1) % ENEMIES[enemyId].intents.length;
+  state.erosionByHero = { ...state.erosionByHero, ...actualErosion };
+  if (tags.some(tag => DECK_TAG.test(tag))) state.hp = hunter.体力;
   // 楼层灵力已经结算，保留合法的 0，不再套用引擎新开战时的提振。
   state.mp = Math.max(0, Math.min(R.maxMp, hunter.灵力));
   state.mpFloorApplied = false;
@@ -162,6 +193,7 @@ export function battleStateFromStatData(data: StatData, trackedTurn?: number): B
   if (state.enemyHp === 0 && state.enemyMaxHp > 0 && state.hp > 0) state.status = 'won';
   if (enemyId === 'high' && state.enemyMaxHp > 0 && state.enemyHp <= state.enemyMaxHp * R.phaseTwoHpFraction) state.phase = 2;
   applyCompactTags(state, tags);
+  state.hp = Math.max(0, Math.min(state.hpCap, state.hp));
   return state;
 }
 
@@ -170,18 +202,19 @@ export function availableCards(state: BattleState, options?: CardAvailabilityOpt
 }
 
 export function cardKey(card: BattleCard): string {
-  return [card.heroId, card.cardId, card.stars ?? (card.kind === 'ritual' ? '仪式' : '临时')].join('/');
+  return card.uid;
 }
 
 const ERRORS: Readonly<Record<string, string>> = {
   'Battle is already over': '战斗已经结束',
-  'Use at most four action slots': '每轮最多打出四张牌',
+  'Use at most six action slots': '每轮最多打出六张牌',
   'Retreat is a standalone action': '划裂撤退须单独执行',
   'Not enough MP to retreat': '灵力不足，划裂撤退需要 12 灵',
-  'Catalyze requires a filled slot': '催化需要打出一张 1★ 牌',
-  'Catalyze requires a 1-star card': '催化合星只适用于 1★ 牌',
+  'Unknown tuning action': '该守境律调已停用',
   'Tuning requires a present heroine': '守境律调需要选择在场搭档',
-  'The same card name may only be used once per turn': '同轮同名牌限用一张',
+  'No free swap for this card': '这张牌当前不能免费换出',
+  'No replacement card available': '牌堆里没有可用于交换的牌',
+  'No matching epiphany choice': '这张牌当前没有可选的灵光分支',
   'Not enough MP to play the turn': '灵力不足，无法按顺序打出这些牌',
 };
 
@@ -193,9 +226,7 @@ function describePlanError(message: string | null) {
 
 export function tacticalPromptForDisplay(prompt: string): string {
   return prompt.split('\n')
-    .filter(line => !/^【本回合战术排轴】|^- (?:槽[1-4]|第 [1-4] 张)：空$|^请按 V[456]\./.test(line))
-    .map(line => line.replace(/^- 槽([1-4])/, '- 第 $1 张')
-      .replace('牌槽外应急', '应急行动'))
+    .filter(line => !/^【.*本回合战术排轴】|^- 第 \d+ 张：空$|^按 V7\.0|^请按 V[456]\.|^- 下轮战局|^更新楼层/.test(line))
     .join('\n');
 }
 

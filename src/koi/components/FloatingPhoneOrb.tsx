@@ -122,9 +122,12 @@ export default function FloatingPhoneOrb({
   const [viewport, setViewport] = useState<ViewportSize>(() => readViewport());
   const [orbPos, setOrbPos] = useState<OrbPosition>(() => {
     const vp = readViewport();
+    const sheet = vp.width <= 600 || vp.height <= 560;
+    const sz = sheet ? 48 : ORB_SIZE;
     const stored = storageKey ? readStoredOrbPosition(storageKey) : null;
-    if (stored) return clampOrbPosition(stored, vp, ORB_SIZE);
-    return resolveInitialOrbPosition(vp, initialPosition, ORB_SIZE);
+    if (stored) return clampOrbPosition(stored, vp, sz);
+    const fallbackInit = sheet && !initialPosition ? { right: 12, bottom: vp.height <= 560 ? 148 : 196 } : initialPosition;
+    return resolveInitialOrbPosition(vp, fallbackInit, sz);
   });
 
   const isControlled = controlledExpanded !== undefined;
@@ -178,12 +181,16 @@ export default function FloatingPhoneOrb({
     return () => window.clearInterval(id);
   }, [isExpanded]);
 
+  const isSheetMode = viewport.width <= 600 || viewport.height <= 560;
+  const activeOrbSize = isSheetMode ? 48 : ORB_SIZE;
+
   // 监听视口尺寸变化，实时钳制悬浮球位置（面板矩形同步派生）
   useEffect(() => {
     const syncViewport = () => {
       const next = readViewport();
+      const sz = next.width <= 600 || next.height <= 560 ? 48 : ORB_SIZE;
       setViewport(next);
-      setOrbPos(prev => clampOrbPosition(prev, next, ORB_SIZE));
+      setOrbPos(prev => clampOrbPosition(prev, next, sz));
     };
     window.addEventListener('resize', syncViewport);
     window.visualViewport?.addEventListener('resize', syncViewport);
@@ -196,8 +203,9 @@ export default function FloatingPhoneOrb({
   const resetPosition = useCallback(() => {
     if (storageKey) clearStoredOrbPosition(storageKey);
     const vp = readViewport();
+    const sz = vp.width <= 600 || vp.height <= 560 ? 48 : ORB_SIZE;
     setViewport(vp);
-    setOrbPos(resolveInitialOrbPosition(vp, initialPosition, ORB_SIZE));
+    setOrbPos(resolveInitialOrbPosition(vp, initialPosition, sz));
   }, [initialPosition, storageKey]);
 
   useEffect(() => {
@@ -328,7 +336,7 @@ export default function FloatingPhoneOrb({
     const next = clampOrbPosition(
       { x: session.startOrbX + dx, y: session.startOrbY + dy },
       readViewport(),
-      ORB_SIZE,
+      activeOrbSize,
     );
     orbPosRef.current = next;
     setOrbPos(next);
@@ -364,37 +372,48 @@ export default function FloatingPhoneOrb({
     }
   };
 
-  const panelRect: PanelRect = computeExpandedPanelRect(orbPos, viewport, {
-    width: panelWidth,
-    height: panelHeight,
-    orbSize: ORB_SIZE,
-  });
+  const panelRect: PanelRect = isSheetMode
+    ? { left: 0, top: 0, width: viewport.width, height: viewport.height }
+    : computeExpandedPanelRect(orbPos, viewport, {
+        width: panelWidth,
+        height: panelHeight,
+        orbSize: activeOrbSize,
+      });
 
-  const shellStyle: CSSProperties = morphToPanel
+  const shellStyle: CSSProperties = isSheetMode
     ? {
-        left: `${panelRect.left}px`,
-        top: `${panelRect.top}px`,
-        width: `${panelRect.width}px`,
-        height: `${panelRect.height}px`,
-        borderRadius: `${PANEL_RADIUS}px`,
+        left: '0px',
+        top: '0px',
+        width: '100%',
+        height: '100%',
+        borderRadius: '0px',
       }
-    : {
-        left: `${orbPos.x}px`,
-        top: `${orbPos.y}px`,
-        width: `${ORB_SIZE}px`,
-        height: `${ORB_SIZE}px`,
-        borderRadius: `${ORB_SIZE / 2}px`,
-      };
+    : morphToPanel
+      ? {
+          left: `${panelRect.left}px`,
+          top: `${panelRect.top}px`,
+          width: `${panelRect.width}px`,
+          height: `${panelRect.height}px`,
+          borderRadius: `${PANEL_RADIUS}px`,
+        }
+      : {
+          left: `${orbPos.x}px`,
+          top: `${orbPos.y}px`,
+          width: `${activeOrbSize}px`,
+          height: `${activeOrbSize}px`,
+          borderRadius: `${activeOrbSize / 2}px`,
+        };
 
   const orbStyle: CSSProperties = {
     left: `${orbPos.x}px`,
     top: `${orbPos.y}px`,
-    width: `${ORB_SIZE}px`,
-    height: `${ORB_SIZE}px`,
+    width: `${activeOrbSize}px`,
+    height: `${activeOrbSize}px`,
   };
 
   const rootClasses = [
     'koi-phone-root',
+    isSheetMode ? 'is-sheet-mode' : '',
     reduceMotion ? 'st-reduce-motion' : '',
     className,
   ]

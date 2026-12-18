@@ -1,5 +1,4 @@
-@import "tailwindcss" source(none);
-@source "../";
+/* 纯语义样式表（零 Tailwind 冗余工具类扫描） */
 
 /* ============================================================================
  * 现代构成主义 × 现代热门 Galgame 视觉系统（单源语义令牌）
@@ -165,9 +164,23 @@ body {
 
 button,
 input,
+select,
 textarea {
   font: inherit;
   color: inherit;
+}
+
+h1, h2, h3, h4, p, ul, ol, pre, figure {
+  margin: 0;
+}
+
+ul, ol {
+  padding: 0;
+  list-style: none;
+}
+
+img, svg, canvas {
+  display: block;
 }
 
 button {
@@ -2171,6 +2184,9 @@ textarea:focus-visible,
   word-break: break-word;
 }
 
+.koi-modal.koi-input { padding-bottom: calc(clamp(12px, 3vw, 28px) + var(--vv-bottom, 0px)); }
+.koi-input__body { overflow: auto; }
+
 .koi-input__panel {
   width: min(620px, 100%);
 }
@@ -2885,14 +2901,14 @@ textarea:focus-visible,
 /* ============================================================================
  * 10. 桌面端手机框模式（data-display-mode="mobile"）与紧凑移动布局（data-mobile="true"）
  * ============================================================================ */
-@media (min-width: 769px) {
-  :root[data-display-mode="mobile"] body {
+@media (width > 768px) {
+  :root[data-display-mode="mobile"]:not([data-fullscreen]:not([data-fullscreen=""])) body {
     display: grid;
     place-items: center;
     background: #07090d;
   }
 
-  :root[data-display-mode="mobile"] #root {
+  :root[data-display-mode="mobile"]:not([data-fullscreen]:not([data-fullscreen=""])) #root {
     position: relative;
     inset: auto;
     width: min(430px, 100vw);
@@ -2900,6 +2916,22 @@ textarea:focus-visible,
     border: 1px solid rgba(255, 255, 255, 0.16);
     box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
   }
+}
+
+:root[data-fullscreen]:not([data-fullscreen=""]) #root { height: 100dvh; }
+
+.koi-fullscreen-exit {
+  position: absolute;
+  z-index: 49;
+  top: 50%;
+  left: max(8px, env(safe-area-inset-left));
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--koi-stage-line);
+  border-radius: 999px;
+  background: var(--koi-stage-bg);
+  color: var(--koi-stage-text);
+  font-size: 12px;
 }
 
 :root[data-mobile="true"] .koi-galop__bar {
@@ -2913,181 +2945,6 @@ textarea:focus-visible,
 
 :root[data-mobile="true"] .koi-galop__place {
   font-size: 30px;
-}
-
-:root[data-mobile="true"] .koi-title__menu {
-  top: auto;
-  bottom: 64px;
-  left: 16px;
-  right: 16px;
-  width: auto;
-  transform: none;
-  gap: 8px;
-}
-
-:root[data-mobile="true"] .koi-menu__item {
-  min-height: 48px;
-  padding: 11px 16px;
-}
-
-:root[data-mobile="true"] .koi-menu__item.is-primary {
-  transform: translateX(6px);
-}
-
-:root[data-mobile="true"] .koi-play__loc {
-  top: 12px;
-  left: 12px;
-  padding: 5px 10px 5px 8px;
-  font-size: 12px;
-}
-
-:root[data-mobile="true"] .koi-nav {
-  top: 12px;
-  right: 12px;
-}
-
-:root[data-mobile="true"] .koi-nav__btn {
-  width: 34px;
-  height: 36px;
-}
-:root[data-mobile="true"] .koi-nav__btn.koi-nav__hunter {
-  width: auto;
-  padding-inline: 7px;
-  font-size: 11px;
-}
-
-:root[data-mobile="true"] .koi-nav__toggle {
-  width: 34px;
-  height: 38px;
-}
-
-:root[data-mobile="true"] .koi-nav__btn svg,
-:root[data-mobile="true"] .koi-nav__toggle svg {
-  width: 17px;
-  height: 17px;
-}
-
-:root[data-mobile="true"] .koi-nav__btn[data-tip]::after {
-  display: none;
-}
-
-:root[data-mobile="true"] .koi-stage {
-  inset: 58px 12px 270px;
-}
-
-:root[data-mobile="true"] .koi-choices {
-  right: 12px;
-  left: 12px;
-  bottom: 282px;
-  width: auto;
-}
-
-:root[data-mobile="true"] .koi-bottom {
-  right: 10px;
-  bottom: 10px;
-  left: 10px;
-}
-
-:root[data-mobile="true"] .koi-dialog__body {
-  min-height: 88px;
-  max-height: 138px;
-  padding: 13px 16px;
-}
-
-:root[data-mobile="true"] .koi-dialog__text {
-  font-size: 15px;
-  line-height: 1.68;
-}
-
-/* 手机端底栏：5×2 等宽构成主义网格，10 个功能键全部一屏直出，零裁切零隐藏横滑 */
-:root[data-mobile="true"] .koi-bottom__bar {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 1px;
-  min-height: 0;
-  padding: 0;
-  overflow: visible;
-  background: rgba(255, 255, 255, 0.09);
-}
-
-:root[data-mobile="true"] .koi-bottom__group {
-  display: contents;
-}
-
-:root[data-mobile="true"] .koi-bar-btn {
-  min-width: 0;
-  min-height: 36px;
-  padding: 4px 2px;
-  background: var(--koi-stage-bar);
-  font-size: 12px;
-  letter-spacing: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-:root[data-mobile="true"] .koi-bar-btn::after {
-  right: 4px;
-  left: 4px;
-}
-
-:root[data-mobile="true"] .koi-bar-btn:hover:not(:disabled),
-:root[data-mobile="true"] .koi-bar-btn:focus-visible:not(:disabled) {
-  background: rgba(255, 255, 255, 0.14);
-}
-
-:root[data-mobile="true"] .koi-bar-btn.is-active {
-  background: var(--koi-accent);
-  color: var(--koi-accent-ink);
-}
-
-:root[data-mobile="true"] .koi-bar-btn.is-live {
-  grid-column: 1 / -1;
-  min-height: 32px;
-}
-
-@media (max-width: 360px) {
-  :root[data-mobile="true"] .koi-bar-btn {
-    font-size: 11px;
-  }
-}
-
-:root[data-mobile="true"] .koi-savepanel__grid {
-  grid-template-columns: 1fr;
-}
-
-:root[data-mobile="true"] .koi-arc__body {
-  grid-template-columns: 1fr;
-  grid-template-rows: auto minmax(0, 1fr);
-}
-
-:root[data-mobile="true"] .koi-arc__roster {
-  border-right: 0;
-  border-bottom: 1px solid var(--koi-panel-line);
-  padding: 8px 12px;
-}
-
-:root[data-mobile="true"] .koi-arc__list {
-  flex-direction: row;
-  overflow-x: auto;
-}
-
-:root[data-mobile="true"] .koi-arc__item {
-  width: auto;
-  flex-shrink: 0;
-  padding: 7px 10px;
-}
-
-:root[data-mobile="true"] .koi-arc__art {
-  display: none;
-}
-
-:root[data-mobile="true"] .koi-arc__info {
-  padding: 16px;
-}
-
-:root[data-mobile="true"] .koi-panel__foot {
-  flex-wrap: wrap;
 }
 
 /* 矮视口兜底（SillyTavern iframe 高度受限时） */
@@ -3555,7 +3412,8 @@ textarea:focus-visible,
 .koi-portrait[data-state="ready"] img,
 .koi-portrait[data-state="ready"] .koi-l2d__canvas,
 .koi-portrait .koi-l2d__canvas[data-ready="true"] { opacity: 1; }
-.koi-portrait .koi-l2d__fallback {
+.koi-portrait .koi-l2d__fallback,
+.koi-l2d__css-breathe {
   transform-origin: center 88%;
   animation: koi-l2d-breathe 5.6s ease-in-out infinite;
 }
@@ -4406,48 +4264,267 @@ textarea:focus-visible,
   gap: 4px 14px;
   padding-top: 3px;
 }
-.koi-seal-rail {
+/* V7.0 构筑战法：敌动计数、常驻秘技、免费换牌、守境策令、灵光三选一与崩溃锁血 */
+.koi-enemy__clock {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 2px 8px 2px 6px;
+  border: 1px solid #f0c97580;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #2b1e14ee, #18131dee);
+  color: #ffe7b2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.koi-enemy__clock b { font: 850 15px/1 var(--font-serif); color: #ffd978; }
+.koi-enemy__clock small { font-size: 10px; color: #e2ccb5; }
+.koi-enemy__clock[data-urgent="true"] {
+  border-color: #ff6b6b;
+  background: linear-gradient(135deg, #521720f0, #23111af0);
+  box-shadow: 0 0 10px #f0485066;
+}
+.koi-enemy__clock[data-urgent="true"] b, .koi-enemy__clock[data-urgent="true"] small { color: #ffd6d6; }
+.koi-enemy__clock[data-swift="true"] {
+  border-color: #5ce6d0;
+  background: linear-gradient(135deg, #103238f0, #121c28f0);
+}
+.koi-enemy__clock[data-swift="true"] b, .koi-enemy__clock[data-swift="true"] small { color: #a7fff0; }
+.koi-enemy__clock[data-break="true"] { border-color: #8ce99a; background: #143222f0; }
+.koi-enemy__clock[data-break="true"] small { color: #c7f9cc; }
+.koi-party-strip__cap-lock { margin-left: 4px; font-style: normal; font-size: 10px; color: #e599f7; }
+.koi-party-strip__hp-lock {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(-45deg, #6b21a8cc 0 4px, #3b0764cc 4px 8px);
+  border-left: 1px solid #e879f9;
+}
+.koi-party-strip__member[data-breakdown="true"] .koi-party-strip__avatar {
+  border-color: #d946ef;
+  box-shadow: 0 0 10px #c026d380;
+}
+.koi-party-strip__status-tag {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #fff;
+  background: #9333eaeb;
+  z-index: 2;
+}
+.koi-party-strip__status-tag[data-tone="ritual"] { background: #b45309eb; color: #fef3c7; }
+.koi-tactics__shield-pill {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 7px;
+  border: 1px solid #7dd3fc88;
+  border-radius: 10px;
+  background: #0c2a3eeb;
+  color: #bae6fd;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.koi-tactics__chip--swap { border-color: #5eead488; color: #99f6e4; }
+.koi-tactics__chip--swap[data-selected="true"] { background: #115e59; color: #f0fdfa; border-color: #5eead4; }
+.koi-hero-switcher__count { font-size: 10px; color: #d6c4b0; opacity: .9; }
+.koi-hero-switcher__tactic-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid #f59e0b88;
+  border-radius: 12px;
+  background: #3a260de0;
+  color: #fde68a;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.koi-clock-rail {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 2px 9px 2px 6px;
-  border: 1px solid #d9b28240;
+  padding: 2px 9px 2px 7px;
+  border: 1px solid #d9b28244;
   border-radius: 16px;
   background: #17121dc8;
-  box-shadow: inset 0 1px 0 #ffffff14;
-  transition: border-color 180ms ease, box-shadow 180ms ease;
 }
-.koi-seal-rail[data-resonance="triple"] {
-  border-color: #ffd87a;
-  background: linear-gradient(90deg, #352414eb, #241926eb);
-  box-shadow: 0 0 12px #f6c45966;
+.koi-clock-rail[data-urgent="true"] { border-color: #ff6b6b99; background: #2f141be0; }
+.koi-clock-rail[data-swift="true"] { border-color: #5eead499; background: #102a30e0; }
+.koi-clock-rail__pips { display: inline-flex; align-items: center; gap: 4px; }
+.koi-clock-pip {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid #d4b48c66;
+  background: #28202c;
+  transition: transform 140ms ease, background-color 140ms ease;
 }
-.koi-seal-rail[data-resonance="trinity"] {
-  border-color: #7ee8d8;
-  background: linear-gradient(90deg, #132c33eb, #231a29eb);
-  box-shadow: 0 0 12px #67d8d059;
+.koi-clock-pip[data-state="full"] { background: #f0bd55; border-color: #ffe5a3; }
+.koi-clock-pip[data-state="drop"] { background: #ff5c66; border-color: #ffd1d4; transform: scale(1.18); }
+.koi-clock-rail__hint { color: #e2ccb5; font-size: 10px; line-height: 1; white-space: nowrap; }
+.koi-clock-rail[data-swift="true"] .koi-clock-rail__hint { color: #99f6e4; font-weight: 700; }
+.koi-clock-rail[data-urgent="true"] .koi-clock-rail__hint { color: #ffc9c9; font-weight: 700; }
+.koi-skill[data-fixed="true"] { box-shadow: 0 0 0 1.5px #f5c451aa, 0 8px 18px #00000080; }
+.koi-skill[data-kind="tactic"] { box-shadow: 0 0 0 1.5px #f59e0bcc, 0 8px 18px #00000080; }
+.koi-skill[data-spark="true"] { box-shadow: 0 0 0 1.5px #fde047cc, 0 0 14px #facc1544; }
+.koi-skill[data-swappable="true"] {
+  outline: 2px dashed #5eead4;
+  outline-offset: 2px;
+  transform: translateY(-4px);
 }
-.koi-seal-rail__gems { display: inline-flex; align-items: center; gap: 4px; }
-.koi-seal-gem {
+.koi-skill__swap-banner {
+  position: absolute;
+  inset: auto 6px 50% 6px;
+  z-index: 6;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: #0f766ee8;
+  color: #f0fdfa;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+}
+.koi-skill__swift, .koi-skill__spark {
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.koi-skill__swift { background: #0f3d44e6; color: #99f6e4; border: 1px solid #5eead466; }
+.koi-skill__spark { background: #4a3309e6; color: #fef08a; border: 1px solid #facc1588; }
+.koi-skill__seal[data-seal="fixed"] { background: #784c0c; border-color: #fcd34d; color: #fef3c7; }
+.koi-skill__seal[data-seal="tactic"] { background: #7c2d12; border-color: #fbbf24; color: #fef3c7; }
+.koi-tactics__popup[data-kind="deck"] {
+  width: min(330px, 88vw);
+  max-height: min(62dvh, 410px);
+  overflow: auto;
+  flex-direction: column;
+  align-items: stretch;
+}
+.koi-deck-builder { display: flex; flex-direction: column; gap: 6px; }
+.koi-deck-builder__head { display: flex; flex-direction: column; gap: 2px; padding-right: 22px; }
+.koi-deck-builder__head b { font-size: 12px; color: #fff0d2; }
+.koi-deck-builder__head small { font-size: 10px; color: #cbb9a5; }
+.koi-deck-builder__list { display: flex; flex-direction: column; gap: 5px; }
+.koi-deck-builder__row {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  border: 1px solid #ffffff20;
+  border-radius: 7px;
+  background: #17131de0;
+  padding: 4px 6px;
+}
+.koi-deck-builder__row[data-selected="true"] { border-color: #e8be7688; background: #261e2de8; }
+.koi-deck-builder__row[data-fixed="true"] { border-color: #facc15; box-shadow: inset 0 0 0 1px #facc1544; }
+.koi-deck-builder__pick {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  border: 0;
+  background: transparent;
+  color: #f7ece0;
+  text-align: left;
+  padding: 2px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.koi-deck-builder__pick em { font-style: normal; font-size: 10px; color: #ffd98a; }
+.koi-deck-builder__pick small { font-size: 10px; color: #bfb0a1; }
+.koi-deck-builder__star {
+  flex: none;
+  align-self: center;
+  padding: 4px 7px;
+  border: 1px solid #f5c45166;
+  border-radius: 6px;
+  background: #2b2116;
+  color: #fde68a;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.koi-deck-builder__star[aria-pressed="true"] { background: #b45309; color: #fffbeb; border-color: #fcd34d; }
+.koi-deck-builder__foot { display: flex; justify-content: flex-end; padding-top: 2px; }
+.koi-deck-builder__apply {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid #f5c451aa;
+  border-radius: 7px;
+  background: linear-gradient(90deg, #8a5614, #b4731a);
+  color: #fff8e7;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.koi-deck-builder__apply:disabled { opacity: .45; cursor: not-allowed; }
+.koi-epiphany-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
-  border: 1px solid #a98e7a66;
-  border-radius: 4px;
-  background: #231b26;
-  color: #fff6e8;
-  font: 800 10px/1 var(--font-serif);
-  font-style: normal;
-  transition: transform 160ms ease, box-shadow 160ms ease;
+  padding: calc(14px + var(--safe-top, 0px)) calc(14px + var(--safe-right, 0px)) calc(14px + var(--safe-bottom, 0px)) calc(14px + var(--safe-left, 0px));
+  background: #08070dd9;
 }
-.koi-seal-gem[data-seal="break"] { border-color: #ff8e80; background: #6b222a; color: #ffe3dc; box-shadow: 0 0 6px #f05d5266; }
-.koi-seal-gem[data-seal="guard"] { border-color: #82d7fa; background: #193c52; color: #dbf6ff; box-shadow: 0 0 6px #59b9e666; }
-.koi-seal-gem[data-seal="arcane"] { border-color: #ffda82; background: #4d3917; color: #fff2cc; box-shadow: 0 0 6px #f0bd5566; }
-.koi-seal-gem[data-preview="true"] { transform: scale(1.12); animation: koi-seal-pulse 900ms ease-in-out infinite; }
-@keyframes koi-seal-pulse { 0%, 100% { opacity: .65; } 50% { opacity: 1; } }
-.koi-seal-rail__hint { color: #e2ccb5; font-size: 10px; line-height: 1; white-space: nowrap; }
-.koi-seal-rail[data-resonance] .koi-seal-rail__hint { color: #ffe8a8; font-weight: 750; }
+.koi-epiphany-modal {
+  width: min(760px, 100%);
+  max-height: 92dvh;
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid #f5c45188;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #1b1623f7, #110e17f7);
+  box-shadow: 0 22px 54px #000000cc, inset 0 1px 0 #fde68a33;
+  color: #f8eee2;
+}
+.koi-epiphany-modal__head { text-align: center; margin-bottom: 14px; }
+.koi-epiphany-modal__eyebrow { font-size: 11px; letter-spacing: .12em; color: #fcd34d; font-weight: 700; }
+.koi-epiphany-modal__head h3 { margin: 4px 0; font: 700 20px/1.25 var(--font-serif); color: #fff6e6; }
+.koi-epiphany-modal__head p { margin: 0; font-size: 12px; color: #c7b8a8; }
+.koi-epiphany-modal__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.koi-epiphany-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px;
+  border: 1px solid #ffffff26;
+  border-radius: 11px;
+  background: #1d1827;
+  color: #f5ebe0;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+.koi-epiphany-card:hover, .koi-epiphany-card:focus-visible { transform: translateY(-3px); border-color: #facc15; box-shadow: 0 10px 22px #00000080; }
+.koi-epiphany-card[data-branch="swift"] { border-top: 3px solid #2dd4bf; }
+.koi-epiphany-card[data-branch="power"] { border-top: 3px solid #fb7185; }
+.koi-epiphany-card[data-branch="guard"] { border-top: 3px solid #60a5fa; }
+.koi-epiphany-card__top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.koi-epiphany-card__tag { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 99px; background: #ffffff14; color: #fde68a; }
+.koi-epiphany-card__cost { font-size: 12px; color: #e2ccb5; font-variant-numeric: tabular-nums; }
+.koi-epiphany-card__cost em { font-style: normal; color: #5eead4; font-weight: 800; }
+.koi-epiphany-card strong { font: 700 15px/1.3 var(--font-serif); color: #fff7eb; }
+.koi-epiphany-card p { margin: 0; font-size: 12px; line-height: 1.5; color: #d5c7b8; flex: 1; }
+.koi-epiphany-card__cta { font-size: 11px; font-weight: 700; color: #fcd34d; align-self: flex-end; }
+:root[data-layout="sm"] .koi-epiphany-modal { padding: 13px; }
+:root[data-layout="sm"] .koi-epiphany-modal__grid { grid-template-columns: 1fr; gap: 8px; }
+:root[data-short="true"] .koi-epiphany-modal__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+:root[data-short="true"] .koi-epiphany-card { padding: 9px; gap: 5px; }
+:root[data-short="true"] .koi-skill__overlay { max-height: 70%; overflow: hidden; padding: 4px 6px 5px; gap: 2px; }
+:root[data-short="true"] .koi-skill__keywords { display: none; }
+:root[data-short="true"] .koi-skill__lines { font-size: 10px; line-height: 1.25; }
 .koi-tactics__crystals {
   position: relative;
   isolation: isolate;
@@ -4825,11 +4902,6 @@ textarea:focus-visible,
   gap: 2px;
   min-width: 0;
 }
-.koi-skill[data-fusion="true"] {
-  --card-rim: #ffd978;
-  border-color: #ffd978cc;
-  box-shadow: 0 0 14px #f7c75b66, 0 7px 18px #07050c99;
-}
 .koi-skill[data-awakened="true"] {
   --card-rim: #ffe8a3;
   border-color: #ffe8a3b8;
@@ -4844,14 +4916,6 @@ textarea:focus-visible,
 .koi-skill[data-corrupted="true"] .koi-skill__artwork {
   filter: hue-rotate(-14deg) saturate(1.4) contrast(1.12);
 }
-.koi-skill[data-resonates="triple"] {
-  border-color: #ffd978;
-  box-shadow: 0 0 12px #f6c45977, 0 7px 18px #07050c99;
-}
-.koi-skill[data-resonates="trinity"] {
-  border-color: #7ee8d8;
-  box-shadow: 0 0 12px #67d8d066, 0 7px 18px #07050c99;
-}
 .koi-skill__seal {
   padding: 2px 4px;
   border: 1px solid #e1b68f9e;
@@ -4860,21 +4924,7 @@ textarea:focus-visible,
   color: #ffe3bf;
   font: 800 11px/1 var(--font-serif);
 }
-.koi-skill__seal[data-seal="break"] { border-color: #ff8e80b8; background: #6b222ae8; color: #ffe3dc; }
-.koi-skill__seal[data-seal="guard"] { border-color: #82d7fab8; background: #193c52e8; color: #dbf6ff; }
-.koi-skill__seal[data-seal="arcane"] { border-color: #ffda82b8; background: #4d3917e8; color: #fff2cc; }
-.koi-skill__seal[data-seal="fusion"] { border-color: #ffe38f; background: linear-gradient(135deg, #8a5b14, #4c2d0c); color: #fff7d6; }
 .koi-skill__seal[data-seal="corrupted"] { border-color: #ff6e7f; background: #751324f2; color: #ffe3e6; }
-.koi-skill__resonate {
-  padding: 2px 4px;
-  border-radius: 3px;
-  font-size: 9px;
-  font-weight: 800;
-  line-height: 1;
-  white-space: nowrap;
-}
-.koi-skill__resonate[data-mode="triple"] { background: #f6c459; color: #261408; }
-.koi-skill__resonate[data-mode="trinity"] { background: #6fe3d2; color: #0c2426; }
 .koi-skill__discount, .koi-skill__locked-tag, .koi-skill__weak {
   padding: 2px 3px;
   border: 1px solid #b8947d66;
@@ -5408,17 +5458,6 @@ textarea:focus-visible,
   100% { opacity: 0; transform: translateY(-29px); }
 }
 
-.koi-hunter-dialog {
-  width: min(650px, calc(100% - 24px));
-  max-height: min(90dvh, 710px);
-  margin: auto;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--koi-panel-ink);
-  overflow: visible;
-}
-.koi-hunter-dialog::backdrop { background: #0b0d11b8; }
 .koi-hunter.koi-panel { width: 100%; max-height: min(90dvh, 710px); font-variant-numeric: tabular-nums; }
 .koi-hunter .koi-panel__title { flex-wrap: wrap; gap: 4px 10px; }
 .koi-hunter .koi-panel__title span { color: var(--koi-panel-muted); font-size: 11px; }
@@ -5523,12 +5562,14 @@ textarea:focus-visible,
   .koi-bottom .koi-bar-btn.is-live { grid-column: 1 / -1; }
 }
 :root[data-mobile="true"] .koi-bottom .koi-bar-btn { font-size: 11px; white-space: nowrap; }
+:root[data-lite="true"] :is(.koi-portrait .koi-l2d__fallback, .koi-battle-hero .koi-l2d__fallback, .koi-enemy__float) { animation: none; }
+
 @media (prefers-reduced-motion: reduce) {
   .koi-skill, .koi-enemy__hp-track i, .koi-skill__artwork, .koi-bg, .koi-hero-switcher__tab, .koi-case { transition: none; }
   .koi-skill__sheen { display: none; }
   .koi-tactics__endturn::after { transition: none; }
   .koi-enemy__float, .koi-battle-hero__slide:has([data-ready="true"], .koi-battle-portrait__initial),
-  .koi-battle-hero__aura, .koi-battle-hero img, .koi-portrait .koi-l2d__fallback,
+  .koi-battle-hero__aura, .koi-battle-hero img, .koi-portrait .koi-l2d__fallback, .koi-l2d__css-breathe,
   .koi-skill, .koi-hero-switcher__tab[data-synergy="true"],
   .koi-targeting-arrow[data-strike="true"] { animation: none; }
   .koi-battle-stage[data-shake] :is(.koi-battle-stage__scene, .koi-enemy__recoil),
@@ -7167,6 +7208,25 @@ textarea:focus-visible,
   font-weight: 700;
 }
 
+.koi-ph-bd-error {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  border-top: 1px solid #d93b2b44;
+  background: #d93b2b14;
+  color: var(--ph-ink);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+.koi-ph-bd-error strong { color: #c83324; font-size: 11px; }
+.koi-ph-bd-error.is-written { border-top-color: #d9770655; background: #d9770618; }
+.koi-ph-bd-error.is-written strong { color: #b45309; }
+:root[data-theme="dark"] .koi-ph-bd-error strong { color: #ff8787; }
+:root[data-theme="dark"] .koi-ph-bd-error.is-written strong { color: #fbbf24; }
+.koi-ph-bd-error small { color: var(--ph-muted); font-size: 10px; }
+
 .koi-ph-bd-foot {
   flex: none;
   display: flex;
@@ -7850,6 +7910,505 @@ textarea:focus-visible,
   display: flex;
   gap: 6px;
 }
+
+/* ============================================================================
+ * 13. 统一中小屏响应式（lg / md / sm / short / touch）、全屏安全区与三档性能降载
+ * ============================================================================ */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --vv-bottom: 0px;
+}
+
+html, body, #root { height: 100dvh; }
+
+/* 全屏模式（native / pseudo / immersive）：打破桌面手机框并吃满安全区 */
+:root[data-fullscreen="native"] #root,
+:root[data-fullscreen="pseudo"] #root,
+:root[data-fullscreen="immersive"] #root {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.koi-fullscreen-exit {
+  position: fixed;
+  top: calc(10px + var(--safe-top));
+  right: calc(10px + var(--safe-right));
+  z-index: 95;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  background: rgba(16, 19, 25, 0.86);
+  color: #f4f6fa;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.koi-fullscreen-exit:hover { background: var(--koi-accent); color: #14171f; border-color: var(--koi-accent); }
+
+/* 性能分级：balanced 去掉高开销 backdrop-filter / 运动滤镜；lite 关闭全部无限脉冲与重特效 */
+:root[data-perf="balanced"] :is(.koi-play__loc, .koi-nav__strip, .koi-nav__toggle, .koi-bottom__shell, .koi-modal),
+:root[data-perf="lite"] :is(.koi-play__loc, .koi-nav__strip, .koi-nav__toggle, .koi-bottom__shell, .koi-modal) {
+  backdrop-filter: none !important;
+}
+:root[data-perf="balanced"] .koi-bottom__shell,
+:root[data-perf="lite"] .koi-bottom__shell { background: rgba(17, 19, 24, 0.94); }
+:root[data-perf="balanced"] .koi-modal,
+:root[data-perf="lite"] .koi-modal { background: rgba(10, 12, 16, 0.72); }
+:root[data-perf="balanced"] :is(.koi-enemy__portrait img, .koi-battle-hero img, .koi-portrait img),
+:root[data-perf="lite"] :is(.koi-enemy__portrait img, .koi-battle-hero img, .koi-portrait img) {
+  filter: none !important;
+}
+:root[data-perf="balanced"] .koi-battle-stage[data-shake] .koi-enemy__recoil {
+  animation-duration: 320ms;
+}
+:root[data-perf="lite"] :is(
+  .koi-l2d__css-breathe, .koi-enemy__float, .koi-battle-hero__aura,
+  .koi-mp-pin__pulse, .koi-auto-pulse, .koi-skill__sheen,
+  .koi-vfx__blackout, .koi-vfx__kanji-flash, .koi-vfx__cutin
+) {
+  animation: none !important;
+}
+:root[data-perf="lite"] :is(.koi-vfx__blackout, .koi-vfx__kanji-flash, .koi-vfx__cutin) { display: none !important; }
+
+/* 轻量开场演出（balanced / lite） */
+.koi-galop.is-light-perf .koi-galop__backdrop { animation-duration: 1.95s; }
+.koi-galop.is-light-perf .koi-galop__card-scrim,
+.koi-galop.is-light-perf .koi-galop__card { animation-delay: 0.12s; animation-duration: 1.75s; }
+.koi-galop.is-light-perf .koi-galop__bar { animation-duration: 1.95s; }
+
+/* TopNav 桌面默认隐藏小屏专属节点，用 transform 替代 max-width 零重排 */
+.koi-nav__hunter--sm,
+.koi-nav__lbl,
+.koi-bottom__more,
+.koi-arc__sm-tabs { display: none; }
+
+.koi-nav__strip {
+  transform-origin: right center;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+}
+.koi-nav.is-collapsed .koi-nav__strip {
+  max-width: none;
+  width: auto;
+  opacity: 0;
+  transform: translateX(12px) scaleX(0.92);
+  pointer-events: none;
+  position: absolute;
+  right: 100%;
+  visibility: hidden;
+}
+
+/* 触控武装牌面（小屏一次点选预览，二次点击打出） */
+.koi-skill[data-armed="true"] {
+  transform: translateY(-4px);
+  box-shadow: 0 0 0 2px var(--koi-accent), 0 8px 18px rgba(0, 0, 0, 0.45);
+  z-index: 6;
+}
+.koi-skill[data-armed="true"]::after {
+  content: "再点打出";
+  position: absolute;
+  top: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f5d000;
+  color: #14171f;
+  font-size: 9.5px;
+  font-weight: 900;
+  white-space: nowrap;
+  z-index: 20;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+/* 守境手帐容器内模态与画廊灯箱关闭键 */
+.koi-hunter-modal .koi-hunter { width: min(680px, calc(100% - 24px)); max-height: min(88dvh, 720px); }
+.koi-gallery__lb-close {
+  position: fixed;
+  top: calc(14px + var(--safe-top));
+  right: calc(14px + var(--safe-right));
+  z-index: 5;
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 50%;
+  background: rgba(16, 19, 25, 0.84);
+  color: #ffffff;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* 触屏去悬停提示气泡 */
+:root[data-touch="true"] .koi-nav__btn[data-tip]::after { display: none !important; }
+
+/* 中屏（md：601px–1023px，平板 / 窄桌面 / 宽侧栏） */
+:root[data-layout="md"] .koi-play__loc {
+  top: calc(12px + var(--safe-top));
+  left: calc(12px + var(--safe-left));
+  padding: 5px 10px;
+  font-size: 12px;
+}
+:root[data-layout="md"] .koi-nav {
+  top: calc(12px + var(--safe-top));
+  right: calc(12px + var(--safe-right));
+}
+:root[data-layout="md"] .koi-nav__btn,
+:root[data-layout="md"] .koi-nav__toggle { width: 38px; height: 38px; }
+:root[data-layout="md"] .koi-nav__hunter--lg { width: auto; padding-inline: 10px; font-size: 12px; }
+:root[data-layout="md"] .koi-nav__btn svg,
+:root[data-layout="md"] .koi-nav__toggle svg { width: 18px; height: 18px; }
+:root[data-layout="md"] .koi-title__menu { width: min(340px, 46%); }
+:root[data-layout="md"] .koi-panel { width: min(92vw, 760px); max-height: calc(90dvh - var(--safe-top) - var(--safe-bottom)); }
+:root[data-layout="md"] .koi-savepanel__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:root[data-layout="md"] .koi-hunter__body.koi-hunter__catalog { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:root[data-layout="md"] .koi-arc__body {
+  grid-template-columns: minmax(180px, 38%) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+:root[data-layout="md"] .koi-arc__roster { grid-column: 1 / -1; overflow-x: auto; padding: 8px; }
+:root[data-layout="md"] .koi-arc__list { flex-direction: row; gap: 6px; }
+:root[data-layout="md"] .koi-arc__item { width: auto; flex: none; }
+:root[data-layout="md"] .koi-combat-top { inset: 0 10px auto 10px; }
+:root[data-layout="md"] .koi-tactics__deck {
+  --deck-card-size: 132px;
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 4px;
+}
+:root[data-layout="md"] .koi-skill-slot { flex: 0 0 var(--deck-card-size); width: var(--deck-card-size); }
+
+/* 小屏（sm：≤ 600px，手机竖屏 / 窄侧栏 / 手动手机框） */
+:root[data-layout="sm"] .koi-title__name {
+  top: calc(44px + var(--safe-top));
+  left: calc(20px + var(--safe-left));
+  right: calc(20px + var(--safe-right));
+  font-size: clamp(28px, 8.2vw, 38px);
+}
+:root[data-layout="sm"] .koi-title__menu {
+  top: auto;
+  bottom: calc(64px + var(--safe-bottom));
+  left: calc(16px + var(--safe-left));
+  right: calc(16px + var(--safe-right));
+  width: auto;
+  transform: none;
+  gap: 8px;
+}
+:root[data-layout="sm"] .koi-menu__item { min-height: 46px; padding: 10px 14px; }
+:root[data-layout="sm"] .koi-menu__item.is-primary { transform: translateX(4px); }
+
+/* 小屏主演出顶栏：单行防撞，右侧只露「手帐」+「≡」，展开为 2 列浮层 */
+:root[data-layout="sm"] .koi-play__header {
+  position: absolute;
+  inset: calc(8px + var(--safe-top)) calc(10px + var(--safe-right)) auto calc(10px + var(--safe-left));
+  z-index: 35;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+:root[data-layout="sm"] .koi-play[data-combat] .koi-play__header {
+  position: relative;
+  inset: auto;
+  padding: calc(6px + var(--safe-top)) calc(8px + var(--safe-right)) 0 calc(8px + var(--safe-left));
+}
+:root[data-layout="sm"] .koi-play__header :is(.koi-play__loc, .koi-nav, .koi-battle-demo) { position: relative; inset: auto; }
+:root[data-layout="sm"] .koi-play__loc {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: calc(100% - 102px);
+  padding: 5px 8px;
+  gap: 4px 6px;
+  font-size: 11px;
+}
+:root[data-layout="sm"] .koi-play__loc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-layout="sm"] .koi-play__resources { font-size: 10px; white-space: nowrap; }
+:root[data-layout="sm"] .koi-nav { flex: none; position: relative; display: inline-flex; align-items: center; }
+:root[data-layout="sm"] .koi-nav__hunter--sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 36px;
+  padding: 0 9px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(16, 19, 25, 0.9);
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+}
+:root[data-layout="sm"] .koi-nav__hunter--lg { display: none; }
+:root[data-layout="sm"] .koi-nav__toggle { width: 36px; height: 36px; }
+:root[data-layout="sm"] .koi-nav__toggle svg { width: 17px; height: 17px; }
+:root[data-layout="sm"] .koi-nav__strip {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(92px, 1fr));
+  gap: 4px;
+  padding: 6px;
+  background: rgba(16, 19, 25, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.46);
+  transform-origin: top right;
+}
+:root[data-layout="sm"] .koi-nav.is-collapsed .koi-nav__strip {
+  transform: translateY(-6px) scale(0.95);
+  right: 0;
+}
+:root[data-layout="sm"] .koi-nav__strip .koi-nav__btn {
+  width: 100%;
+  height: 38px;
+  padding: 0 8px;
+  gap: 6px;
+  justify-content: flex-start;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+:root[data-layout="sm"] .koi-nav__strip .koi-nav__btn svg { width: 16px; height: 16px; flex: none; }
+:root[data-layout="sm"] .koi-nav__lbl { display: inline; font-size: 11px; font-weight: 600; white-space: nowrap; }
+:root[data-layout="sm"] .koi-battle-demo { order: 3; width: 100%; display: flex; justify-content: flex-end; }
+
+/* 小屏主演出立绘、选项与 5 键精简底栏 */
+:root[data-layout="sm"] .koi-stage[data-combat="false"] { inset: calc(54px + var(--safe-top)) 4px calc(176px + var(--safe-bottom)); }
+:root[data-layout="sm"] .koi-choices {
+  left: 10px;
+  right: 10px;
+  bottom: calc(182px + var(--safe-bottom));
+  width: auto;
+  max-height: 36dvh;
+  overflow-y: auto;
+}
+:root[data-layout="sm"] .koi-bottom {
+  padding: 0 calc(6px + var(--safe-right)) calc(6px + var(--safe-bottom)) calc(6px + var(--safe-left));
+}
+:root[data-layout="sm"] .koi-dialog__head { height: 34px; }
+:root[data-layout="sm"] .koi-dialog__body { min-height: 78px; max-height: 126px; padding: 10px 12px; }
+:root[data-layout="sm"] .koi-dialog__text { font-size: 14px; line-height: 1.62; }
+:root[data-layout="sm"] .koi-bottom__bar {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+  min-height: 40px;
+  padding: 2px 4px;
+}
+:root[data-layout="sm"] .koi-bottom__group { display: contents; }
+:root[data-layout="sm"] .koi-bar-btn.is-sm-secondary { display: none !important; }
+:root[data-layout="sm"] .koi-bottom__more:not([open]) .koi-bottom__more-pop { display: none; }
+:root[data-layout="sm"] .koi-bar-btn.is-sm-primary,
+:root[data-layout="sm"] .koi-bottom__more summary {
+  min-height: 38px;
+  padding: 0 2px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+:root[data-layout="sm"] .koi-bar-btn.is-live { grid-column: 1 / -1; min-height: 34px; }
+:root[data-layout="sm"] .koi-bottom__more { display: block; position: relative; }
+:root[data-layout="sm"] .koi-bottom__more summary { list-style: none; width: 100%; cursor: pointer; }
+:root[data-layout="sm"] .koi-bottom__more summary::-webkit-details-marker { display: none; }
+:root[data-layout="sm"] .koi-bottom__more-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(84px, 1fr));
+  gap: 4px;
+  padding: 6px;
+  background: rgba(16, 19, 25, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+}
+:root[data-layout="sm"] .koi-bottom__more-pop button {
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f3f5f8;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+:root[data-layout="sm"] .koi-bottom__more-pop button:disabled { opacity: 0.4; }
+
+/* 小屏战斗三段式防遮挡 + 单排横滑防误触出牌 + 战中弹窗底抽屉化 */
+:root[data-layout="sm"] .koi-combat-top { inset: 0 8px auto 8px; }
+:root[data-layout="sm"] .koi-party-strip { top: 30px; }
+:root[data-layout="sm"] .koi-combat-story { max-width: calc(100% - 76px); }
+:root[data-layout="sm"] .koi-combat-story summary b { display: none; }
+:root[data-layout="sm"] .koi-tactics {
+  padding-bottom: calc(6px + var(--safe-bottom));
+}
+:root[data-layout="sm"] .koi-tactics__deck {
+  --deck-card-size: 114px;
+  width: 100%;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  max-height: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
+  padding: 14px 4px 4px;
+}
+:root[data-layout="sm"] .koi-skill-slot { scroll-snap-align: start; flex: 0 0 var(--deck-card-size); width: var(--deck-card-size); }
+:root[data-layout="sm"] .koi-skill__play { touch-action: pan-x; }
+:root[data-layout="sm"] .koi-tactics__popup {
+  position: fixed;
+  left: calc(10px + var(--safe-left));
+  right: calc(10px + var(--safe-right));
+  bottom: calc(14px + var(--safe-bottom));
+  top: auto;
+  max-width: none;
+  z-index: 80;
+  border-radius: 14px;
+}
+
+/* 小屏全 10 类模态框统一 Bottom Sheet 化 + 软键盘安全区 */
+:root[data-layout="sm"] .koi-modal {
+  align-items: flex-end;
+  padding: 0;
+  padding-bottom: var(--vv-bottom);
+}
+:root[data-layout="sm"] .koi-panel,
+:root[data-layout="sm"] .koi-settings__card,
+:root[data-layout="sm"] .koi-hunter-modal .koi-hunter {
+  width: 100%;
+  max-width: 100%;
+  max-height: calc(90dvh - var(--vv-bottom));
+  border-radius: 16px 16px 0 0;
+  padding-bottom: var(--safe-bottom);
+}
+:root[data-layout="sm"] .koi-panel__head { padding: 12px 14px; }
+:root[data-layout="sm"] .koi-panel__foot { flex-wrap: wrap; gap: 8px; padding: 10px 14px; }
+:root[data-layout="sm"] .koi-savepanel__grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+:root[data-layout="sm"] .koi-savepanel__tools { flex-wrap: wrap; }
+:root[data-layout="sm"] .koi-chapters__go { display: none; }
+:root[data-layout="sm"] .koi-history__item { flex-direction: column; align-items: flex-start; gap: 3px; min-height: 44px; }
+:root[data-layout="sm"] .koi-input__area { min-height: 92px; max-height: 24dvh; }
+:root[data-layout="sm"] .koi-name {
+  align-items: flex-start;
+  padding: calc(24px + var(--safe-top)) 14px calc(16px + var(--vv-bottom));
+}
+:root[data-layout="sm"] .koi-hunter__body,
+:root[data-layout="sm"] .koi-hunter__body.koi-hunter__catalog { grid-template-columns: minmax(0, 1fr); }
+:root[data-layout="sm"] .koi-gallery__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+:root[data-layout="sm"] .koi-seg button { padding: 0 6px; font-size: 11.5px; }
+
+/* 小屏人物档案：顶部横滑名册 + 「档案详情 / 立绘赏析」双标签无挤压切换 */
+:root[data-layout="sm"] .koi-arc__sm-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 8px 12px 0;
+}
+:root[data-layout="sm"] .koi-arc__sm-tabs button {
+  height: 34px;
+  border: 1px solid var(--koi-panel-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--koi-panel-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+:root[data-layout="sm"] .koi-arc__sm-tabs button.is-active {
+  background: var(--koi-accent);
+  border-color: var(--koi-accent);
+  color: #14171f;
+}
+:root[data-layout="sm"] .koi-arc__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+:root[data-layout="sm"] .koi-arc__roster { flex: none; padding: 8px 10px; overflow-x: auto; }
+:root[data-layout="sm"] .koi-arc__list { flex-direction: row; gap: 6px; }
+:root[data-layout="sm"] .koi-arc__item { width: auto; flex: none; padding: 5px 8px; }
+:root[data-layout="sm"] .koi-arc__body[data-sm-tab="info"] .koi-arc__art { display: none; }
+:root[data-layout="sm"] .koi-arc__body[data-sm-tab="art"] .koi-arc__info { display: none; }
+:root[data-layout="sm"] .koi-arc__body[data-sm-tab="art"] .koi-arc__art { flex: 1 1 auto; min-height: 280px; }
+:root[data-layout="sm"] .koi-arc__body[data-sm-tab="info"] .koi-arc__info { flex: 1 1 auto; overflow-y: auto; padding: 10px 14px; }
+
+/* 悬浮手机小屏全屏滑入模式（告别手机套手机，吃满安全区与软键盘） */
+.koi-phone-root.is-sheet-mode .koi-phone-orb { box-shadow: 0 8px 20px rgba(0, 0, 0, 0.34); }
+.koi-phone-root.is-sheet-mode .koi-phone-shell {
+  border: 0;
+  box-shadow: none;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  transform: translate3d(0, 100%, 0);
+  opacity: 0.4;
+}
+.koi-phone-root.is-sheet-mode .koi-phone-shell.is-open-geo {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+}
+.koi-phone-root.is-sheet-mode .koi-phone-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: var(--safe-top);
+  height: calc(38px + var(--safe-top));
+}
+.koi-phone-root.is-sheet-mode .koi-phone-bar__island { display: none; }
+.koi-phone-root.is-sheet-mode .koi-ph-homebar { padding-bottom: var(--safe-bottom); }
+.koi-phone-root.is-sheet-mode .koi-ph-chat__form { padding-bottom: calc(8px + var(--vv-bottom)); }
+
+/* 矮屏 / 手机横屏模式（data-short="true"：height ≤ 520px） */
+:root[data-short="true"] .koi-title__name {
+  top: 50%;
+  left: calc(26px + var(--safe-left));
+  right: auto;
+  transform: translateY(-50%);
+  font-size: clamp(24px, 5vw, 34px);
+}
+:root[data-short="true"] .koi-title__menu {
+  top: 50%;
+  bottom: auto;
+  left: auto;
+  right: calc(24px + var(--safe-right));
+  width: min(336px, 56%);
+  transform: translateY(-50%);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+:root[data-short="true"] .koi-menu__item { min-height: 44px; padding: 8px 10px; font-size: 13px; white-space: nowrap; }
+:root[data-short="true"] .koi-menu__label { white-space: nowrap; }
+:root[data-short="true"] .koi-dialog__head { height: 28px; }
+:root[data-short="true"] .koi-dialog__body { min-height: 54px; max-height: 28dvh; padding: 7px 12px; }
+:root[data-short="true"] .koi-dialog__text { font-size: 13px; line-height: 1.5; }
+:root[data-short="true"] .koi-stage[data-combat="false"] { inset: 40px 8px 132px; }
+:root[data-short="true"] .koi-choices { bottom: 138px; max-height: 44dvh; overflow-y: auto; }
+:root[data-short="true"] .koi-battle-stage { min-height: 112px; }
+:root[data-short="true"] .koi-combat-top { display: none; }
+:root[data-short="true"] .koi-tactics__deck { --deck-card-size: 120px; padding-top: 4px; }
+:root[data-short="true"] .koi-skill { aspect-ratio: auto; min-height: 92px; padding: 6px 7px; }
+:root[data-short="true"] .koi-skill__artwork { display: none; }
+:root[data-short="true"] .koi-mp-sheet {
+  left: auto;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  width: min(276px, 54%);
+  overflow-y: auto;
+  transform: translate3d(110%, 0, 0);
+}
+:root[data-short="true"] .koi-mp-sheet > * { flex: none; }
+:root[data-short="true"] .koi-mp-sheet.is-open { transform: translate3d(0, 0, 0); }
 
 /* 减弱动态效果：支持系统 prefers-reduced-motion 与 .st-reduce-motion */
 .st-reduce-motion .koi-phone-orb,

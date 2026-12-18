@@ -180,3 +180,67 @@ export function buildAcceptCommissionPrompt(item: CommissionItem, party: readonl
     ? `我核对完暮川事务所委托栏上【${item.title}】的当前案卷记录，带着${partners}继续推进调查。`
     : `我从暮川事务所的委托栏上揭下【${item.title}】委托单，招呼${partners}一同整备出发，前往${item.locationLabel}展开调查。`;
 }
+
+export interface CommissionDispatchOptions {
+  retryGeneration?: boolean;
+}
+
+export type CommissionDispatchResult =
+  | { ok: true; demo?: boolean }
+  | { ok: false; written: boolean; error: string };
+
+export interface CommissionRetryState {
+  commissionId: string;
+  prompt: string;
+  written: boolean;
+  error: string;
+}
+
+/** 根据当前委托/编队生成的文本与上次失败记录，判断本次是否应走“仅重试生成”而不重复写入消息。 */
+export function resolveCommissionDispatchMode(
+  retry: CommissionRetryState | null,
+  commissionId: string,
+  prompt: string,
+): 'commission' | 'retry-generation' {
+  return retry && retry.written && retry.commissionId === commissionId && retry.prompt === prompt
+    ? 'retry-generation'
+    : 'commission';
+}
+
+export function formatCommissionFailure(result: { written: boolean; error: string }): string {
+  return result.written
+    ? `委托消息已写入酒馆，但 AI 生成失败：${result.error}`
+    : `发送失败（尚未写入酒馆消息）：${result.error}`;
+}
+
+export async function runCommissionDispatch(deps: {
+  available: boolean;
+  isGenerating: boolean;
+  item: CommissionItem;
+  party: readonly HeroId[];
+  active: boolean;
+  retryGeneration?: boolean;
+  acceptDemo: (item: CommissionItem, party: readonly HeroId[]) => void;
+  send: (text: string, mode: 'commission' | 'retry-generation') => Promise<{ ok: true } | { ok: false; written: boolean; error: string }>;
+  notify: (msg: string) => void;
+}): Promise<CommissionDispatchResult> {
+  const { available, isGenerating, item, party, active, retryGeneration, acceptDemo, send, notify } = deps;
+  if (!available) {
+    acceptDemo(item, party);
+    notify(`已受托「${item.title}」（本地演示）`);
+    return { ok: true, demo: true };
+  }
+  if (isGenerating) {
+    const error = '请等待当前楼层生成完成';
+    notify(error);
+    return { ok: false, written: false, error };
+  }
+  const prompt = buildAcceptCommissionPrompt(item, party, active);
+  const mode = retryGeneration ? 'retry-generation' : 'commission';
+  const result = await send(prompt, mode);
+  if (!result.ok) {
+    notify(formatCommissionFailure(result));
+    return result;
+  }
+  return { ok: true };
+}

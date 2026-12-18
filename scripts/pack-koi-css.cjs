@@ -1,12 +1,55 @@
-// Build-time CSS minifier + synchronous LZ77 packer for single-file HTML delivery.
-// Guarantees 100% byte-identical CSS via build-time roundtrip verification.
+// Build-time CSS minifier + raw-deflate + base91 packer for single-file HTML delivery.
+// Decompresses purely as text into <style>.textContent via native DecompressionStream('deflate-raw')
+// before React mounts (top-level await), guaranteeing zero FOUC, zero eval, and byte-exact roundtrip.
 
-// 92 safe printable ASCII chars (excludes '"', '\\', '~', control chars, and non-ASCII).
-const ALPHA = "!#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}";
-const BASE = ALPHA.length; // 92
-const MAX_DIST = BASE * BASE; // 8464
-const MIN_MATCH = 5;
-const MAX_MATCH = MIN_MATCH + BASE - 1; // 96
+const zlib = require('node:zlib');
+
+// 91 safe printable ASCII chars (excludes '"', '\\', and control chars).
+const B91 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&()*+,./:;<=>?@[]^_`{|}~'";
+
+function base91Encode(buf) {
+  let b = 0;
+  let n = 0;
+  const out = [];
+  for (let i = 0; i < buf.length; i++) {
+    b |= buf[i] << n;
+    n += 8;
+    if (n > 13) {
+      let v = b & 8191;
+      if (v > 88) { b >>= 13; n -= 13; }
+      else { v = b & 16383; b >>= 14; n -= 14; }
+      out.push(B91[v % 91], B91[(v / 91) | 0]);
+    }
+  }
+  if (n) {
+    out.push(B91[b % 91]);
+    if (n > 7 || b > 90) out.push(B91[(b / 91) | 0]);
+  }
+  return out.join('');
+}
+
+function base91Decode(str) {
+  const M = new Int8Array(128).fill(-1);
+  for (let i = 0; i < 91; i++) M[B91.charCodeAt(i)] = i;
+  let v = -1;
+  let b = 0;
+  let n = 0;
+  const out = [];
+  for (let i = 0; i < str.length; i++) {
+    const c = M[str.charCodeAt(i)];
+    if (c < 0) continue;
+    if (v < 0) { v = c; }
+    else {
+      v += c * 91;
+      b |= v << n;
+      n += (v & 8191) > 88 ? 13 : 14;
+      while (n > 7) { out.push(b & 255); b >>= 8; n -= 8; }
+      v = -1;
+    }
+  }
+  if (v >= 0) out.push((b | (v << n)) & 255);
+  return Buffer.from(out);
+}
 
 function minifyCssSafe(raw) {
   const literals = [];
@@ -19,131 +62,53 @@ function minifyCssSafe(raw) {
     .replace(/\s+/g, ' ')
     .replace(/\s*([{};,>])\s*/g, '$1')
     .replace(/:\s+/g, ':')
+    .replace(/,\s+/g, ',')
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .replace(/([:,\s(])0\.(\d)/g, '$1.$2')
+    .replace(/([:,\s(])0(?:px|em|rem)\b/g, '$10')
+    .replace(/#([0-9a-fA-F])\1([0-9a-fA-F])\2([0-9a-fA-F])\3\b/g, '#$1$2$3')
     .replace(/;}/g, '}')
     .trim();
   return masked.replace(/\u0000(\d+)\u0001/g, (_, idx) => literals[Number(idx)]);
 }
 
-function lz77Encode(input) {
-  const n = input.length;
-  const buckets = new Map();
-  const out = [];
-
-  const pushHash = pos => {
-    if (pos + 4 > n) return;
-    const key = input.slice(pos, pos + 4);
-    let list = buckets.get(key);
-    if (!list) {
-      list = [];
-      buckets.set(key, list);
-    }
-    list.push(pos);
-    if (list.length > 48) list.shift();
-  };
-
-  const findBest = pos => {
-    if (pos + MIN_MATCH > n) return null;
-    const list = buckets.get(input.slice(pos, pos + 4));
-    if (!list) return null;
-    let bestLen = MIN_MATCH - 1;
-    let bestDist = 0;
-    const limit = Math.min(MAX_MATCH, n - pos);
-    for (let j = list.length - 1; j >= 0; j--) {
-      const cand = list[j];
-      const dist = pos - cand;
-      if (dist > MAX_DIST) break;
-      if (dist <= 0) continue;
-      let len = 4;
-      while (len < limit && input.charCodeAt(cand + len) === input.charCodeAt(pos + len)) len++;
-      if (len > bestLen) {
-        bestLen = len;
-        bestDist = dist;
-        if (len === limit) break;
-      }
-    }
-    return bestDist ? { dist: bestDist, len: bestLen } : null;
-  };
-
-  let i = 0;
-  while (i < n) {
-    const match = findBest(i);
-    if (match) {
-      // One-step lazy matching: skip if i+1 yields a longer match.
-      const next = match.len < MAX_MATCH ? findBest(i + 1) : null;
-      if (next && next.len > match.len + 1) {
-        const ch = input[i];
-        out.push(ch === '~' ? '~~' : ch);
-        pushHash(i);
-        i++;
-        continue;
-      }
-      const d = match.dist - 1;
-      out.push('~' + ALPHA[(d / BASE) | 0] + ALPHA[d % BASE] + ALPHA[match.len - MIN_MATCH]);
-      for (let k = 0; k < match.len; k++) pushHash(i + k);
-      i += match.len;
-    } else {
-      const ch = input[i];
-      out.push(ch === '~' ? '~~' : ch);
-      pushHash(i);
-      i++;
-    }
-  }
-  return out.join('');
-}
-
-function lz77Decode(packed) {
-  let css = '';
-  let last = 0;
-  for (let i = 0; i < packed.length; i++) {
-    if (packed[i] !== '~') continue;
-    if (i > last) css += packed.slice(last, i);
-    if (packed[i + 1] === '~') {
-      css += '~';
-      i += 1;
-    } else {
-      const d = ALPHA.indexOf(packed[i + 1]) * BASE + ALPHA.indexOf(packed[i + 2]) + 1;
-      const l = ALPHA.indexOf(packed[i + 3]) + MIN_MATCH;
-      const s = css.length - d;
-      if (d >= l) css += css.slice(s, s + l);
-      else for (let k = 0; k < l; k++) css += css[s + k];
-      i += 3;
-    }
-    last = i + 1;
-  }
-  if (last < packed.length) css += packed.slice(last);
-  return css;
-}
-
 module.exports = function packKoiCss(rawCss) {
   const css = minifyCssSafe(rawCss);
-  const packed = lz77Encode(css);
-  if (lz77Decode(packed) !== css) {
-    throw new Error('[pack-koi-css] LZ77 roundtrip verification failed');
+  const compressed = zlib.deflateRawSync(Buffer.from(css, 'utf8'), { level: 9 });
+  const encoded = base91Encode(compressed);
+
+  const decodedBuf = base91Decode(encoded);
+  const inflated = zlib.inflateRawSync(decodedBuf).toString('utf8');
+  if (inflated !== css) {
+    throw new Error('[pack-koi-css] Deflate-raw + base91 roundtrip verification failed');
   }
 
   return `
-    const A = ${JSON.stringify(ALPHA)};
-    const M = new Uint8Array(128);
-    for (let i = 0; i < A.length; i++) M[A.charCodeAt(i)] = i;
-    const p = ${JSON.stringify(packed)};
-    const buf = new Uint16Array(${css.length});
+    const B = ${JSON.stringify(B91)};
+    const M = new Int8Array(128).fill(-1);
+    for (let i = 0; i < 91; i++) M[B.charCodeAt(i)] = i;
+    const s = ${JSON.stringify(encoded)};
+    let v = -1, b = 0, n = 0;
+    const u = new Uint8Array(${compressed.length});
     let w = 0;
-    for (let i = 0; i < p.length; i++) {
-      const c = p.charCodeAt(i);
-      if (c !== 126) { buf[w++] = c; continue; }
-      if (p.charCodeAt(i + 1) === 126) { buf[w++] = 126; i++; continue; }
-      const d = M[p.charCodeAt(i + 1)] * ${BASE} + M[p.charCodeAt(i + 2)] + 1;
-      const l = M[p.charCodeAt(i + 3)] + ${MIN_MATCH};
-      const s = w - d;
-      if (d >= l) { buf.copyWithin(w, s, s + l); w += l; }
-      else { for (let k = 0; k < l; k++) buf[w++] = buf[s + k]; }
-      i += 3;
+    for (let i = 0; i < s.length; i++) {
+      const c = M[s.charCodeAt(i)];
+      if (c < 0) continue;
+      if (v < 0) v = c;
+      else {
+        v += c * 91;
+        b |= v << n;
+        n += (v & 8191) > 88 ? 13 : 14;
+        while (n > 7) { u[w++] = b & 255; b >>= 8; n -= 8; }
+        v = -1;
+      }
     }
-    const parts = [];
-    for (let i = 0; i < w; i += 16384) parts.push(String.fromCharCode.apply(null, buf.subarray(i, Math.min(w, i + 16384))));
+    if (v >= 0) u[w++] = (b | (v << n)) & 255;
+    const css = await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
     const style = document.createElement('style');
     if (typeof __webpack_nonce__ !== 'undefined') style.setAttribute('nonce', __webpack_nonce__);
-    style.textContent = parts.join('');
+    style.textContent = css;
     document.head.appendChild(style);
   `;
 };

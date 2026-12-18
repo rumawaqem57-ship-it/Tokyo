@@ -1,5 +1,6 @@
 import { useEffect, type CSSProperties } from 'react';
 import { ARCHIVE_MEMBERS } from '../archiveData';
+import { getPerfTier } from '../liteMode';
 import { LOCATION_IMAGES } from '../playback/locationImages';
 import { TITLE_BG } from '../titleAssets';
 
@@ -24,10 +25,12 @@ export const GAL_OPENING_DURATION_MS = 3450;
  * - 第四幕（2.80s–3.45s）：银幕黑边拉开，丝滑交棒正文首句打字演出；任意点击或按键可立即跳过。
  */
 export default function OpeningSequence({ sceneBg, locationLabel, locationPhase, onDone }: Props) {
+  const lightOpening = getPerfTier() !== 'full';
+
   useEffect(() => {
-    const timer = window.setTimeout(onDone, GAL_OPENING_DURATION_MS);
+    const timer = window.setTimeout(onDone, lightOpening ? 1950 : GAL_OPENING_DURATION_MS);
     return () => window.clearTimeout(timer);
-  }, [onDone]);
+  }, [lightOpening, onDone]);
 
   const reelArt = TITLE_BG;
   const officeArt = LOCATION_IMAGES['暮川事务所/一楼事务所']?.day ?? TITLE_BG;
@@ -40,7 +43,7 @@ export default function OpeningSequence({ sceneBg, locationLabel, locationPhase,
 
   return (
     <div
-      className="koi-galop"
+      className={`koi-galop${lightOpening ? ' is-light-perf' : ''}`}
       role="presentation"
       onClick={event => {
         event.stopPropagation();
@@ -49,99 +52,107 @@ export default function OpeningSequence({ sceneBg, locationLabel, locationPhase,
     >
       {/* 1. 幕底纸感/夜幕基底（1.95s 起渐退，无缝衔接底层真实首幕舞台） */}
       <div className="koi-galop__backdrop" aria-hidden>
-        <div className="koi-galop__sunbeams" />
-        <div className="koi-galop__bokeh">
-          <i />
-          <i />
-          <i />
-          <i />
-          <i />
-          <i />
-        </div>
+        {!lightOpening && <div className="koi-galop__sunbeams" />}
+        {!lightOpening && (
+          <div className="koi-galop__bokeh">
+            <i />
+            <i />
+            <i />
+            <i />
+            <i />
+            <i />
+          </div>
+        )}
       </div>
 
       {/* 2. 第一幕：日系映画宽银幕胶片窗（呈现城镇光影记忆，0.04s–1.12s） */}
-      <div className="koi-galop__reel-wrap" aria-hidden>
-        <span className="koi-galop__hairline koi-galop__hairline--top" />
-        <div className="koi-galop__reel">
-          <div className="koi-galop__reel-img" style={{ backgroundImage: `url(${reelArt})` }} />
-          <div className="koi-galop__reel-sheen" />
+      {!lightOpening && (
+        <div className="koi-galop__reel-wrap" aria-hidden>
+          <span className="koi-galop__hairline koi-galop__hairline--top" />
+          <div className="koi-galop__reel">
+            <div className="koi-galop__reel-img" style={{ backgroundImage: `url(${reelArt})` }} />
+            <div className="koi-galop__reel-sheen" />
+          </div>
+          <span className="koi-galop__hairline koi-galop__hairline--bot" />
         </div>
-        <span className="koi-galop__hairline koi-galop__hairline--bot" />
-      </div>
+      )}
 
       {/* 3. 第二幕：五位女主角色印象色丝带（0.84s–1.62s） */}
-      <div className="koi-galop__ribbons" aria-hidden>
-        {ARCHIVE_MEMBERS.map((member, idx) => (
-          <span
-            key={member.id}
-            className="koi-galop__ribbon"
-            style={{
-              background: member.color,
-              animationDelay: `${840 + idx * 65}ms`,
-            }}
-          />
-        ))}
-      </div>
+      {!lightOpening && (
+        <div className="koi-galop__ribbons" aria-hidden>
+          {ARCHIVE_MEMBERS.map((member, idx) => (
+            <span
+              key={member.id}
+              className="koi-galop__ribbon"
+              style={{
+                background: member.color,
+                animationDelay: `${840 + idx * 65}ms`,
+              }}
+            />
+          ))}
+        </div>
+      )}
 
       {/* 4. 第二幕：四片真实场景棱镜回忆碎窗（借鉴《无忧梦呓》碎镜，配精细珍珠/暖金矢量边） */}
-      <div className="koi-galop__shards" aria-hidden>
-        <div className="koi-galop__shard koi-galop__shard--main">
-          <div className="koi-galop__shard-art" style={{ backgroundImage: `url(${officeArt})` }} />
-          <svg className="koi-galop__shard-rim" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <polygon
-              points="50,15 76,50 50,85 24,50"
-              fill="none"
-              stroke="var(--galop-gold)"
-              strokeWidth="1.6"
-              vectorEffect="non-scaling-stroke"
-            />
-          </svg>
-        </div>
+      {!lightOpening && (
+        <div className="koi-galop__shards" aria-hidden>
+          <div className="koi-galop__shard koi-galop__shard--main">
+            <div className="koi-galop__shard-art" style={{ backgroundImage: `url(${officeArt})` }} />
+            <svg className="koi-galop__shard-rim" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <polygon
+                points="50,15 76,50 50,85 24,50"
+                fill="none"
+                stroke="var(--galop-gold)"
+                strokeWidth="1.6"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+          </div>
 
-        <div className="koi-galop__shard koi-galop__shard--tr">
-          <div className="koi-galop__shard-art" style={{ backgroundImage: `url(${flowerArt})` }} />
-          <svg className="koi-galop__shard-rim" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <polygon
-              points="57,10 91,8 84,46 61,39"
-              fill="none"
-              stroke="var(--galop-rim)"
-              strokeWidth="1.2"
-              vectorEffect="non-scaling-stroke"
-            />
-          </svg>
-        </div>
+          <div className="koi-galop__shard koi-galop__shard--tr">
+            <div className="koi-galop__shard-art" style={{ backgroundImage: `url(${flowerArt})` }} />
+            <svg className="koi-galop__shard-rim" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <polygon
+                points="57,10 91,8 84,46 61,39"
+                fill="none"
+                stroke="var(--galop-rim)"
+                strokeWidth="1.2"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+          </div>
 
-        <div className="koi-galop__shard koi-galop__shard--bl">
-          <div className="koi-galop__shard-art" style={{ backgroundImage: `url(${cafeArt})` }} />
-          <svg className="koi-galop__shard-rim" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <polygon
-              points="9,54 39,59 44,91 14,89"
-              fill="none"
-              stroke="var(--galop-rim)"
-              strokeWidth="1.2"
-              vectorEffect="non-scaling-stroke"
-            />
-          </svg>
-        </div>
+          <div className="koi-galop__shard koi-galop__shard--bl">
+            <div className="koi-galop__shard-art" style={{ backgroundImage: `url(${cafeArt})` }} />
+            <svg className="koi-galop__shard-rim" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <polygon
+                points="9,54 39,59 44,91 14,89"
+                fill="none"
+                stroke="var(--galop-rim)"
+                strokeWidth="1.2"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+          </div>
 
-        <div className="koi-galop__shard koi-galop__shard--tl">
-          <div className="koi-galop__shard-art" style={{ backgroundImage: `url(${shrineArt})` }} />
-          <svg className="koi-galop__shard-rim" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <polygon
-              points="13,15 41,20 35,41 16,35"
-              fill="none"
-              stroke="var(--galop-gold)"
-              strokeOpacity="0.88"
-              strokeWidth="1.3"
-              vectorEffect="non-scaling-stroke"
-            />
-          </svg>
+          <div className="koi-galop__shard koi-galop__shard--tl">
+            <div className="koi-galop__shard-art" style={{ backgroundImage: `url(${shrineArt})` }} />
+            <svg className="koi-galop__shard-rim" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <polygon
+                points="13,15 41,20 35,41 16,35"
+                fill="none"
+                stroke="var(--galop-gold)"
+                strokeOpacity="0.88"
+                strokeWidth="1.3"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 5. 光幕斜向过渡面（柔亮光带，替代硬核工程警戒带，1.78s–2.36s） */}
-      <div className="koi-galop__veil-sweep" aria-hidden />
+      {!lightOpening && <div className="koi-galop__veil-sweep" aria-hidden />}
 
       {/* 6. 第三幕：剧场级 Galgame 序幕章卡（浮于首幕实景柔暗幕之上，1.94s–2.98s） */}
       <div className="koi-galop__card-scrim" style={{ '--galop-scene': 'url(' + stageArt + ')' } as CSSProperties} aria-hidden />

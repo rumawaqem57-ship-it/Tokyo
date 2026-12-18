@@ -56,7 +56,7 @@ export default function CombatVfxLayer({ impact, backdrop }: { impact: CombatImp
     : card?.isCorrupted || labels.some(l => l.includes('明镜觉醒')) ? '悟'
     : card?.isFusion ? '星'
     : broke ? '破'
-    : card ? SCHOOL_FLASH[card.emblem] : '';
+    : card?.emblem ? SCHOOL_FLASH[card.emblem] : '';
 
   return <div className="koi-combat-vfx" data-school={card?.emblem}>
     {backdrop && createPortal(<div className="koi-vfx__blackout" data-heavy={heavy} aria-hidden="true" />, backdrop)}
@@ -64,7 +64,7 @@ export default function CombatVfxLayer({ impact, backdrop }: { impact: CombatImp
       {flashKanji}
     </span>}
     <div className="koi-vfx__impact" data-heavy={heavy}>
-      {card && (
+      {card?.emblem && (
         <CombatVfxCanvas
           burst={{
             id: impact.id,
@@ -78,7 +78,7 @@ export default function CombatVfxLayer({ impact, backdrop }: { impact: CombatImp
           }}
         />
       )}
-      {cutIn && card && <div className="koi-vfx__cutin" aria-hidden="true">
+      {cutIn && card?.heroId && <div className="koi-vfx__cutin" aria-hidden="true">
         <div className="koi-vfx__cutin-art"><CombatPortrait heroId={card.heroId} /></div>
         <strong>{card.name}</strong>
       </div>}

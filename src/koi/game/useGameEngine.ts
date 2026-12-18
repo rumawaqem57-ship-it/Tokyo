@@ -3,6 +3,7 @@ import { parseScript, stripThinking, VARIABLE_BLOCK_RE } from '../script/parser'
 import type { ScriptLine } from '../script/types';
 import { SAMPLE_FLOOR } from '../playback/sample';
 import { getIframeEvents, getTavernEvents, getTavernFn, getSillyTavernContext } from './api';
+import { sendMessage, type SendMode, type SendResult } from './sendMessage';
 import { clearRerollGuard } from '../session';
 import { CHARACTERS, CHARACTER_ALIASES } from '../playback/characters';
 
@@ -20,7 +21,7 @@ export interface GameEngine {
   isGenerating: boolean;
   storyKey: string;
   error: string | null;
-  send: (text: string, structured?: boolean) => Promise<boolean>;
+  send: (text: string, mode?: boolean | SendMode) => Promise<SendResult>;
   reroll: () => Promise<void>;
   gotoFloor: (id: number) => Promise<void>;
   prevFloor: () => void;
@@ -188,39 +189,59 @@ export function useGameEngine(): GameEngine {
   }, [reload]);
 
   const send = useCallback(
-    async (text: string, structured = false) => {
+    async (text: string, mode: boolean | SendMode = false): Promise<SendResult> => {
+      const resolvedMode: SendMode = typeof mode === 'string' ? mode : mode ? 'structured' : 'text';
       const content = text.trim();
-      if (!content || generatingRef.current) return false;
-      const slash = getTavernFn<(command: string) => Promise<any>>('triggerSlash');
-      if (!slash) {
-        setError('未连接酒馆：当前为本地演示');
-        return false;
+      if (!content) {
+        const msg = '消息内容为空';
+        setError(msg);
+        return { ok: false, written: resolvedMode === 'retry-generation', error: msg };
+      }
+      if (generatingRef.current) {
+        const msg = '请等待当前楼层生成完成';
+        setError(msg);
+        return { ok: false, written: false, error: msg };
+      }
+      if (!getTavernFn('triggerSlash')) {
+        const msg = '未连接酒馆：当前为本地演示';
+        setError(msg);
+        return { ok: false, written: false, error: msg };
       }
       setError(null);
       generatingRef.current = true;
       setIsGenerating(true);
-      if (viewingRef.current == null && lastFloorId != null) {
+      const prevViewing = viewingRef.current;
+      if (prevViewing == null && lastFloorId != null) {
         viewingRef.current = lastFloorId;
         setViewingFloorId(lastFloorId);
       }
       try {
-        const create = structured ? getTavernFn<(messages: { role: 'user'; message: string }[]) => Promise<void>>('createChatMessages') : null;
-        if (create) await create([{ role: 'user', message: content }]);
-        else await slash('/send ' + content);
-        await slash('/trigger await=true');
-        if (!getIframeEvents()?.GENERATION_ENDED) {
+        const result = await sendMessage(content, resolvedMode);
+        if (!result.ok) {
+          generatingRef.current = false;
+          setIsGenerating(false);
+          viewingRef.current = prevViewing;
+          setViewingFloorId(prevViewing);
+          setError(result.error);
+          return result;
+        }
+        const isCommission = resolvedMode === 'commission' || resolvedMode === 'retry-generation';
+        if (isCommission || !getIframeEvents()?.GENERATION_ENDED) {
           generatingRef.current = false;
           setIsGenerating(false);
           viewingRef.current = null;
           setViewingFloorId(null);
           await reload(true);
         }
-        return true;
+        return result;
       } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
         generatingRef.current = false;
         setIsGenerating(false);
-        setError(String(e));
-        return false;
+        viewingRef.current = prevViewing;
+        setViewingFloorId(prevViewing);
+        setError(msg);
+        return { ok: false, written: resolvedMode === 'retry-generation', error: msg };
       }
     },
     [lastFloorId, reload],

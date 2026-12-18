@@ -11,7 +11,7 @@ import PlayerNameModal from './components/PlayerNameModal';
 import { readPlayerName, readTavernUserName, writePlayerName } from './playerName';
 import { configureAudio, resumeAll, setAudioVolume, setBgmMood, suspendAll, unlockAudio } from './audio';
 import { useDisplayMode } from './display';
-import { applyLiteMode } from './liteMode';
+import { applyPerfTier } from './liteMode';
 
 function detectInitialFloorId(): number | null {
   try {
@@ -74,7 +74,22 @@ export default function App() {
   }, [engine.available, engine.floorId, playerName, view]);
 
   useEffect(() => {
-    applyLiteMode();
+    const apply = () => { applyPerfTier(settings.perf); };
+    apply();
+    if (settings.perf !== 'auto') return;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const pointer = window.matchMedia('(pointer: coarse)');
+    window.addEventListener('resize', apply);
+    motion.addEventListener('change', apply);
+    pointer.addEventListener('change', apply);
+    return () => {
+      window.removeEventListener('resize', apply);
+      motion.removeEventListener('change', apply);
+      pointer.removeEventListener('change', apply);
+    };
+  }, [settings.perf]);
+
+  useEffect(() => {
     window.__koiBooted = true;
     document.documentElement.dataset.koiBooted = '1';
   }, []);

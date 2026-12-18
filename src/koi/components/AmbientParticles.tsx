@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef } from 'react';
-import { isLiteMode } from '../liteMode';
+import { usePerfTier } from '../liteMode';
 
 interface Props {
   density?: number;
@@ -19,24 +19,23 @@ export const AmbientParticles = memo(function AmbientParticles({
   className,
 }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
-  // 低端机直接不画：canvas 每帧重绘是纯耗电项
-  const lite = useRef(isLiteMode()).current;
+  const perf = usePerfTier();
 
   useEffect(() => {
-    if (lite || paused) return;
+    if (perf === 'lite' || paused) return;
     const canvas = ref.current;
     if (!canvas) return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const balanced = perf === 'balanced';
     let width = 0;
     let height = 0;
     let raf = 0;
 
     const resize = () => {
+      const dpr = Math.min(balanced ? 1.25 : 2, window.devicePixelRatio || 1);
       width = canvas.clientWidth;
       height = canvas.clientHeight;
       canvas.width = Math.max(1, Math.floor(width * dpr));
@@ -49,7 +48,8 @@ export const AmbientParticles = memo(function AmbientParticles({
     observer.observe(canvas);
 
     const color = tone === 'warm' ? '255, 226, 196' : '214, 236, 238';
-    const parts = Array.from({ length: density }, () => ({
+    const count = balanced ? Math.max(6, Math.round(density * 0.4)) : density;
+    const parts = Array.from({ length: count }, () => ({
       x: Math.random() * width,
       y: Math.random() * height,
       r: Math.random() * 1.6 + 0.5,
@@ -59,10 +59,8 @@ export const AmbientParticles = memo(function AmbientParticles({
     }));
 
     const tick = () => {
-      if (document.hidden) {
-        raf = requestAnimationFrame(tick);
-        return;
-      }
+      raf = 0;
+      if (document.hidden) return;
       ctx.clearRect(0, 0, width, height);
       for (const p of parts) {
         p.x += p.vx;
@@ -80,14 +78,24 @@ export const AmbientParticles = memo(function AmbientParticles({
       }
       raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
+    const onVisibility = () => {
+      if (document.hidden) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      } else if (!raf) {
+        raf = requestAnimationFrame(tick);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    onVisibility();
 
     return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
       cancelAnimationFrame(raf);
       observer.disconnect();
     };
-  }, [density, tone, lite, paused]);
+  }, [density, tone, perf, paused]);
 
-  if (lite) return null;
+  if (perf === 'lite') return null;
   return <canvas ref={ref} className={`koi-particles ${className ?? ''}`} aria-hidden />;
 });
