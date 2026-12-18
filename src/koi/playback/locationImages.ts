@@ -1,4 +1,4 @@
-// 由脚本从 F:\写卡\photo\背景\新\图床链接.json 生成（含《守境夜行录》32 地点 / 64 图，并保留原 koi 兜底条目）。
+// 由脚本从 F:\写卡\photo\背景\新\图床链接.json 生成（含《逢魔町》32 地点 / 64 图，并保留原 koi 兜底条目）。
 // 键格式优先使用「父地点/子地点」，由 locations.ts 的 imagesFor() 精确匹配。
 const ROOT = 'https://telegraph-image-c54.pages.dev/file/AgACAgUAAyEGAAMBBRAKogA';
 const TAIL = 'EAAwIAA3cAAz0E.png';

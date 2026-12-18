@@ -97,7 +97,7 @@ export default function TitleScreen({
         <i />
       </div>
 
-      <h1 className="koi-title__name">守境夜行录</h1>
+      <h1 className="koi-title__name">逢魔町</h1>
       <nav className="koi-title__menu" aria-label="主菜单">
         {items.map((item, idx) => (
           <button

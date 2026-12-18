@@ -55,23 +55,37 @@ export function getIframeEvents(): any | null {
   }
 }
 
-/** 酒馆原生上下文：window 或 parent 的 SillyTavern.getContext()。 */
-export function getSillyTavernContext<T = any>(): T | null {
-  const scopes: any[] = [];
-  try {
-    scopes.push(window);
-  } catch {
-    /* ignore */
-  }
-  try {
-    if (window.parent && window.parent !== window) scopes.push(window.parent);
-  } catch {
-    /* 跨域 */
-  }
-  for (const scope of scopes) {
+/** 从当前 iframe 向上收集可访问的同源窗口，最多检查 8 层。 */
+export function getHostWindows(): Window[] {
+  if (typeof window === 'undefined') return [];
+  const windows: Window[] = [];
+  const seen = new Set<Window>();
+  let scope = window as Window;
+  for (let depth = 0; depth < 8 && scope && !seen.has(scope); depth++) {
+    seen.add(scope);
     try {
-      const context = scope?.SillyTavern?.getContext?.();
-      if (context) return context as T;
+      // 跨域窗口允许读取 parent，但读取 document 会抛错。
+      void scope.document;
+      windows.push(scope);
+    } catch {
+      // 跳过跨域窗口，继续检查它的父窗口。
+    }
+    try {
+      scope = scope.parent;
+    } catch {
+      break;
+    }
+  }
+  return windows;
+}
+
+/** 酒馆原生上下文：最近的同源窗口所提供的 SillyTavern.getContext()。 */
+export function getSillyTavernContext<T = any>(): T | null {
+  for (const scope of getHostWindows()) {
+    try {
+      const host = scope as Window & { SillyTavern?: { getContext?: () => T } };
+      const context = host.SillyTavern?.getContext?.();
+      if (context) return context;
     } catch {
       /* ignore */
     }

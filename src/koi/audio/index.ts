@@ -22,7 +22,7 @@ export type { AmbienceKey, BgmMood, SfxName };
 
 export { playSfx, setGenerating, setAmbience, setBgmMood, suspendAll, resumeAll };
 
-/** 地点主题 label → 环境音（昼 / 夜）。覆盖原 koi 与《守境夜行录》全部主题地点。 */
+/** 地点主题 label → 环境音（昼 / 夜）。覆盖原 koi 与《逢魔町》全部主题地点。 */
 const LABEL_AMBIENCE: Record<string, [AmbienceKey, AmbienceKey]> = {
   公寓: ['apartment-day', 'apartment-night'],
   江晚照的公寓: ['apartment-day', 'apartment-night'],

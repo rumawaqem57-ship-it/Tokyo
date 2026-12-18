@@ -4,7 +4,7 @@ import type { SceneLocation, ScenePhase, ScriptLine } from './types.ts';
  * 剧本解析器：楼层文本 → ScriptLine[]。
  *
  * 纯函数，零酒馆依赖，可直接用 Node 跑单测。
- * 解析顺序（不可颠倒）：先剥思维链 → 再取 <content> → 再逐行状态机。
+ * 解析顺序：先剥思维链 → 再取正文块 → 再逐行解析。
  */
 
 /** 思维链标签（成对剥离）。新标签往这里加，播放/历史/重生成共用这一份。 */
@@ -26,24 +26,26 @@ const THINKING_TAGS = [
   'scratchpad',
 ] as const;
 
-// 不用反向引用：模型常见 <Think>…</think> 大小写不一致；标签也可能带属性
 const THINKING_RE = new RegExp(
-  `<(${THINKING_TAGS.join('|')})\\b[^>]*>[\\s\\S]*?<\\/(?:${THINKING_TAGS.join('|')})\\s*>`,
+  `<(?:${THINKING_TAGS.join('|')})\\b[^>]*>[\\s\\S]*?<\\/(?:${THINKING_TAGS.join('|')})\\s*>`,
   'gi',
 );
+const CATGOD_THINKING_RE = /<(think_nya|report_nya)~?(?=[\s>])[^>]*(?<!\/)>[\s\S]*?<\/\1~?\s*>/gi;
 
 /** 去掉成对思维链标签（含内容）。 */
 export function stripThinking(raw: string): string {
-  return raw.replace(THINKING_RE, '');
+  return raw.replace(CATGOD_THINKING_RE, '').replace(THINKING_RE, '').replace(/<!--\s*<\/think>\s*-->/gi, '');
 }
 
-const CONTENT_BLOCK_RE = /<content>([\s\S]*?)<\/content>/gi;
+const CONTENT_BLOCK_RE = /<content(?=[\s>])[^>]*>([\s\S]*?)<\/content\s*>/gi;
+const GAME_BLOCK_RE = /<game(?=[\s>])[^>]*>([\s\S]*?)<\/game\s*>/gi;
 export const VARIABLE_BLOCK_RE = /<(JSONPatch|json_patch|UpdateVariable|VariableUpdate)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
 
 /** 预设的演出层标签：这些块不属于正文，整块丢弃。 */
 const NON_BODY_BLOCKS = [
   'tucao',
   'options',
+  'option',
   'guifan',
   'danmu',
   'disclaimer',
@@ -68,6 +70,13 @@ const NON_BODY_BLOCKS = [
   'analysis',
   'reasoning',
   'thought',
+  'think_nya',
+  'think_nya~',
+  'report_nya',
+  'report_nya~',
+  'comment',
+  'background',
+  'os',
   'style',
   'script',
 ] as const;
@@ -92,42 +101,43 @@ const FLOOR_MARK_RE = /^[（(【[「]?\s*(?:第\s*\d+\s*[楼層层]|#\s*\d+)\s*[
  * 于是正文只剩下思维链的前半段、选项则变成"思维链若干行 + 正文前几段"。
  */
 function stripMetaBlocks(text: string): string {
-  let out = stripThinking(text);
-  // 标签名末尾带波浪号：<konatan_planning~>…</konatan_planning~>
-  out = out.replace(/<konatan_planning~?[^>]*>[\s\S]*?<\/konatan_planning~?\s*>/gi, '');
+  let out = stripThinking(text.replace(/<!--\s*Technical Footer Start[\s\S]*?Technical Footer End\s*-->/gi, ''));
   out = out.replace(/<IzumiEdit\b[^>]*>[\s\S]*?<\/IzumiEdit\s*>/gi, '');
+
+  // Izumi 有时只输出前导规划块的闭标签。正文开始后遇见的闭标签不截掉前文。
+  const planningEnd = /<\/konatan_planning~\s*>/i.exec(out);
+  if (planningEnd) {
+    const prefix = out.slice(0, planningEnd.index);
+    if (!/<(?:content|game|konatan_planning~?)(?=[\s>])/i.test(prefix)) {
+      out = out.slice(planningEnd.index + planningEnd[0].length);
+    }
+  }
+  out = out.replace(/<konatan_planning~?(?=[\s>])[^>]*>[\s\S]*?<\/konatan_planning~?\s*>/gi, '');
   return out;
 }
 
 /** 去掉预设的演出层块，只留下正文文字；<user>/<clue> 等协议标签不动。 */
 function stripNonBodyBlocks(text: string): string {
-  let out = stripMetaBlocks(text);
+  let out = text;
   for (const tag of NON_BODY_BLOCKS) {
     const name = escapeRegExp(tag);
     // 用 lookahead 代替 \b：标签名可能以 ~ 结尾（konatan_planning~），\b 在 ~ 与 > 之间不成立；
     // 同时避免 konatan_planning 误吃 konatan_planning~ 的开标签。
-    out = out.replace(new RegExp(`<${name}(?=[\\s/>]|$)[^>]*>[\\s\\S]*?<\\/${name}\\s*>`, 'gi'), '');
+    out = out.replace(new RegExp(`<${name}(?=[\\s>])[^>]*(?<!/)>[\\s\\S]*?<\\/${name}\\s*>`, 'gi'), '');
   }
   // 自闭合/残留的演出层标签
   out = out.replace(/<StatusPlaceHolderImpl\b[^>]*\/?>/gi, '');
   out = out.replace(/<\/?konatan_planning~?[^>]*>/gi, '');
   out = out.replace(/<br\s*\/?>/gi, '\n');
-  // 模型偶尔漏掉 </options>，未闭合块会把选项原文漏进正文 —— 从该标签起截掉尾巴。
-  // 但正文里也可能**提到**这个字面量（"下次讨论 <options> 怎么写"），
-  // 所以只在整个标签独占行首时才认定是块开始。
-  const openOptions = out.search(/<options\b/i);
-  if (openOptions >= 0 && !/<\/options\s*>/i.test(out)) {
-    const lineStart = out.lastIndexOf('\n', openOptions) + 1;
-    if (out.slice(lineStart, openOptions).trim() === '') out = out.slice(0, openOptions);
+
+  // 行首未闭合的演出层块从开标签起截掉，避开正文行内对标签的引用。
+  for (const tag of ['options', 'tucao', 'htmlcontent', 'disclaimer', 'advice', 'comment', 'background', 'summary', 'think_nya', 'report_nya']) {
+    const open = out.search(new RegExp(`^[\\t ]*<${tag}~?(?=[\\s>])[^>]*(?<!/)>`, 'im'));
+    if (open >= 0 && !new RegExp(`</${tag}~?\\s*>`, 'i').test(out)) out = out.slice(0, open);
   }
-  // 同理：<tucao>/<htmlcontent> 未闭合且独占行首时，一并截断
-  for (const tag of ['tucao', 'htmlcontent', 'disclaimer', 'advice']) {
-    const open = out.search(new RegExp(`<${tag}\\b`, 'i'));
-    if (open < 0) continue;
-    if (new RegExp(`</${tag}\\s*>`, 'i').test(out)) continue;
-    const lineStart = out.lastIndexOf('\n', open) + 1;
-    if (out.slice(lineStart, open).trim() === '') out = out.slice(0, open);
-  }
+  out = out.replace(/`<done\s*>`|<done\s*>/gi, '');
+  out = out.replace(/^[\t ]*```(?:start|end)[\t ]*$/gim, '');
+  out = out.replace(/<\/?(?:game|content|think_nya|report_nya|comment|summary|background)\b[^>]*>/gi, '');
   // 只剥 HTML 外壳，保留里面的文字；注意不要把 <user> 误当成 <u>
   out = out.replace(
     /<\/?(?:span|div|p|b|strong|i|em|u|s|section|article|h[1-6]|ul|ol|li|blockquote)(?=\s|\/?>)[^>]*>/gi,
@@ -143,40 +153,57 @@ function stripOuterFence(text: string): string {
   return match ? match[1].trim() : trimmed;
 }
 
-/** 工具调用型预设：消息可能是 {"content":"…"} 或 tool_calls[].function.arguments。 */
-function extractJsonContent(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith('{')) return null;
-  try {
-    const value = JSON.parse(trimmed) as any;
-    if (typeof value?.content === 'string') return value.content;
-    const args = value?.tool_calls?.[0]?.function?.arguments;
-    if (typeof args === 'string') {
-      const inner = JSON.parse(args) as any;
-      if (typeof inner?.content === 'string') return inner.content;
-    }
-  } catch {
-    // 不是 JSON：交给正常流程
-  }
-  return null;
+type JsonObject = Record<string, unknown>;
+
+function isJsonObject(value: unknown): value is JsonObject {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/**
- * 取出可播正文：
- * - 有 <content> 块：只取块内，并剥掉块内的演出层标签；
- * - 没有：先看是不是工具调用 JSON，再降级为「剥完思维链的全文」。
- */
-export function extractPlayable(raw: string): string {
-  const cleaned = stripOuterFence(stripMetaBlocks(raw.replace(VARIABLE_BLOCK_RE, '')));
-  const jsonContent = cleaned.includes('<content>') ? null : extractJsonContent(cleaned);
-  const source = jsonContent ?? cleaned;
-  const blocks: string[] = [];
-  CONTENT_BLOCK_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = CONTENT_BLOCK_RE.exec(source)) !== null) {
-    blocks.push(match[1]);
+function parseJsonObject(text: string): JsonObject | null {
+  if (!text.trimStart().startsWith('{')) return null;
+  try {
+    const value: unknown = JSON.parse(text);
+    return isJsonObject(value) ? value : null;
+  } catch {
+    return null;
   }
-  const body = stripNonBodyBlocks(blocks.length > 0 ? blocks.join('\n') : source);
+}
+
+function cleanMessageText(text: string): string {
+  return stripOuterFence(stripMetaBlocks(text.replace(VARIABLE_BLOCK_RE, '')));
+}
+
+function prepareMessage(raw: string): { text: string; json: JsonObject[] } {
+  const text = cleanMessageText(raw);
+  // 优先解码原始 JSON，避免在转义字符串里把思维链、标签或换行当成消息外层来处理。
+  const root = parseJsonObject(stripOuterFence(raw)) ?? parseJsonObject(text);
+  if (!root) return { text, json: [] };
+
+  const call: unknown = Array.isArray(root.tool_calls) ? root.tool_calls[0] : undefined;
+  const args = isJsonObject(call) && isJsonObject(call.function) ? call.function.arguments : undefined;
+  const inner = typeof args === 'string' ? parseJsonObject(args) : null;
+  return { text, json: inner ? [root, inner] : [root] };
+}
+
+/** 小猫之神与旧工具调用格式的正文字段共用同一优先级。 */
+function extractJsonContent(json: JsonObject[]): string | undefined {
+  for (const key of ['game_content', 'game', 'story_body', 'content']) {
+    for (const value of json) {
+      const content = value[key];
+      if (typeof content === 'string') return content;
+    }
+  }
+  return undefined;
+}
+
+/** 按 <content>、<game>、全文的顺序取正文，再清出演出层。 */
+export function extractPlayable(raw: string): string {
+  const { text, json } = prepareMessage(raw);
+  const jsonContent = extractJsonContent(json);
+  const source = jsonContent === undefined ? text : cleanMessageText(jsonContent);
+  const contentBlocks = [...source.matchAll(CONTENT_BLOCK_RE)];
+  const blocks = contentBlocks.length > 0 ? contentBlocks : [...source.matchAll(GAME_BLOCK_RE)];
+  const body = stripNonBodyBlocks(blocks.length > 0 ? blocks.map(block => block[1]).join('\n') : source);
   // 楼层标记（第2楼）不是剧情，历史/播放都不该看到
   return body
     .split(/\r?\n/)
@@ -192,7 +219,7 @@ function stripClueTags(text: string): string {
 }
 
 /* ============================================================
- * 选项解析（Izumi 预设的 <options> 块）
+ * 选项解析（小猫之神与 Izumi 的 <options> 块）
  * 预设格式：
  *   <options>
  *   >选项一：[…]
@@ -201,7 +228,9 @@ function stripClueTags(text: string): string {
  * ============================================================ */
 
 const OPTIONS_BLOCK_RE = /<options\b[^>]*>([\s\S]*?)<\/options\s*>/gi;
+const OPTION_BLOCK_RE = /<option\b[^>]*>([\s\S]*?)<\/option\s*>/gi;
 const OPTION_LINE_RE = /^\s*[>＞]?\s*选项\s*[一二三四五六七八九十\d]*\s*[：:.、]\s*/;
+const OPTION_LIST_RE = /^\s*(?:[>＞•]|[-*](?![-*])|\d+\s*[.、])/;
 const OPTION_MAX = 6;
 const OPTION_LEN = 140;
 
@@ -211,43 +240,52 @@ function cleanOptionLine(line: string): string {
   if (!text) return '';
 
   text = text.replace(/^[>＞]\s*/, '');
-  text = text.replace(/^[-*+•]\s*/, '');
+  text = text.replace(/^(?:[-+•]|\*(?!\*))\s*/, '');
   text = text.replace(/^\d+\s*[.、)]\s*/, '');
   text = text.replace(OPTION_LINE_RE, '');
   text = text.replace(/\*\*/g, ''); // markdown 粗体标记（可能是片段，不一定是整行包裹）
-  text = text.replace(/^["“「『]([\s\S]*)["”」』]$/, '$1');
   text = text.replace(/<[^>]+>/g, '').trim();
+  text = text.replace(/^["“「『]([\s\S]*)["”」』]$/, '$1').trim();
 
   // 纯标签行、纯分隔符直接丢
   if (!text || /^[-—=_·.。]+$/.test(text)) return '';
   return text.slice(0, OPTION_LEN);
 }
 
-/**
- * 从楼层原文里抽选项。
- * 只认「选项X：」前缀行 —— 模型经常把思维链/正文整段塞进 <options>，
- * 那些行没有前缀，按"收所有非空行"会把思维链当成四个选项显示出来。
- */
+/** 块内优先取 <option>，其次取「选项X：」和显式列表。块外只认「选项X：」。 */
 export function extractOptions(raw: string): string[] {
-  // 先剥思维链/规划块：里面可能写着「<options>（4つの選択肢）を配置する。」
-  const source = stripMetaBlocks(raw.replace(VARIABLE_BLOCK_RE, ''));
+  const { text, json } = prepareMessage(raw);
+  const jsonContent = extractJsonContent(json);
+  const source = jsonContent === undefined ? text : cleanMessageText(jsonContent);
+  const sources: string[] = [];
+  for (const value of json) {
+    if (typeof value.options !== 'string') continue;
+    const options = cleanMessageText(value.options);
+    sources.push(/<options\b/i.test(options) ? options : `<options>\n${options}\n</options>`);
+  }
+  sources.push(source);
 
-  const collectPrefixed = (body: string): string[] =>
-    body
-      .split(/\r?\n/)
-      .filter(line => OPTION_LINE_RE.test(line.trim()))
-      .map(cleanOptionLine)
-      .filter(Boolean);
+  for (const source of sources) {
+    for (const block of source.matchAll(OPTIONS_BLOCK_RE)) {
+      const tagged = [...block[1].matchAll(OPTION_BLOCK_RE)]
+        .map(item => cleanOptionLine(item[1]))
+        .filter(Boolean);
+      if (tagged.length > 0) return dedupeOptions(tagged);
 
-  // 优先：合格的 <options> 块（至少两条带前缀）
-  for (const block of source.matchAll(OPTIONS_BLOCK_RE)) {
-    const items = collectPrefixed(block[1]);
-    if (items.length >= 2) return dedupeOptions(items);
+      const prefixed = collectOptionLines(block[1], OPTION_LINE_RE);
+      if (prefixed.length >= 2) return dedupeOptions(prefixed);
+
+      const listed = collectOptionLines(block[1], OPTION_LIST_RE);
+      if (listed.length >= 2) return dedupeOptions(listed);
+    }
   }
 
-  // 兜底：没有块 / 块不合格 → 全文扫前缀行，同样要连续两条以上
-  const loose = collectPrefixed(source);
+  const loose = sources.flatMap(source => collectOptionLines(source, OPTION_LINE_RE));
   return loose.length >= 2 ? dedupeOptions(loose) : [];
+}
+
+function collectOptionLines(text: string, marker: RegExp): string[] {
+  return text.split(/\r?\n/).filter(line => marker.test(line)).map(cleanOptionLine).filter(Boolean);
 }
 
 function dedupeOptions(list: string[]): string[] {

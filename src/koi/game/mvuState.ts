@@ -56,7 +56,7 @@ export interface StatData {
   readonly 女主: Readonly<Record<HeroId, HeroineState>>;
 }
 
-// 初值来自《守境夜行录》V4.4 card/mvu-init.json。
+// 初值来自《逢魔町》V4.4 card/mvu-init.json。
 export const DEFAULT_STAT_DATA: StatData = {
   "世界": {
     "当前时间": "下午 14:15 · 昼",

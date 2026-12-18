@@ -32,6 +32,7 @@ import BattleTransition, { type BattleTransitionKind, type BattleTransitionReque
 import { detectBattleState, type BattleSnapshot } from '../battle/state';
 import { readChapterSaves, writeChapterSave, clearChapterSaves, type ChapterSave } from '../saves';
 import type { GameEngine } from '../game/useGameEngine';
+import { usePresetOptionsEnabled } from '../game/presetOptions';
 import { extractOptions } from '../script/parser';
 import { writeRerollGuard, clearRerollGuard } from '../session';
 import { AUTO_DELAY, SPEED_CPS, SPEED_LABEL, type KoiSettings, type TextSpeed } from '../settings';
@@ -733,9 +734,10 @@ export default function Playback({
     }
   }, [index, lines, playerName, inTransition]);
 
-  const options = useMemo(() => extractOptions(story.raw), [story.raw]);
+  const presetOptionsEnabled = usePresetOptionsEnabled(engine.available);
+  const options = useMemo(() => (presetOptionsEnabled ? extractOptions(story.raw) : []), [presetOptionsEnabled, story.raw]);
   const showChoices =
-    options.length > 0 && index >= last && !typing && !engine.isGenerating && !overlayOpen && !boxHidden && !renderedCombat;
+    presetOptionsEnabled && options.length > 0 && index >= last && !typing && !engine.isGenerating && !overlayOpen && !boxHidden && !renderedCombat;
 
   const pickOption = useCallback(
     (text: string) => {

@@ -20,7 +20,7 @@ const DEFAULT_THEME: LocationTheme = {
 
 /**
  * 地点主题表。key 用 `[scene:父地点/…]` 的第一段；也接受末级地点名兜底。
- * 兼容《守境夜行录》8 大父地点（含里世界「界境裂痕」）与原 koi 地点。
+ * 兼容《逢魔町》8 大父地点（含里世界「界境裂痕」）与原 koi 地点。
  */
 const THEMES: Record<string, LocationTheme> = {
   暮川事务所: {

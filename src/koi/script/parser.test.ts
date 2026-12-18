@@ -72,6 +72,123 @@ test('工具调用 JSON 只取 content 字段', () => {
   assert.ok(!playable.includes('content'));
 });
 
+test('小猫之神思维链标签容忍大小写、属性与波浪号', () => {
+  for (const tag of ['think_nya', 'think_nya~', 'report_nya', 'report_nya~']) {
+    const raw = `<${tag.toUpperCase()} lang="zh">不要播<options>草稿</${tag}> <!-- </think> -->正文`;
+    assert.equal(stripThinking(raw).trim(), '正文', tag);
+  }
+});
+
+test('小猫之神 3.7 Full 取 game 正文，保留说话人并清洗 option 标签', () => {
+  const raw = `<think_nya>内部记录里写了 <options> 字面量。</think_nya><!--</think>-->
+<game mode="story">
+<!--speaker:林栖-->
+“走吧。”
+</game>
+<options>
+<option><b>😏 摸摸她的头</b></option>
+<OPTION id="2"><span>问她去哪儿</span></OPTION>
+<option>问她去哪儿</option>
+>选项一：不要用这条兜底。
+>选项二：也不要用这条兜底。
+</options>
+<summary>场景摘要</summary>
+<comment>作者吐槽</comment>`;
+  assert.equal(extractPlayable(raw), '<!--speaker:林栖-->\n“走吧。”');
+  assert.deepEqual(parseScript(raw).map(({ speaker, text }) => [speaker, text]), [['林栖', '走吧。']]);
+  assert.deepEqual(extractOptions(raw), ['😏 摸摸她的头', '问她去哪儿']);
+});
+
+test('game 内嵌多个 content 时只读 content，否则按顺序合并 game', () => {
+  const raw = '<game>旁白占位<content>第一段</content><content lang="zh">第二段</content></game><game>外层文字</game>';
+  assert.equal(extractPlayable(raw), '第一段\n第二段');
+  assert.equal(extractPlayable('外层文字<game>第一段</game><GAME>第二段</GAME>'), '第一段\n第二段');
+});
+
+test('小猫之神工具调用正文使用 game_content、game、story_body、content 的优先级', () => {
+  const fields = Object.entries({ game_content: '优先正文', game: '游戏正文', story_body: '故事正文', content: '旧格式正文' });
+  for (const [index, [, expected]] of fields.entries()) {
+    assert.equal(extractPlayable(JSON.stringify(Object.fromEntries(fields.slice(index)))), expected);
+  }
+});
+
+test('解码工具调用 arguments 里的正文和字符串选项', () => {
+  const raw = JSON.stringify({
+    content: '外层占位',
+    tool_calls: [{ function: { arguments: JSON.stringify({
+      game_content: '<think_nya>草稿</think_nya><game><content>第一句。\n“第二句。”</content></game>',
+      options: '<option><b>👋 打招呼</b></option>',
+    }) } }],
+  });
+  assert.equal(extractPlayable(raw), '第一句。\n“第二句。”');
+  assert.deepEqual(extractOptions(raw), ['👋 打招呼']);
+  assert.deepEqual(extractOptions(JSON.stringify({ game: '正文。', options: '>选项一：继续\n>选项二：回头' })), ['继续', '回头']);
+});
+
+test('Izumi 1029 丢弃孤立规划尾标记、演出附注和弹幕页脚，保留正文与选项', () => {
+  const raw = `思维链里先写字面量 <options>，再开始正文。
+>选项一：假选项甲
+>选项二：假选项乙
+</konatan_planning~>
+<tucao>吐槽</tucao>
+<disclaimer>免责声明</disclaimer>
+走廊没人。
+<!-- technical footer START
+<danmu>弹幕</danmu>
+<options><option>页脚里的假选项</option></options>
+TECHNICAL FOOTER END -->
+<advice>建议</advice>
+<current_event>当前事件</current_event><progress>进度</progress>
+<options>
+>选项一：往楼下走。
+>选项二：先敲门。
+</options>
+<done>`;
+  assert.equal(extractPlayable(raw), '走廊没人。');
+  assert.deepEqual(extractOptions(raw), ['往楼下走。', '先敲门。']);
+});
+
+test('Izumi 孤立规划尾标记出现在正文块内时保留前文', () => {
+  for (const tag of ['content', 'game']) {
+    assert.equal(extractPlayable(`<${tag}>前文。</konatan_planning~>后文。</${tag}>`), '前文。后文。');
+  }
+  assert.equal(extractPlayable('可播前文。<konatan_planning~>草稿</konatan_planning~>可播后文。'), '可播前文。可播后文。');
+});
+
+test('正文降级时清掉残余标签、围栏和演出块', () => {
+  const raw = [
+    '```start', '<game>（第2楼）', '路灯亮了。',
+    '<option>独立选项</option><os>心声</os><background>背景信息</background>',
+    '</content></report_nya~></think_nya></comment></summary></background>',
+    '<!-- </think> -->', '<done>', '`<done>`', '```end',
+  ].join('\n');
+  assert.equal(extractPlayable(raw), '路灯亮了。');
+});
+
+test('行首未闭合演出层标签会截去后续内容', () => {
+  for (const tag of ['comment', 'background', 'summary', 'think_nya', 'report_nya~']) {
+    assert.equal(extractPlayable(`<game>路灯亮了。\n  <${tag} lang="zh">剩下的是附注</game>`), '路灯亮了。', tag);
+  }
+  assert.equal(extractPlayable('<comment />\n路灯亮了。'), '路灯亮了。');
+});
+
+test('选项列表兜底只取明确标记行，去重且最多保留六条', () => {
+  const raw = `<options class="choices">
+这一行是说明。
+> 第一个
+＞ 第二个
+- 第三个
+* 第四个
+• 第四个
+1. 第五个
+2、 第六个
+- 第七个
+</options>`;
+  assert.deepEqual(extractOptions(raw), ['第一个', '第二个', '第三个', '第四个', '第五个', '第六个']);
+  assert.deepEqual(extractOptions('<options>- 只有一条\n这行是正文</options>'), []);
+  assert.deepEqual(extractOptions('> 独立引用\n> 也是独立引用'), []);
+});
+
 test('小说体引号对白按上下文补说话人', () => {
   const raw = `[scene:住宅/客厅-夜]
 桐谷朔停下脚步，向她打了声招呼。
@@ -314,8 +431,8 @@ test('引号对白推断不出说话人时留空，不挂默认名', () => {
 });
 
 test('正文提到卡名不会把后续对白全标成卡名', () => {
-  const raw = '<content>她低声提起守境夜行录这个词。\n"你好。"\n"请进。"</content>';
-  // 关键：names 里没有卡名（守境夜行录），所以不会被 findMentioned 捕获
+  const raw = '<content>她低声提起逢魔町这个词。\n"你好。"\n"请进。"</content>';
+  // names 里没有卡名（逢魔町），所以不会被 findMentioned 捕获
   const lines = parseScript(raw, { names: ['林栖'], defaultSpeaker: '' });
   assert.equal(lines[1].speaker, undefined);
   assert.equal(lines[2].speaker, undefined);
