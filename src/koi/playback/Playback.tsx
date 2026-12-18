@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ScriptLine } from '../script/types';
+import type { SceneLocation, ScriptLine } from '../script/types';
+import { buildAcceptCommissionPrompt, COMMISSIONS, type CommissionItem } from '../game/commissions';
 import { HEROINES, canonicalHero, type HeroId } from './characters';
 import { DEFAULT_STAT_DATA, readMvuFloor, useMvuStatData, type MvuSnapshot } from '../game/mvuState';
 import { COMBAT_RULES, ENEMIES, ENEMY_PROFILES, resolveTurn } from '../battle/combat-engine.generated.mjs';
@@ -11,6 +12,7 @@ import EnemyStage from '../components/EnemyStage';
 import BattleForeground from '../components/BattleForeground';
 import CombatVfxLayer, { COMBAT_IMPACT_MS, impactSeverity, PlayerHitOverlay, type CombatImpact, type PlayerHit } from '../components/CombatVfxLayer';
 import HunterHudModal from '../components/HunterHudModal';
+import FloatingPhoneWidget from '../components/PhoneDesktop';
 import SkillCardBar, { type CombatAim, type TacticalResult } from '../components/SkillCardBar';
 import CharacterStage, { type CastMember } from './CharacterStage';
 import DialogueBox from './DialogueBox';
@@ -214,6 +216,11 @@ export default function Playback({
   const toastTimer = useRef(0);
   const mvu = useMvuStatData(engine.floorId, engine.storyKey, engine.available);
   const [demoBattle, setDemoBattle] = useState<BattleState | null>(null);
+  const [demoCommissionId, setDemoCommissionId] = useState('flower');
+  const [demoCompletedIds, setDemoCompletedIds] = useState<string[]>([]);
+  const [demoBattleLocation, setDemoBattleLocation] = useState<SceneLocation>(DEMO_LOCATION);
+  const [demoParty, setDemoParty] = useState<readonly HeroId[]>(DEMO_PARTY);
+  const demoEncounter = useRef<string | null>(null);
   const [demoRun, setDemoRun] = useState(0);
   const [result, setResult] = useState<TacticalResult | null>(null);
   const [combatAim, setCombatAim] = useState<CombatAim | null>(null);
@@ -263,8 +270,28 @@ export default function Playback({
   }, []);
 
   const renderedCombat = renderedBattle.signal === true && !opening;
-  const statData = engine.available ? renderedHost.mvu.statData :
+  const demoCommission = COMMISSIONS.find(item => item.id === demoCommissionId) ?? COMMISSIONS[0];
+  const demoCompleted = demoCompletedIds.includes(demoCommissionId);
+  const quest = {
+    名称: demoCommission.title,
+    表层要求: demoCommission.summary,
+    怪异阶级: demoCompleted ? '已讨伐' as const : demoCommission.tier,
+    规则锁状态: demoCommission.ruleLockNeeded ? (demoCompleted ? '已勘破' as const : '未勘破' as const) : '无需破锁' as const,
+    核心规则与弱点: demoCommission.tabooTip + ' 弱点：' + demoCommission.weaknesses.join('、'),
+    进度: demoCompleted ? '讨伐完成' : '已受托，待出发',
+  };
+  const baseStatData = engine.available ? renderedHost.mvu.statData :
     demoBattle ? demoStatData(DEFAULT_STAT_DATA, demoBattle) : DEFAULT_STAT_DATA;
+  const statData = engine.available ? baseStatData : {
+    ...baseStatData,
+    世界: {
+      ...baseStatData.世界,
+      当前地点: renderedCombat ? demoBattleLocation.path : baseStatData.世界.当前地点,
+      当前委托: renderedCombat ? (demoEncounter.current ? { ...baseStatData.世界.当前委托, 名称: quest.名称, 表层要求: quest.表层要求 } :
+        baseStatData.世界.当前委托) : quest,
+    },
+    战局: renderedCombat ? baseStatData.战局 : { ...baseStatData.战局, 在场搭档: demoParty },
+  };
   const liveBattle = useMemo(() => renderedHost.mvu.canPlan ?
     battleStateFromStatData(renderedHost.mvu.statData, renderedHost.turn) : null, [renderedHost]);
   const activeBattle = engine.available ? liveBattle : demoBattle;
@@ -359,9 +386,9 @@ export default function Playback({
     setRenderedHost(targetHost.current);
   }, []);
 
-  const startBattleTransition = useCallback((kind: BattleTransitionKind, battle: BattleSnapshot) => {
+  const startBattleTransition = useCallback((kind: BattleTransitionKind, battle: BattleSnapshot, demoPartyOverride = DEMO_PARTY) => {
     if (kind === 'enter') {
-      const enteringParty = engine.available ? targetHost.current.mvu.statData.战局.在场搭档 : DEMO_PARTY;
+      const enteringParty = engine.available ? targetHost.current.mvu.statData.战局.在场搭档 : demoPartyOverride;
       warmBattleSprites(enteringParty, identifyEnemy(battle.enemyName));
     }
     const request: BattleTransitionRequest = {
@@ -452,15 +479,22 @@ export default function Playback({
     return () => window.clearTimeout(timer);
   }, [combatSettling]);
 
-  const triggerDemo = useCallback((kind: BattleTransitionKind, meta?: BattleMeta) => {
+  const triggerDemo = useCallback((kind: BattleTransitionKind, meta?: BattleMeta, encounter?: {
+    item: CommissionItem; party: readonly HeroId[];
+  }) => {
     if (engine.available || opening || (kind === 'enter') === (targetBattle.current.signal === true)) return;
     unlockAudio();
+    const enemyId = encounter?.item.enemyId ?? 'flower';
     if (kind === 'enter') {
-      setDemoBattle(makeDemoBattle(DEFAULT_STAT_DATA));
+      demoEncounter.current = encounter?.item.id ?? null;
+      setDemoBattleLocation(encounter ? {
+        path: encounter.item.locationPath, displayName: encounter.item.locationLabel, phase: encounter.item.phase,
+      } : DEMO_LOCATION);
+      setDemoBattle(makeDemoBattle(DEFAULT_STAT_DATA, undefined, enemyId, encounter?.party));
       setDemoRun(id => id + 1);
       setResult(null);
     }
-    const enemy = kind === 'enter' ? demoEnemy('flower') : targetBattle.current;
+    const enemy = kind === 'enter' ? demoEnemy(enemyId) : targetBattle.current;
     const battle: BattleSnapshot = {
       enemyName: meta?.enemyName || enemy.enemyName,
       weakness: meta?.weakness === undefined ? enemy.weakness : meta.weakness,
@@ -469,8 +503,47 @@ export default function Playback({
       exitOutcome: kind === 'exit-disengage' ? 'disengage' : 'victory',
     };
     targetBattle.current = battle;
-    startBattleTransition(kind, battle);
+    startBattleTransition(kind, battle, encounter?.party);
   }, [engine.available, opening, startBattleTransition]);
+
+  function acceptDemoCommission(item: CommissionItem, party: readonly HeroId[]) {
+    setDemoCommissionId(item.id);
+    setDemoParty(party);
+    setDemoCompletedIds(ids => ids.filter(id => id !== item.id));
+  }
+
+  function launchCommissionDemo(item: CommissionItem, party: readonly HeroId[]) {
+    if (!item.enemyId || inTransition) return;
+    acceptDemoCommission(item, party);
+    triggerDemo('enter', undefined, { item, party });
+  }
+
+  function dispatchCommission(item: CommissionItem, party: readonly HeroId[], active: boolean) {
+    if (!engine.available) {
+      acceptDemoCommission(item, party);
+      showToast(`已受托「${item.title}」（本地演示）`);
+      return;
+    }
+    if (engine.isGenerating) {
+      showToast('请等待当前楼层生成完成');
+      return;
+    }
+    void engine.send(buildAcceptCommissionPrompt(item, party, active));
+  }
+
+  function carryPhoneToStory(prompt: string) {
+    if (!prompt.trim()) return;
+    if (!engine.available) {
+      showToast('未连接酒馆：本地演示已保留至手机备忘');
+      return;
+    }
+    if (engine.isGenerating) {
+      showToast('请等待当前楼层生成完成');
+      return;
+    }
+    void engine.send(prompt);
+    showToast('已带入主线剧情');
+  }
 
   useLayoutEffect(() => {
     if (engine.available) return;
@@ -493,7 +566,11 @@ export default function Playback({
     const battle = { ...targetBattle.current, ...demoEnemy(id) };
     targetBattle.current = battle;
     setRenderedBattle(battle);
-    setDemoBattle(makeDemoBattle(DEFAULT_STAT_DATA, undefined, id));
+    if (id !== demoBattle?.enemyId) {
+      demoEncounter.current = null;
+      setDemoBattleLocation(DEMO_LOCATION);
+    }
+    setDemoBattle(makeDemoBattle(DEFAULT_STAT_DATA, undefined, id, demoEncounter.current ? demoBattle?.party : undefined));
     setDemoRun(run => run + 1);
     setResult(null);
     setCombatAim(null);
@@ -526,6 +603,9 @@ export default function Playback({
       if (hurt) triggerPlayerHit(hurt.damage, hurt.label, 'enemy');
       setDemoBattle(next);
       if (next.status !== 'active') {
+        if (next.status === 'won' && demoEncounter.current === demoCommissionId) {
+          setDemoCompletedIds(ids => ids.includes(demoCommissionId) ? ids : [...ids, demoCommissionId]);
+        }
         const exit = () => {
           setDemoFinishing(false);
           triggerDemo(next.status === 'won' ? 'exit-victory' : 'exit-disengage');
@@ -658,10 +738,11 @@ export default function Playback({
     [engine, showToast],
   );
 
-  const stageLocation = renderedCombat && !engine.available ? DEMO_LOCATION : current?.location;
+  const stageLocation = renderedCombat && !engine.available ? demoBattleLocation : current?.location;
   const locationPath = stageLocation?.path;
   const locationPhase = stageLocation?.phase;
-  const locationLabel = stageLocation ? themeFor(stageLocation, playerName).label : null;
+  const locationLabel = renderedCombat && !engine.available && demoEncounter.current ? demoBattleLocation.displayName :
+    stageLocation ? themeFor(stageLocation, playerName).label : null;
   const openingSceneImages = imagesFor(stageLocation, playerName);
   const openingBgUrl = locationPhase === '夜'
     ? (openingSceneImages.night ?? openingSceneImages.day)
@@ -1114,6 +1195,21 @@ export default function Playback({
           locationLabel={locationLabel}
           locationPhase={locationPhase}
           onDone={finishOpening}
+        />
+      )}
+
+      {!renderedCombat && !opening && (
+        <FloatingPhoneWidget
+          playerName={playerName}
+          statData={statData}
+          scenePath={current?.location?.path}
+          connected={engine.available}
+          generating={engine.isGenerating}
+          completedIds={engine.available ? [] : demoCompletedIds}
+          onDispatchCommission={dispatchCommission}
+          onDemoCommission={launchCommissionDemo}
+          onCarryToStory={carryPhoneToStory}
+          onOpenHunter={() => setHunterOpen(true)}
         />
       )}
 

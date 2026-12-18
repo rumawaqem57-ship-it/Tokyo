@@ -5,13 +5,15 @@ import HtmlWebpackPlugin from 'html-webpack-plugin';
 
 const require = createRequire(import.meta.url);
 const HtmlInlineScriptPlugin = require('html-inline-script-webpack-plugin');
+const webpackRequire = createRequire(require.resolve('webpack'));
+const TerserPlugin = webpackRequire('minimizer-webpack-plugin');
 
 const ROOT = fs.realpathSync(import.meta.dirname);
 const DEFAULT_PROJECT = 'koi';
 
 /**
  * 按项目名构建：src/<project>/index.html + index.ts 或 index.tsx → dist/<project>/index.html。
- * CSS 经 postcss + style-loader 打进 JS，再由 build.mjs 统一内联为单文件 HTML。
+ * CSS 经 PostCSS 处理后随脚本注入，Koi 生产构建会无损压缩 CSS 文本。
  */
 export default (env = {}, argv = {}) => {
   const project = String(env.project || DEFAULT_PROJECT).replace(/[^a-zA-Z0-9_-]/g, '');
@@ -34,6 +36,7 @@ export default (env = {}, argv = {}) => {
     'postcss-loader',
   ];
 
+  const packKoiCss = isProduction && project === 'koi';
   const plugins = [
     new HtmlWebpackPlugin({
       template,
@@ -42,6 +45,7 @@ export default (env = {}, argv = {}) => {
       // 脚本注入到 <body> 末尾：页面 DOM 先存在，模块再初始化。
       inject: 'body',
       cache: false,
+      minify: isProduction,
     }),
     new HtmlInlineScriptPlugin(),
   ];
@@ -84,13 +88,22 @@ export default (env = {}, argv = {}) => {
         },
         {
           test: /\.css$/i,
-          use: cssUse,
+          use: packKoiCss
+            ? [path.join(ROOT, 'scripts', 'pack-koi-css.cjs'), 'postcss-loader']
+            : cssUse,
         },
       ],
     },
     plugins,
     optimization: {
       minimize: isProduction,
+      minimizer: [new TerserPlugin({
+        extractComments: false,
+        terserOptions: {
+          format: { comments: false },
+          compress: { passes: 2 },
+        },
+      })],
     },
     performance: {
       hints: false,

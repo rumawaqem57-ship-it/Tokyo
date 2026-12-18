@@ -7,6 +7,7 @@ export interface CharacterMeta {
   weakness: string;
   color: string;
   initial: string;
+  avatar: string;
   portrait: string;
   truePortrait: string;
   backPortrait: string;
@@ -27,6 +28,8 @@ export type ExpressionKey =
 const PORTRAIT_ROOT = 'https://testingcf.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@main/assets/portraits/';
 const BACK_PORTRAIT_ROOT = 'https://testingcf.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@d6927ed/assets/portraits/';
 const ATTACK_PORTRAIT_ROOT = 'https://testingcf.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@37ccc54/assets/portraits/';
+const AVATAR_ROOT = 'https://telegraph-image-c54.pages.dev/file/AgACAgUAAyEGAAMBBRAKogACAX';
+const AVATAR_TAIL = 'EAAwIAA20AAz0E.webp';
 
 const EMOTION_MAP: Record<string, ExpressionKey> = {
   默认: 'default',
@@ -81,6 +84,7 @@ export const HEROINES = {
   林栖: {
     name: '林栖', slug: 'linqi', role: '义妹 · 福运庇护', style: '福运庇护', identity: '文学院走读生',
     weakness: '福运', color: '#d9785f', initial: '栖',
+    avatar: AVATAR_ROOT + 'prJIsPhEGpmbxxS8cJHaMIGPHLLAACBhVrG7s0KVXtI5ohZ0w8sg' + AVATAR_TAIL,
     portrait: PORTRAIT_ROOT + 'linqi/default.webp',
     truePortrait: PORTRAIT_ROOT + 'linqi/true.webp',
     backPortrait: BACK_PORTRAIT_ROOT + 'linqi/back.webp',
@@ -89,6 +93,7 @@ export const HEROINES = {
   谢霜序: {
     name: '谢霜序', slug: 'xieshuangxu', role: '鉴古 · 叠霜引爆', style: '叠霜引爆', identity: '古物鉴定师兼悬赏猎人',
     weakness: '极寒', color: '#6c9db5', initial: '霜',
+    avatar: AVATAR_ROOT + '9rJJE5scvtzWVT4xk_tD4nKKdIxAACERVrG7s0KVXtAiMkRDPc4g' + AVATAR_TAIL,
     portrait: PORTRAIT_ROOT + 'xieshuangxu/default.webp',
     truePortrait: PORTRAIT_ROOT + 'xieshuangxu/true.webp',
     backPortrait: BACK_PORTRAIT_ROOT + 'xieshuangxu/back.webp',
@@ -97,6 +102,7 @@ export const HEROINES = {
   温绫: {
     name: '温绫', slug: 'wenling', role: '店长 · 盖伏反制', style: '盖伏反制', identity: '织语咖啡馆老板娘',
     weakness: '丝缚', color: '#9c6b4e', initial: '绫',
+    avatar: AVATAR_ROOT + 'xrJItvedO5W2FhSakFZplSE9_0BQACCxVrG7s0KVXPD_8wQ81E-A' + AVATAR_TAIL,
     portrait: PORTRAIT_ROOT + 'wenling/default.webp',
     truePortrait: PORTRAIT_ROOT + 'wenling/true.webp',
     backPortrait: BACK_PORTRAIT_ROOT + 'wenling/back.webp',
@@ -105,6 +111,7 @@ export const HEROINES = {
   姜眠: {
     name: '姜眠', slug: 'jiangmian', role: '贝斯 · 尾击拆械', style: '尾击拆械', identity: '夜巡线贝斯手',
     weakness: '极速', color: '#c99b52', initial: '眠',
+    avatar: AVATAR_ROOT + '1rJIuhzOWb1cB4e_YR9NvYfmaq9AACDRVrG7s0KVWGF5BKR5MN0A' + AVATAR_TAIL,
     portrait: PORTRAIT_ROOT + 'jiangmian/default.webp',
     truePortrait: PORTRAIT_ROOT + 'jiangmian/true.webp',
     backPortrait: BACK_PORTRAIT_ROOT + 'jiangmian/back.webp',
@@ -113,6 +120,7 @@ export const HEROINES = {
   江晚照: {
     name: '江晚照', slug: 'jiangwanzhao', role: '修书 · 般若卖蚀', style: '般若卖蚀', identity: '古籍书画修补师',
     weakness: '破魔', color: '#866e94', initial: '照',
+    avatar: AVATAR_ROOT + '5rJIvSa0lOmNWrTJgdkbbnqVQPNgACDxVrG7s0KVVknSmZunEf3g' + AVATAR_TAIL,
     portrait: PORTRAIT_ROOT + 'jiangwanzhao/default.webp',
     truePortrait: PORTRAIT_ROOT + 'jiangwanzhao/true.webp',
     backPortrait: BACK_PORTRAIT_ROOT + 'jiangwanzhao/back.webp',

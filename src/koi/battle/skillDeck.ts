@@ -257,8 +257,10 @@ export function previewHandCard(state: BattleState, card: BattleCard, options: C
   };
 }
 
-export function makeDemoBattle(data: StatData, ruleLockActive?: boolean, enemyId: EnemyId = 'flower'): BattleState {
-  const party = [...DEMO_PARTIES[enemyId]];
+export function makeDemoBattle(
+  data: StatData, ruleLockActive?: boolean, enemyId: EnemyId = 'flower', partyOverride?: readonly HeroId[],
+): BattleState {
+  const party = [...(partyOverride?.length ? partyOverride : DEMO_PARTIES[enemyId])];
   return createBattleState({
     party, enemyId,
     hp: data.守境者.体力, mp: data.守境者.灵力, ruleLockActive,

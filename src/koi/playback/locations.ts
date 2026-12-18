@@ -1,5 +1,5 @@
-import type { SceneLocation } from '../script/types';
-import { LOCATION_IMAGES } from './locationImages';
+import type { SceneLocation } from '../script/types.ts';
+import { LOCATION_IMAGES } from './locationImages.ts';
 
 export interface LocationTheme {
   label: string;

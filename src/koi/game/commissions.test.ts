@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ENEMIES, ENEMY_PROFILES, HEROES, UNLOCK_CATALOG } from '../battle/combat-engine.generated.mjs';
+import { makeDemoBattle } from '../battle/skillDeck.ts';
+import {
+  analyzePartyTactics,
+  buildAcceptCommissionPrompt,
+  COMMISSIONS,
+  countCommissionsByCategory,
+  filterCommissions,
+  getUniPhoneBridge,
+  resolveBoardCommissions,
+} from './commissions.ts';
+import { DEFAULT_STAT_DATA, type StatData } from './mvuState.ts';
+
+function withQuest(quest: Partial<StatData['世界']['当前委托']>): StatData {
+  const world = DEFAULT_STAT_DATA.世界;
+  return { ...DEFAULT_STAT_DATA, 世界: { ...world, 当前委托: { ...world.当前委托, ...quest } } };
+}
+
+test('六条常驻委托按编号排列，情报与战斗数据一致', () => {
+  assert.deepEqual(COMMISSIONS.map(item => item.id), ['flower', 'platform', 'mirror', 'street', 'high', 'hunter']);
+  for (const [index, item] of COMMISSIONS.entries()) {
+    assert.ok(item.enemyId);
+    const enemy = ENEMIES[item.enemyId];
+    assert.equal(item.code, 'NO.0' + (index + 1));
+    assert.equal(item.tier, ENEMY_PROFILES[item.enemyId].tier);
+    assert.equal(item.ruleLockNeeded, enemy.ruleLock);
+    assert.deepEqual(item.weaknesses, enemy.weaknesses);
+    assert.deepEqual(item.recommendedParty.map(id => HEROES[id].weakness).sort(), [...enemy.weaknesses].sort());
+    assert.ok(Math.abs(item.tiltDeg) <= 1.3);
+  }
+});
+
+test('统计结果覆盖全部分类，空列表全为零', () => {
+  assert.deepEqual(countCommissionsByCategory(COMMISSIONS), { all: 6, anomaly: 3, patrol: 2, urgent: 1 });
+  assert.deepEqual(countCommissionsByCategory([]), { all: 0, anomaly: 0, patrol: 0, urgent: 0 });
+});
+
+test('筛选按字段匹配关键词，并组合分类和已结案状态', () => {
+  const options = { category: 'all', query: '', hideDone: false, completedIds: ['flower'] } as const;
+  const ids = (overrides: Partial<Parameters<typeof filterCommissions>[1]>) =>
+    filterCommissions(COMMISSIONS, { ...options, ...overrides }).map(item => item.id);
+
+  assert.deepEqual(ids({ query: '  no.01  ' }), ['flower']);
+  assert.deepEqual(ids({ query: '高纯镜妖核' }), ['mirror']);
+  assert.deepEqual(ids({ query: '极寒', category: 'patrol' }), ['street', 'high']);
+  assert.deepEqual(ids({ query: '残存信仰结晶', hideDone: true }), ['platform']);
+  assert.deepEqual(ids({ query: '高纯镜妖核', category: 'urgent' }), []);
+  assert.deepEqual(ids({ query: '不存在的委托' }), []);
+});
+
+test('战术预演分开列出弱点覆盖情况并匹配真实双人协力', () => {
+  const item = COMMISSIONS[0];
+  const combo = UNLOCK_CATALOG.duoSynergies.find(({ name }) => name === '暖雪封境');
+  assert.ok(combo);
+  const full = analyzePartyTactics(item, combo.party);
+  assert.deepEqual(full.coveredWeaknesses, item.weaknesses);
+  assert.deepEqual(full.missingWeaknesses, []);
+  assert.equal(full.allCovered, true);
+  assert.deepEqual(full.synergies, [{ name: combo.name, party: combo.party, summary: '格挡+6 · 寒霜+1' }]);
+
+  const [hero] = combo.party;
+  const partial = analyzePartyTactics(item, [hero]);
+  assert.deepEqual(partial.coveredWeaknesses, [HEROES[hero].weakness]);
+  assert.deepEqual(partial.missingWeaknesses, item.weaknesses.filter(weakness => weakness !== HEROES[hero].weakness));
+  assert.equal(partial.allCovered, false);
+  assert.deepEqual(partial.synergies, []);
+  assert.equal(analyzePartyTactics({ ...item, weaknesses: [] }, []).allCovered, true);
+});
+
+test('无小手机宿主时安全返回 null', () => {
+  assert.equal(getUniPhoneBridge(), null);
+});
+
+test('小手机桥接跳过无效的本地入口，并安全应对跨域父页', t => {
+  const parent = {};
+  const host = { parent, __twUniPhoneExt: { openApp: 'invalid' } };
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: host });
+  t.after(() => {
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+  assert.equal(getUniPhoneBridge(), null);
+
+  const bridge = { openApp() {} };
+  Object.defineProperty(parent, '__twUniPhoneExt', { configurable: true, value: bridge });
+  assert.equal(getUniPhoneBridge(), bridge);
+
+  Object.defineProperty(parent, '__twUniPhoneExt', {
+    get() { throw new DOMException('Parent is cross-origin', 'SecurityError'); },
+  });
+  assert.equal(getUniPhoneBridge(), null);
+});
+
+test('按案名或关键字标记现行委托，空案名保持六条常驻单', () => {
+  const aliases = {
+    flower: ['旧花店查探', '白桔梗复查'], platform: ['23：45 的末班车', '站台异象'],
+    mirror: ['镜中人'], street: ['食影追踪', '秽鬼调查'], high: ['神社查探', '狂化恶妖'],
+    hunter: ['灰烬密件', '退魔小队'],
+  };
+  for (const item of COMMISSIONS) {
+    assert.ok(item.enemyId);
+    for (const name of [item.title, ...aliases[item.enemyId]]) {
+      const result = resolveBoardCommissions(withQuest({ 名称: name }));
+      assert.equal(result.activeId, item.id);
+      assert.equal(result.items.length, 6);
+    }
+  }
+  for (const name of ['', '  ', ' 无 ']) {
+    const result = resolveBoardCommissions(withQuest({ 名称: name }));
+    assert.equal(result.activeId, null);
+    assert.equal(result.items.length, 6);
+  }
+});
+
+test('自定义案卷置顶并使用同步到的委托情报', () => {
+  const statData = withQuest({ 名称: '断桥失踪案', 怪异阶级: '高位恶妖', 规则锁状态: '线索收集中',
+    表层要求: '查找失踪住户', 核心规则与弱点: '需先寻找桥下铁盒，弱点极寒' });
+  const { items, activeId } = resolveBoardCommissions(statData);
+  const [live, ...standard] = items;
+  assert.equal(activeId, 'live-custom');
+  assert.equal(live.id, activeId);
+  assert.equal(live.code, 'LIVE');
+  assert.equal(live.isCustomLive, true);
+  assert.equal(live.category, 'patrol');
+  assert.equal(live.summary, '查找失踪住户');
+  assert.equal(live.tabooTip, '需先寻找桥下铁盒，弱点极寒');
+  assert.equal(live.locationPath, DEFAULT_STAT_DATA.世界.当前地点);
+  assert.equal(live.phase, '昼');
+  assert.equal(live.ruleLockNeeded, true);
+  assert.deepEqual(live.weaknesses, ['极寒']);
+  assert.deepEqual(standard, COMMISSIONS);
+});
+
+test('接单和续案分别生成行动提示，演练接受自选编队', () => {
+  const item = COMMISSIONS[1];
+  const party = ['林栖', '温绫', '姜眠'] as const;
+  assert.equal(buildAcceptCommissionPrompt(item, party, false),
+    '我从暮川事务所的委托栏上揭下【午夜 23:45 的第 4 站台】委托单，招呼林栖、温绫、姜眠一同整备出发，前往车站 · 末班车厢展开调查。');
+  assert.equal(buildAcceptCommissionPrompt(item, party, true),
+    '我核对完暮川事务所委托栏上【午夜 23:45 的第 4 站台】的当前案卷记录，带着林栖、温绫、姜眠继续推进调查。');
+  const battle = makeDemoBattle(DEFAULT_STAT_DATA, undefined, 'platform', party);
+  assert.equal(battle.enemyId, 'platform');
+  assert.deepEqual(battle.party, party);
+  assert.notEqual(battle.party, party);
+  assert.deepEqual(makeDemoBattle(DEFAULT_STAT_DATA, undefined, 'platform', []).party,
+    makeDemoBattle(DEFAULT_STAT_DATA, undefined, 'platform').party);
+});
