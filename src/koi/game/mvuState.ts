@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getTavernEvents, getTavernFn, getTavernGlobal } from './api.ts';
 import { canonicalHero, HERO_IDS, type HeroId } from '../playback/characters.ts';
 import { COMBAT_RULES } from '../battle/combat-engine.generated.mjs';
+import { resolvePlayerMacro, sanitizePlayerName } from '../playerName.ts';
 
 export const CONTRACT_STAGES = ['日常盟友', '血脉定契', '记忆共感', '生死共鸣'] as const;
 const LOCK_STATES = ['无需破锁', '未勘破', '线索收集中', '已勘破'] as const;
@@ -260,6 +261,54 @@ export function normalizeStatData(value: unknown): MvuSnapshot {
     battleSignal,
     canPlan: battleSignal === true && Boolean(party?.length) && (integer(battle.敌方最大生命) ?? 0) > 0 &&
       [hunter.体力, hunter.灵力, battle.敌方生命, battle.敌方护盾].every(value => integer(value) !== undefined),
+  };
+}
+
+/** 把 MVU 状态树中所有可见文本里的 <user> / {{user}} 占位宏替换为当前玩家名。 */
+export function resolveStatDataMacros(statData: StatData, playerName?: string): StatData {
+  const clean = sanitizePlayerName(playerName);
+  if (!clean) return statData;
+  const r = (value: string) => resolvePlayerMacro(value, clean);
+  return {
+    世界: {
+      ...statData.世界,
+      当前时间: r(statData.世界.当前时间),
+      当前地点: r(statData.世界.当前地点),
+      当前委托: {
+        ...statData.世界.当前委托,
+        名称: r(statData.世界.当前委托.名称),
+        表层要求: r(statData.世界.当前委托.表层要求),
+        核心规则与弱点: r(statData.世界.当前委托.核心规则与弱点),
+        进度: r(statData.世界.当前委托.进度),
+      },
+    },
+    战局: {
+      ...statData.战局,
+      敌方名称: r(statData.战局.敌方名称),
+      敌方弱点: r(statData.战局.敌方弱点),
+      下回合意图: r(statData.战局.下回合意图),
+    },
+    守境者: {
+      ...statData.守境者,
+      守境武装: r(statData.守境者.守境武装),
+      血脉共鸣: r(statData.守境者.血脉共鸣),
+      战利品与灵材: Object.fromEntries(
+        Object.entries(statData.守境者.战利品与灵材).map(([name, item]) => [
+          r(name),
+          { ...item, 类型: r(item.类型), 用途: r(item.用途) },
+        ]),
+      ),
+    },
+    女主: Object.fromEntries(
+      HERO_IDS.map(id => {
+        const hero = statData.女主[id];
+        return [id, {
+          ...hero,
+          当前状态: r(hero.当前状态),
+          共鸣战技: r(hero.共鸣战技),
+        }];
+      }),
+    ) as StatData['女主'],
   };
 }
 

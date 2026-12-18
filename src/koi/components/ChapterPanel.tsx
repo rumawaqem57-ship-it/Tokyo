@@ -1,8 +1,10 @@
 import type { ChapterSave } from '../saves';
+import { resolvePlayerMacro } from '../playerName';
 
 interface Props {
   saves: ChapterSave[];
   currentFloorId: number | null;
+  playerName?: string;
   onRestore: (save: ChapterSave) => void;
   onClear: () => void;
   onClose: () => void;
@@ -22,7 +24,7 @@ function formatTime(value: number): string {
 }
 
 /** 章节回看：自动存档列表，点一条回到对应楼层与句子。 */
-export default function ChapterPanel({ saves, currentFloorId, onRestore, onClear, onClose }: Props) {
+export default function ChapterPanel({ saves, currentFloorId, playerName, onRestore, onClear, onClose }: Props) {
   return (
     <div className="koi-modal koi-chapters" onClick={onClose}>
       <section className="koi-panel koi-chapters__panel" onClick={event => event.stopPropagation()}>
@@ -54,7 +56,7 @@ export default function ChapterPanel({ saves, currentFloorId, onRestore, onClear
                     {save.floorId != null ? `#${save.floorId}` : '—'}
                   </span>
                   <span className="koi-chapters__meta">
-                    <b>{save.preview || '（无预览）'}</b>
+                    <b>{save.preview ? resolvePlayerMacro(save.preview, playerName) : '（无预览）'}</b>
                     <i>
                       {formatTime(save.at)} · 第 {save.index + 1} 句
                       {active ? ' · 当前' : ''}

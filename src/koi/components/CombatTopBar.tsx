@@ -1,5 +1,6 @@
 import type { ScriptLine } from '../script/types';
 import type { TacticalResult } from './SkillCardBar';
+import { resolvePlayerMacro } from '../playerName';
 
 interface Props {
   turn?: number;
@@ -9,8 +10,8 @@ interface Props {
 }
 
 function headline(line: ScriptLine, name: string) {
-  const who = line.speaker === '<user>' ? name : line.speaker;
-  return (who ? who + ' · ' : '') + line.text.replaceAll('<user>', name);
+  const who = line.speaker === '<user>' ? name : (line.speaker ? resolvePlayerMacro(line.speaker, name) : line.speaker);
+  return (who ? who + ' · ' : '') + resolvePlayerMacro(line.text, name);
 }
 
 export default function CombatTopBar({ turn, lines, playerName, result }: Props) {

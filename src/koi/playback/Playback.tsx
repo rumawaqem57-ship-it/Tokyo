@@ -5,7 +5,7 @@ import {
   type CommissionDispatchOptions, type CommissionDispatchResult, type CommissionItem,
 } from '../game/commissions';
 import { HEROINES, canonicalHero, type HeroId } from './characters';
-import { DEFAULT_STAT_DATA, readMvuFloor, useMvuStatData, type MvuSnapshot } from '../game/mvuState';
+import { DEFAULT_STAT_DATA, readMvuFloor, resolveStatDataMacros, useMvuStatData, type MvuSnapshot } from '../game/mvuState';
 import { COMBAT_RULES, ENEMIES, ENEMY_PROFILES, chooseEpiphany, createBattleState, resolveTurn } from '../battle/combat-engine.generated.mjs';
 import type { BattleAction, BattleState, EnemyId, EpiphanyBranchId, RegularCardId } from '../battle/combat-engine.d.ts';
 import { battleStateFromStatData, demoStatData, DEMO_LOCATION, DEMO_PARTY, identifyEnemy, makeDemoBattle, readTurn, splitCombatIntent, tacticalPromptForDisplay } from '../battle/skillDeck';
@@ -14,8 +14,8 @@ import CombatTopBar from '../components/CombatTopBar';
 import EnemyStage from '../components/EnemyStage';
 import BattleForeground from '../components/BattleForeground';
 import CombatVfxLayer, { COMBAT_IMPACT_MS, impactSeverity, PlayerHitOverlay, type CombatImpact, type PlayerHit } from '../components/CombatVfxLayer';
-import HunterHudModal from '../components/HunterHudModal';
 import FloatingPhoneWidget from '../components/PhoneDesktop';
+import { resolvePlayerMacro, sanitizePlayerName } from '../playerName';
 import SkillCardBar, { type CombatAim, type TacticalResult } from '../components/SkillCardBar';
 import CharacterStage, { type CastMember } from './CharacterStage';
 import DialogueBox from './DialogueBox';
@@ -210,7 +210,6 @@ export default function Playback({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
-  const [hunterOpen, setHunterOpen] = useState(false);
   const [chaptersOpen, setChaptersOpen] = useState(false);
   const [saveMode, setSaveMode] = useState<SavePanelMode | null>(null);
   const [chapterSaves, setChapterSaves] = useState<ChapterSave[]>([]);
@@ -288,7 +287,7 @@ export default function Playback({
   };
   const baseStatData = engine.available ? renderedHost.mvu.statData :
     demoBattle ? demoStatData(DEFAULT_STAT_DATA, demoBattle) : DEFAULT_STAT_DATA;
-  const statData = engine.available ? baseStatData : {
+  const rawStatData = engine.available ? baseStatData : {
     ...baseStatData,
     世界: {
       ...baseStatData.世界,
@@ -298,6 +297,8 @@ export default function Playback({
     },
     战局: renderedCombat ? baseStatData.战局 : { ...baseStatData.战局, 在场搭档: demoParty },
   };
+  const cleanPlayerName = sanitizePlayerName(playerName);
+  const statData = useMemo(() => resolveStatDataMacros(rawStatData, cleanPlayerName), [rawStatData, cleanPlayerName]);
   const liveBattle = useMemo(() => renderedHost.mvu.canPlan ?
     battleStateFromStatData(renderedHost.mvu.statData, renderedHost.turn) : null, [renderedHost]);
   const activeBattle = engine.available ? liveBattle : demoBattle;
@@ -315,7 +316,7 @@ export default function Playback({
   const last = lines.length - 1;
   const cps = SPEED_CPS[settings.speed];
   const overlayOpen =
-    opening || inTransition || historyOpen || settingsOpen || archiveOpen || hunterOpen || inputOpen || chaptersOpen || saveMode !== null;
+    opening || inTransition || historyOpen || settingsOpen || archiveOpen || inputOpen || chaptersOpen || saveMode !== null;
 
   const triggerPlayerHit = useCallback((damage: number, label: string, source: 'enemy' | 'self') => {
     if (damage <= 0) return;
@@ -682,7 +683,7 @@ export default function Playback({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (inTransition || hunterOpen || event.defaultPrevented) return;
+      if (inTransition || event.defaultPrevented) return;
       if (opening) {
         if (event.key === 'Escape' || event.key === ' ' || event.key === 'Enter') {
           event.preventDefault();
@@ -713,7 +714,7 @@ export default function Playback({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [opening, inTransition, handleClick, back, boxHidden, onExit, historyOpen, index, settingsOpen, archiveOpen, chaptersOpen, inputOpen, saveMode, overlayOpen, renderedCombat, hunterOpen]);
+  }, [opening, inTransition, handleClick, back, boxHidden, onExit, historyOpen, index, settingsOpen, archiveOpen, chaptersOpen, inputOpen, saveMode, overlayOpen, renderedCombat]);
 
   useEffect(() => {
     if (inputOpen) textareaRef.current?.focus();
@@ -735,7 +736,10 @@ export default function Playback({
   }, [index, lines, playerName, inTransition]);
 
   const presetOptionsEnabled = usePresetOptionsEnabled(engine.available);
-  const options = useMemo(() => (presetOptionsEnabled ? extractOptions(story.raw) : []), [presetOptionsEnabled, story.raw]);
+  const options = useMemo(
+    () => (presetOptionsEnabled ? extractOptions(story.raw).map(item => resolvePlayerMacro(item, cleanPlayerName)) : []),
+    [presetOptionsEnabled, story.raw, cleanPlayerName],
+  );
   const showChoices =
     presetOptionsEnabled && options.length > 0 && index >= last && !typing && !engine.isGenerating && !overlayOpen && !boxHidden && !renderedCombat;
 
@@ -787,11 +791,11 @@ export default function Playback({
       writeChapterSave({
         floorId: story.floorId,
         index,
-        preview: lines[0]?.text ?? current.text,
+        preview: resolvePlayerMacro(lines[0]?.text ?? current.text, cleanPlayerName),
       });
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [story, inTransition, index, current?.text, lines]);
+  }, [story, inTransition, index, current?.text, lines, cleanPlayerName]);
 
   const openChapters = useCallback(() => {
     setChapterSaves(readChapterSaves());
@@ -837,7 +841,7 @@ export default function Playback({
       {renderedCombat && <div className="koi-play__impact-backdrop" ref={impactBackdrop} aria-hidden />}
       {settings.particles && (
         <AmbientParticles
-          paused={opening || inTransition || historyOpen || inputOpen || settingsOpen || archiveOpen || hunterOpen || chaptersOpen || saveMode !== null}
+          paused={opening || inTransition || historyOpen || inputOpen || settingsOpen || archiveOpen || chaptersOpen || saveMode !== null}
           density={18}
           tone={locationPhase === '夜' ? 'cool' : 'warm'}
         />
@@ -881,7 +885,6 @@ export default function Playback({
 
       <TopNav
         onArchive={() => setArchiveOpen(true)}
-        onHunter={() => setHunterOpen(true)}
         onChapters={openChapters}
         onRegenerate={() => {
           if (!engine.available) {
@@ -979,6 +982,7 @@ export default function Playback({
               total={lines.length}
               cps={cps}
               paused={inTransition}
+              playerName={cleanPlayerName}
               skipRef={skipRef}
               onTypingChange={onTypingChange}
             />
@@ -1121,9 +1125,9 @@ export default function Playback({
                   }}
                 >
                   <span className="koi-history__who">
-                    {line.speaker === '<user>' ? '你' : line.speaker ?? '旁白'}
+                    {line.speaker === '<user>' ? (cleanPlayerName || '你') : (line.speaker ? resolvePlayerMacro(line.speaker, cleanPlayerName) : '旁白')}
                   </span>
-                  <span className="koi-history__text">{line.text}</span>
+                  <span className="koi-history__text">{resolvePlayerMacro(line.text, cleanPlayerName)}</span>
                 </button>
               ))}
             </div>
@@ -1193,14 +1197,12 @@ export default function Playback({
       )}
 
       {archiveOpen && <CharacterArchive statData={statData} onClose={() => setArchiveOpen(false)} />}
-      {hunterOpen && <HunterHudModal statData={statData}
-        status={engine.available ? (renderedHost.mvu.ready ? 'host' : 'pending') : 'demo'}
-        onClose={() => setHunterOpen(false)} />}
 
       {chaptersOpen && (
         <ChapterPanel
           saves={chapterSaves}
           currentFloorId={engine.floorId}
+          playerName={cleanPlayerName}
           onRestore={save => {
             restoring.current = true;
             setChaptersOpen(false);
@@ -1217,12 +1219,13 @@ export default function Playback({
       {saveMode !== null && current && (
         <SavePanel
           initialMode={saveMode}
+          playerName={cleanPlayerName}
           current={{
             floorId: engine.floorId,
             index,
-            preview: current.text,
-            speaker: current.speaker === '<user>' ? playerName : current.speaker,
-            location: themeFor(current.location, playerName).label,
+            preview: resolvePlayerMacro(current.text, cleanPlayerName),
+            speaker: current.speaker === '<user>' ? (cleanPlayerName || '你') : (current.speaker ? resolvePlayerMacro(current.speaker, cleanPlayerName) : current.speaker),
+            location: themeFor(current.location, cleanPlayerName).label,
             phase: current.location?.phase,
           }}
           onLoad={slot => {
@@ -1255,7 +1258,6 @@ export default function Playback({
           onDispatchCommission={dispatchCommission}
           onDemoCommission={launchCommissionDemo}
           onCarryToStory={carryPhoneToStory}
-          onOpenHunter={() => setHunterOpen(true)}
         />
       )}
 

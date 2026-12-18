@@ -13,7 +13,8 @@ import {
   type CommissionItem,
   type CommissionRetryState,
 } from '../game/commissions';
-import { DEFAULT_STAT_DATA, type StatData } from '../game/mvuState';
+import { DEFAULT_STAT_DATA, resolveStatDataMacros, type StatData } from '../game/mvuState';
+import { resolvePlayerMacro, sanitizePlayerName } from '../playerName';
 import {
   clearScopedPhoneData,
   getChatScopeId,
@@ -71,7 +72,6 @@ export interface PhoneDesktopProps {
   ) => Promise<CommissionDispatchResult> | CommissionDispatchResult | void;
   onDemoCommission?: (item: CommissionItem, party: readonly HeroId[]) => void;
   onCarryToStory?: (prompt: string) => void;
-  onOpenHunter?: () => void;
   playerName?: string;
   boardSelection?: {
     selectedBoardId: string | null;
@@ -130,12 +130,12 @@ function DesktopClock() {
   return <div className="koi-ph-wallpaper-card__clock">{sharedClock ?? clock}</div>;
 }
 
-const ChatMessages = memo(function ChatMessages({ contact }: { contact: PhoneContact }) {
+const ChatMessages = memo(function ChatMessages({ contact, playerName }: { contact: PhoneContact; playerName: string }) {
   return contact.messages.map(message => (
     <div key={message.id} className={`koi-ph-msg is-${message.sender}`}>
       {message.sender === 'contact' && <ContactAvatar contact={contact} size="sm" />}
       <div className="koi-ph-msg__col">
-        <div className="koi-ph-msg__bubble">{message.text}</div>
+        <div className="koi-ph-msg__bubble">{resolvePlayerMacro(message.text, playerName)}</div>
         <span className="koi-ph-msg__time">{message.time}</span>
       </div>
     </div>
@@ -149,7 +149,7 @@ const ChatMessages = memo(function ChatMessages({ contact }: { contact: PhoneCon
  */
 export function PhoneDesktop({
   data,
-  statData,
+  statData: rawStatData,
   scenePath,
   apiConfig,
   connected,
@@ -164,10 +164,11 @@ export function PhoneDesktop({
   onDispatchCommission,
   onDemoCommission,
   onCarryToStory,
-  onOpenHunter,
-  playerName = '守境人',
+  playerName: rawPlayerName = '守境者',
   boardSelection,
 }: PhoneDesktopProps) {
+  const playerName = sanitizePlayerName(rawPlayerName) || '守境者';
+  const statData = useMemo(() => resolveStatDataMacros(rawStatData, playerName), [rawStatData, playerName]);
   const [route, setRoute] = useState<'desktop' | 'chat-app' | 'board-app' | 'map-app'>(() =>
     boardSelection?.boardRetry ? 'board-app' : 'desktop',
   );
@@ -484,13 +485,10 @@ export function PhoneDesktop({
             <button
               type="button"
               className="koi-ph-dock__btn"
-              aria-label="守境手帐"
-              onClick={() => {
-                if (onOpenHunter) onOpenHunter();
-                else openChatApp('settings');
-              }}
+              aria-label="终端设置"
+              onClick={() => openChatApp('settings')}
             >
-              录
+              设
             </button>
           </div>
         </div>
@@ -551,7 +549,7 @@ export function PhoneDesktop({
                   <p className="koi-ph-bd-hero__loc">
                     {selectedCommission.locationLabel} · 委托人：{selectedCommission.client}
                   </p>
-                  <p className="koi-ph-bd-hero__desc">{selectedCommission.summary}</p>
+                  <p className="koi-ph-bd-hero__desc">{resolvePlayerMacro(selectedCommission.summary, playerName)}</p>
                 </div>
 
                 <div className="koi-ph-bd-grid">
@@ -575,10 +573,10 @@ export function PhoneDesktop({
 
                 <div className="koi-ph-bd-note">
                   <span>调查须知</span>
-                  <p>{selectedCommission.tabooTip}</p>
+                  <p>{resolvePlayerMacro(selectedCommission.tabooTip, playerName)}</p>
                   {board.activeId === selectedCommission.id && statData.世界.当前委托.进度 && (
                     <p className="koi-ph-bd-note__live">
-                      当前进度（{statData.世界.当前委托.规则锁状态}）：{statData.世界.当前委托.进度}
+                      当前进度（{statData.世界.当前委托.规则锁状态}）：{resolvePlayerMacro(statData.世界.当前委托.进度, playerName)}
                     </p>
                   )}
                 </div>
@@ -849,7 +847,7 @@ export function PhoneDesktop({
                   {statData.女主[activeContact.heroId].当前状态 || activeContact.role}
                   {lastChannel && ` · ${CHANNEL_LABEL[lastChannel]}`}
                 </div>
-                <ChatMessages contact={activeContact} />
+                <ChatMessages contact={activeContact} playerName={playerName} />
                 {replyPendingId === activeContact.id && (
                   <div className="koi-ph-msg is-contact">
                     <ContactAvatar contact={activeContact} size="sm" />
@@ -961,7 +959,7 @@ export function PhoneDesktop({
                                   <span>{last?.time ?? ''}</span>
                                 </div>
                                 <div className="koi-ph-contact-row__bot">
-                                  <p>{last?.text ?? contact.signature}</p>
+                                  <p>{resolvePlayerMacro(last?.text ?? contact.signature, playerName)}</p>
                                   {contact.unread > 0 && <em className="koi-ph-unread">{contact.unread}</em>}
                                 </div>
                               </div>
@@ -1016,12 +1014,12 @@ export function PhoneDesktop({
                               <strong>{post.authorName}</strong>
                               <span>
                                 {post.time}
-                                {post.location ? ` · ${post.location}` : ''}
+                                {post.location ? ` · ${resolvePlayerMacro(post.location, playerName)}` : ''}
                               </span>
                             </div>
                             {post.tag && <em className="koi-ph-post__tag">{post.tag}</em>}
                           </div>
-                          <p className="koi-ph-post__text">{post.content}</p>
+                          <p className="koi-ph-post__text">{resolvePlayerMacro(post.content, playerName)}</p>
                           <div className="koi-ph-post__actions">
                             <button
                               type="button"
@@ -1045,8 +1043,8 @@ export function PhoneDesktop({
                             <div className="koi-ph-post__comments">
                               {post.comments.map(c => (
                                 <div key={c.id} className="koi-ph-comment">
-                                  <b>{c.author}：</b>
-                                  <span>{c.text}</span>
+                                  <b>{resolvePlayerMacro(c.author, playerName)}：</b>
+                                  <span>{resolvePlayerMacro(c.text, playerName)}</span>
                                 </div>
                               ))}
                               {commentPostId === post.id && (
@@ -1292,7 +1290,6 @@ export interface FloatingPhoneWidgetProps
   ) => Promise<CommissionDispatchResult> | CommissionDispatchResult | void;
   onDemoCommission?: (item: CommissionItem, party: readonly HeroId[]) => void;
   onCarryToStory?: (prompt: string) => void;
-  onOpenHunter?: () => void;
 }
 
 /**
@@ -1309,7 +1306,6 @@ export default function FloatingPhoneWidget({
   onDispatchCommission,
   onDemoCommission,
   onCarryToStory,
-  onOpenHunter,
   ...orbProps
 }: FloatingPhoneWidgetProps) {
   const scopeId = getChatScopeId();
@@ -1381,7 +1377,6 @@ export default function FloatingPhoneWidget({
         onDispatchCommission={onDispatchCommission}
         onDemoCommission={onDemoCommission}
         onCarryToStory={onCarryToStory}
-        onOpenHunter={onOpenHunter}
         playerName={playerName}
         boardSelection={{
           selectedBoardId,

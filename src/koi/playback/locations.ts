@@ -134,7 +134,7 @@ function resolvePlayerName(text: string, playerName?: string): string {
     .replace(/\{\{\s*user\s*\}\}/gi, playerName)
     .replace(/\{\{\s*name\s*\}\}/gi, playerName)
     .replace(/\[玩家名\]/g, playerName)
-    .replace(/<user>/gi, playerName)
+    .replace(/<\s*user\s*>/gi, playerName)
     .trim();
 }
 
@@ -169,7 +169,7 @@ function normalizeChild(parent: string, child: string, playerName?: string): str
     .replace(/\{\{\s*user\s*\}\}/gi, '主角')
     .replace(/\{\{\s*name\s*\}\}/gi, '主角')
     .replace(/\[玩家名\]/g, '主角')
-    .replace(/<user>/gi, '主角')
+    .replace(/<\s*user\s*>/gi, '主角')
     .trim();
   if (playerName && c.includes(playerName)) {
     c = c.split(playerName).join('主角');

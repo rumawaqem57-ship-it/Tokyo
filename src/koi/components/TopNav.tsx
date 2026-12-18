@@ -3,7 +3,6 @@ import { playSfx } from '../audio';
 
 interface Props {
   onArchive: () => void;
-  onHunter: () => void;
   onChapters: () => void;
   onRegenerate: () => void;
   onFullscreen: () => void;
@@ -18,9 +17,9 @@ function isSmallLayout(): boolean {
 /**
  * 构成主义顶部工具栏：
  * - 大/中屏：一体式深炭直角几何条 + 悬停标签提示；
- * - 小屏（data-layout="sm"）：默认收起防顶栏撞车，仅露「守境手帐」与菜单按钮，点开呈 2 列紧凑浮层。
+ * - 小屏（data-layout="sm"）：默认收起防顶栏撞车，仅露菜单按钮，点开呈 2 列紧凑浮层。
  */
-export default function TopNav({ onArchive, onHunter, onChapters, onRegenerate, onFullscreen, fullscreenActive, onSettings }: Props) {
+export default function TopNav({ onArchive, onChapters, onRegenerate, onFullscreen, fullscreenActive, onSettings }: Props) {
   const [open, setOpen] = useState(() => !isSmallLayout());
   const fullscreenLabel = fullscreenActive ? '退出全屏' : '全屏';
 
@@ -45,9 +44,7 @@ export default function TopNav({ onArchive, onHunter, onChapters, onRegenerate, 
         if ((event.target as HTMLElement).closest('button')) playSfx('click');
       }}
     >
-      <button type="button" className="koi-nav__btn koi-nav__hunter koi-nav__hunter--sm" onClick={run(onHunter)}>手帐</button>
       <div className="koi-nav__strip" inert={!open}>
-        <button type="button" className="koi-nav__btn koi-nav__hunter koi-nav__hunter--lg" onClick={run(onHunter)}>守境手帐</button>
         <button type="button" className="koi-nav__btn" aria-label="角色档案" data-tip="角色档案" onClick={run(onArchive)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" aria-hidden>
             <circle cx="9" cy="8" r="3" />

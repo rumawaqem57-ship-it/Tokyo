@@ -9,11 +9,13 @@ import {
   writeSaveSlot,
   type SaveSlotData,
 } from '../saves';
+import { resolvePlayerMacro } from '../playerName';
 
 export type SavePanelMode = 'save' | 'load';
 
 interface Props {
   initialMode?: SavePanelMode;
+  playerName?: string;
   current: {
     floorId: number | null;
     index: number;
@@ -43,6 +45,7 @@ function formatTime(value: number): string {
 /** 手动存读档：支持「存档 / 读档」独立模式切换、9 个槽位与导入导出。 */
 export default function SavePanel({
   initialMode = 'save',
+  playerName,
   current,
   onLoad,
   onClose,
@@ -235,8 +238,8 @@ export default function SavePanel({
 
                 {data ? (
                   <>
-                    <div className="koi-slot__loc">{data.location || '未知地点'}</div>
-                    <p className="koi-slot__preview">{data.preview || '（无预览）'}</p>
+                    <div className="koi-slot__loc">{data.location ? resolvePlayerMacro(data.location, playerName) : '未知地点'}</div>
+                    <p className="koi-slot__preview">{data.preview ? resolvePlayerMacro(data.preview, playerName) : '（无预览）'}</p>
                     <div className="koi-slot__foot">
                       <span>
                         {data.floorId != null ? `第 ${data.floorId} 层` : '本地'} · 第 {data.index + 1} 句
