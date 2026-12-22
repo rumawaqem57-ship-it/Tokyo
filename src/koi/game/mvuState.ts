@@ -4,9 +4,41 @@ import { canonicalHero, HERO_IDS, type HeroId } from '../playback/characters.ts'
 import { COMBAT_RULES } from '../battle/combat-engine.generated.mjs';
 import { resolvePlayerMacro, sanitizePlayerName } from '../playerName.ts';
 
-export const CONTRACT_STAGES = ['日常盟友', '血脉定契', '记忆共感', '生死共鸣'] as const;
+export const CONTRACT_STAGES = ['日常盟友', '寄名定契', '共读残页', '真名托付'] as const;
 const LOCK_STATES = ['无需破锁', '未勘破', '线索收集中', '已勘破'] as const;
-const THREAT_CLASSES = ['未接触', '街头秽鬼', '规则怪谈', '高位恶妖', '灰烬退魔师', '已讨伐'] as const;
+export const THREAT_CLASSES = ['未接触', '街头秽鬼', '规则怪谈', '高位恶妖', '篡录会猎手', '已讨伐'] as const;
+export type ThreatClass = typeof THREAT_CLASSES[number];
+
+const LEGACY_CONTRACT_STAGE_MAP: Readonly<Record<string, typeof CONTRACT_STAGES[number]>> = {
+  血脉定契: '寄名定契',
+  记忆共感: '共读残页',
+  生死共鸣: '真名托付',
+};
+
+const LEGACY_THREAT_CLASS_MAP: Readonly<Record<string, ThreatClass>> = {
+  篡录会: '篡录会猎手',
+  灰烬退魔师: '篡录会猎手',
+};
+
+export function normalizeThreatClass(value: unknown, fallback: ThreatClass = '未接触'): ThreatClass {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (Object.hasOwn(LEGACY_THREAT_CLASS_MAP, trimmed)) return LEGACY_THREAT_CLASS_MAP[trimmed];
+    const matched = THREAT_CLASSES.find(choice => choice === trimmed);
+    if (matched) return matched;
+  }
+  return fallback;
+}
+
+function normalizeContractStage(value: unknown, fallback: typeof CONTRACT_STAGES[number]): typeof CONTRACT_STAGES[number] {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (Object.hasOwn(LEGACY_CONTRACT_STAGE_MAP, trimmed)) return LEGACY_CONTRACT_STAGE_MAP[trimmed];
+    const matched = CONTRACT_STAGES.find(choice => choice === trimmed);
+    if (matched) return matched;
+  }
+  return fallback;
+}
 
 export interface LootItem {
   readonly 类型: string;
@@ -57,7 +89,7 @@ export interface StatData {
   readonly 女主: Readonly<Record<HeroId, HeroineState>>;
 }
 
-// 初值来自《逢魔町》V4.4 card/mvu-init.json。
+// 初值来自《逢魔町》V8.0 名讳残卷重置版 card/mvu-init.json。
 export const DEFAULT_STAT_DATA: StatData = {
   "世界": {
     "当前时间": "下午 14:15 · 昼",
@@ -65,11 +97,11 @@ export const DEFAULT_STAT_DATA: StatData = {
     "事务所资金": 1800,
     "当前委托": {
       "名称": "城西老街的白桔梗",
-      "表层要求": "前往城西老街探查早该歇业却在傍晚垂下逢魔迷障、亮灯摆花的旧花店，查明执念源头并平息异变",
+      "表层要求": "前往城西老街探查早该歇业却在傍晚渗出脱墨错页、亮灯摆花的旧花店，考证器典讳三要素并勾销伪箓",
       "怪异阶级": "未接触",
       "规则锁状态": "未勘破",
-      "核心规则与弱点": "尚未勘破（信封残留湿冷的花香与界境浊气，抽屉里的镇境短刀随之轻鸣；需先查清旧花店的执念载体与禁忌规则方可破锁）",
-      "进度": "谢霜序刚携染有花境气息的浅牛皮委托信封与定金登门，邀<user>趁日落逢魔前同去查探"
+      "核心规则与弱点": "尚未勘破（信封残留湿冷的花香与脱墨错页气，抽屉里的削箓短刀随之轻鸣；需先考清旧花店的载体之器、真实旧典与本命忌讳方可唱名破锁）",
+      "进度": "谢霜序刚携染有错页墨气的浅牛皮委托信封与定金登门，邀<user>趁日落脱墨潮起前同去查探"
     }
   },
   "战局": {
@@ -88,13 +120,13 @@ export const DEFAULT_STAT_DATA: StatData = {
   "守境者": {
     "体力": 100,
     "灵力": 30,
-    "守境武装": "镇境短刀·封鞘（牌槽外破锁与12灵划裂撤退工具；1格刻铭遗物位空置，可铭刻破冰刃/断丝铭/镇魂纹/回响铃/引灯匣）",
-    "血脉共鸣": "人间净秽锚点（V7.0 守境构筑战法。共享体力和0～30灵力，每轮回12灵，最多出6张牌。常驻秘技每轮限用1次。普通牌与回合结束各减1敌动，迅速牌不扣敌动。搭档满5激情可共鸣真名仪式）",
+    "守境武装": "削箓短刀·封鞘（残卷守录一脉律器，牌槽外唱名破锁与12灵割页撤退工具；1格刻铭遗物位空置，可铭刻破冰刃/断丝铭/镇魂纹/回响铃/引灯匣）",
+    "血脉共鸣": "守录残卷·定名锚点（执笔人借《逢魔残卷》看破错页伪箓、稳固寄名搭档真名与心神，妄写或强迫寄名反噬己名）",
     "战利品与灵材": {
       "守境旧护符": {
         "类型": "家传灵具",
         "数量": 1,
-        "用途": "牌槽外应急：免除一次致命敌伤留1体，或将触及100侵蚀的搭档拉回65避免本次暴走"
+        "用途": "牌槽外应急：免除一次致命敌伤留1体，或将触及100侵蚀的搭档拉回65避免本次脱墨失控"
       }
     }
   },
@@ -104,24 +136,24 @@ export const DEFAULT_STAT_DATA: StatData = {
       "契约阶段": "日常盟友",
       "侵蚀度": 5,
       "激情": 0,
-      "当前状态": "家宅福运护持中 · 裹着针织开衫在一楼看家",
-      "共鸣战技": "调查：家宅鉴物 ｜ 弱点：福运 ｜ 常态：金障护宅、暖茶回气（挂福运共鸣） ｜ 仪式：座敷福运·万邪不侵"
+      "当前状态": "宅门吉气护持中 · 裹着针织开衫在一楼看家",
+      "共鸣战技": "调查：家宅鉴物 ｜ 弱点：福运 ｜ 构筑：温茶奉客(3)、金障护宅(6)、祈铃引运(6)、镇宅金幡(9) ｜ 仪式：如愿吉签·万邪不侵"
     },
     "谢霜序": {
       "好感度": 55,
       "契约阶段": "日常盟友",
       "侵蚀度": 20,
       "激情": 0,
-      "当前状态": "神力残存35% · 携旧花店委托信登门",
-      "共鸣战技": "调查：寒霜溯痕 ｜ 弱点：极寒 ｜ 常态：霜缚冰刺、凛风障壁（叠寒霜引爆） ｜ 仪式：凛冬神域·吹雪葬"
+      "当前状态": "古神名讳残存35% · 携旧花店委托信登门",
+      "共鸣战技": "调查：寒霜溯痕 ｜ 弱点：极寒 ｜ 构筑：凝霜指(3)、凛风障壁(6)、霜缚冰刺(6)、碎冰孤枪(9) ｜ 仪式：青女霜域·吹雪葬"
     },
     "温绫": {
       "好感度": 65,
       "契约阶段": "日常盟友",
       "侵蚀度": 10,
       "激情": 0,
-      "当前状态": "街区蛛网哨戒中 · 隔壁织语咖啡馆营业",
-      "共鸣战技": "调查：千丝听风 ｜ 弱点：丝缚 ｜ 常态：冷丝反制、破绽牵引（易伤+丝线） ｜ 仪式：络新妇·天罗缚魔阵"
+      "当前状态": "街区金丝听风中 · 隔壁织语咖啡馆营业",
+      "共鸣战技": "调查：千丝听风 ｜ 弱点：丝缚 ｜ 构筑：暗缀丝线(3)、冷丝反制(6)、破绽牵引(6)、收网绞杀(9) ｜ 仪式：喜母金丝·天罗缚魔阵"
     },
     "姜眠": {
       "好感度": 60,
@@ -129,15 +161,15 @@ export const DEFAULT_STAT_DATA: StatData = {
       "侵蚀度": 5,
       "激情": 0,
       "当前状态": "双尾敛息 · 午后戴着耳机补觉偷懒中",
-      "共鸣战技": "调查：夜猫巡踪 ｜ 弱点：极速 ｜ 常态：双尾疾抓（2槽追击）、影步破械 ｜ 仪式：百年猫又·双尾裂魂斩"
+      "共鸣战技": "调查：夜猫巡踪 ｜ 弱点：极速 ｜ 构筑：踏影跃步(3)、双尾疾抓(6)、影步破械(6)、绝影乱舞(9) ｜ 仪式：乌圆玄猫·双尾裂魂斩"
     },
     "江晚照": {
       "好感度": 45,
       "契约阶段": "日常盟友",
       "侵蚀度": 30,
       "激情": 0,
-      "当前状态": "借守境气场压制鬼气 · 北窗书案修补旧书",
-      "共鸣战技": "调查：执念共鸣 ｜ 弱点：破魔 ｜ 常态：赤鬼重劈、镇恶鬼威（高蚀增伤） ｜ 仪式：般若鬼面·破魔狂斩"
+      "当前状态": "借残卷墨气镇压乱煞 · 北窗书案修补旧书",
+      "共鸣战技": "调查：执念共鸣 ｜ 弱点：破魔 ｜ 构筑：吞焰镇心(3)、血契燃刃(6)、镇恶鬼威(6)、赤鬼重劈(9) ｜ 仪式：大傩赤面·焚卷破魔斩"
     }
   }
 };
@@ -218,7 +250,7 @@ export function normalizeStatData(value: unknown): MvuSnapshot {
       当前委托: {
         名称: string(quest.名称, initialQuest.名称),
         表层要求: string(quest.表层要求, initialQuest.表层要求),
-        怪异阶级: enumeration(quest.怪异阶级, THREAT_CLASSES, initialQuest.怪异阶级),
+        怪异阶级: normalizeThreatClass(quest.怪异阶级, initialQuest.怪异阶级),
         规则锁状态: enumeration(quest.规则锁状态, LOCK_STATES, initialQuest.规则锁状态),
         核心规则与弱点: string(quest.核心规则与弱点, initialQuest.核心规则与弱点),
         进度: string(quest.进度, initialQuest.进度),
@@ -246,7 +278,7 @@ export function normalizeStatData(value: unknown): MvuSnapshot {
       const defaults = initial.女主[id];
       return [id, {
         好感度: bounded(hero.好感度, 100, defaults.好感度),
-        契约阶段: enumeration(hero.契约阶段, CONTRACT_STAGES, defaults.契约阶段),
+        契约阶段: normalizeContractStage(hero.契约阶段, defaults.契约阶段),
         侵蚀度: bounded(hero.侵蚀度, COMBAT_RULES.criticalErosion, defaults.侵蚀度),
         激情: bounded(hero.激情, COMBAT_RULES.maxPassion, defaults.激情),
         当前状态: string(hero.当前状态, defaults.当前状态),

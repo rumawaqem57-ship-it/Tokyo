@@ -64,7 +64,7 @@ test('局部续牌看到刚生成的零费牌，六张上限和灵力不足有�
   assert.equal(previewHandCard(state, slip, { priorSlots: [tea] }).preview?.effectiveCost, 0);
   assert.equal(hasPlayableFollowup(state, { slots: Array.from({ length: 6 }, () => tea) }), false);
   assert.equal(planTurn(state, { slots: Array.from({ length: 7 }, () => tea) }).error, '每轮最多打出六张牌');
-  assert.equal(planTurn(state, { retreat: true }).error, '灵力不足，划裂撤退需要 12 灵');
+  assert.equal(planTurn(state, { retreat: true }).error, '灵力不足，割页撤退需要 12 灵');
   const frost = card(state, 'frostTouch');
   const view = previewHandCard({ ...state, mp: 0 }, frost, {});
   assert.equal(view.error, '灵力不足，无法按顺序打出这些牌');
@@ -188,8 +188,17 @@ test('保留原有敌人视觉配置、空库存与普通楼层解析', () => {
     { intent: '花雾', tags: ['福运', '寒霜×2', '阿栖逼近临界'] });
   const missing = normalizeStatData(undefined);
   assert.equal(missing.ready, false);
-  const zero = normalizeStatData({ 守境者: { 体力: 0, 灵力: '0', 战利品与灵材: {} } });
+  const zero = normalizeStatData({
+    世界: { 当前委托: { 怪异阶级: '灰烬退魔师' } },
+    守境者: { 体力: 0, 灵力: '0', 守境武装: '削箓短刀·封鞘｜刻铭遗物：破冰刃', 战利品与灵材: {} },
+    女主: { 林栖: { 契约阶段: '血脉定契' }, 谢霜序: { 契约阶段: '共读残页' }, 温绫: { 契约阶段: '生死共鸣' } },
+  });
+  assert.equal(zero.statData.世界.当前委托.怪异阶级, '篡录会猎手');
   assert.equal(zero.statData.守境者.体力, 0);
   assert.equal(zero.statData.守境者.灵力, 0);
+  assert.equal(readEngraving(zero.statData.守境者.守境武装), '破冰刃');
   assert.deepEqual(zero.statData.守境者.战利品与灵材, {});
+  assert.equal(zero.statData.女主.林栖.契约阶段, '寄名定契');
+  assert.equal(zero.statData.女主.谢霜序.契约阶段, '共读残页');
+  assert.equal(zero.statData.女主.温绫.契约阶段, '真名托付');
 });

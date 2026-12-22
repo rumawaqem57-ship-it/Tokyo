@@ -8449,3 +8449,1175 @@ html, body, #root { height: 100dvh; }
     animation: none !important;
   }
 }
+
+/* ── 《逢魔残卷》沉浸式国风线装古籍（宣纸双页 · 线装书脊 · 朱砂名签 · 引导式破锁） ── */
+.koi-nav__btn--register {
+  position: relative;
+}
+.koi-nav__dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  background: var(--koi-danger);
+  box-shadow: 0 0 0 2px rgba(14, 16, 20, 0.88);
+  pointer-events: none;
+}
+
+.koi-ph-bd-register-btn {
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 9px 12px;
+  border: 1px solid rgba(168, 50, 38, 0.38);
+  border-left: 3px solid #a83226;
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(168, 50, 38, 0.08), var(--ph-subtle));
+  color: var(--ph-ink);
+  font: 700 12px/1.25 var(--font-serif);
+  letter-spacing: 0.06em;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease;
+}
+.koi-ph-bd-register-btn:hover {
+  border-color: #a83226;
+  background: linear-gradient(90deg, rgba(168, 50, 38, 0.14), var(--ph-surface));
+}
+.koi-ph-bd-register-btn:active {
+  transform: translateY(1px);
+}
+
+.koi-reg {
+  --reg-cover: #1f1915;
+  --reg-cover-deep: #15100d;
+  --reg-cover-line: rgba(214, 182, 128, 0.24);
+  --reg-cover-ink: #efe4cf;
+  --reg-cover-muted: #b39f82;
+  --reg-gold: #b88b4a;
+  --reg-gold-soft: rgba(184, 139, 74, 0.14);
+
+  --reg-paper: #f3ead8;
+  --reg-paper-deep: #eae0ca;
+  --reg-paper-lift: #faf5e8;
+  --reg-ink: #241c16;
+  --reg-ink-soft: #5f4e3e;
+  --reg-ink-faint: #8a7864;
+  --reg-line: rgba(94, 70, 44, 0.22);
+  --reg-line-strong: rgba(94, 70, 44, 0.42);
+  --reg-gutter: rgba(58, 40, 22, 0.18);
+
+  --reg-seal: #a82e24;
+  --reg-seal-hi: #c2392d;
+  --reg-seal-soft: rgba(168, 46, 36, 0.1);
+  --reg-seal-line: rgba(168, 46, 36, 0.44);
+  --reg-ok: #2f6b4b;
+  --reg-ok-soft: rgba(47, 107, 75, 0.1);
+  --reg-ok-line: rgba(47, 107, 75, 0.42);
+  --reg-blot: #231d19;
+
+  background: rgba(10, 8, 7, 0.74);
+  backdrop-filter: blur(6px);
+}
+
+/* 深色模式：秉烛夜读·古墨笺纸（保持古籍质感同时柔和护眼） */
+:root[data-theme="dark"] .koi-reg {
+  --reg-cover: #14100d;
+  --reg-cover-deep: #0c0908;
+  --reg-cover-line: rgba(212, 178, 120, 0.22);
+  --reg-cover-ink: #efe3cc;
+  --reg-cover-muted: #a69274;
+  --reg-gold: #cfa35d;
+  --reg-gold-soft: rgba(207, 163, 93, 0.14);
+
+  --reg-paper: #231d18;
+  --reg-paper-deep: #1b1612;
+  --reg-paper-lift: #2c241e;
+  --reg-ink: #ece0cb;
+  --reg-ink-soft: #b8a58b;
+  --reg-ink-faint: #87765f;
+  --reg-line: rgba(218, 192, 150, 0.16);
+  --reg-line-strong: rgba(218, 192, 150, 0.34);
+  --reg-gutter: rgba(0, 0, 0, 0.56);
+
+  --reg-seal: #c94438;
+  --reg-seal-hi: #de5346;
+  --reg-seal-soft: rgba(201, 68, 56, 0.16);
+  --reg-seal-line: rgba(201, 68, 56, 0.5);
+  --reg-ok: #55b380;
+  --reg-ok-soft: rgba(85, 179, 128, 0.14);
+  --reg-ok-line: rgba(85, 179, 128, 0.44);
+  --reg-blot: #0d0a08;
+}
+
+/* 书匣主体：黛木书衣包边，摊开即见宣纸古卷 */
+.koi-reg__book {
+  width: min(1020px, 95vw);
+  max-height: min(88vh, 710px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 7px 7px;
+  border: 1px solid var(--reg-cover-line);
+  border-radius: 6px;
+  background: linear-gradient(180deg, var(--reg-cover) 0%, var(--reg-cover-deep) 100%);
+  color: var(--reg-ink);
+  font-family: var(--font-serif);
+  box-shadow:
+    0 28px 72px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 232, 194, 0.14);
+  animation: koi-panel-in 0.22s var(--ease-out) both;
+}
+
+/* 顶部书匣眉栏 + 四枚绫绢书签 */
+.koi-reg__topbar {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 10px 10px 0;
+  color: var(--reg-cover-ink);
+}
+
+.koi-reg__brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding-bottom: 10px;
+  margin-right: auto;
+}
+.koi-reg__seal-mark {
+  display: inline-grid;
+  place-items: center;
+  padding: 3px 6px;
+  border: 1px solid rgba(255, 224, 214, 0.35);
+  border-radius: 2px;
+  background: var(--reg-seal);
+  color: #fff6ec;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1.15;
+  flex-shrink: 0;
+}
+.koi-reg__brand h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--reg-cover-ink);
+  white-space: nowrap;
+}
+.koi-reg__subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--reg-cover-muted);
+  letter-spacing: 0.04em;
+}
+
+/* 四枚书签：选中态直接融进下方宣纸页 */
+.koi-reg__bookmarks {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.koi-reg__bookmarks::-webkit-scrollbar {
+  display: none;
+}
+.koi-reg__bm {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 6px 12px 7px;
+  border: 1px solid var(--reg-cover-line);
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  background: rgba(255, 240, 212, 0.06);
+  color: var(--reg-cover-muted);
+  font-family: var(--font-serif);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease, padding 0.16s ease;
+}
+.koi-reg__bm:hover:not(:disabled) {
+  background: rgba(255, 240, 212, 0.12);
+  color: var(--reg-cover-ink);
+}
+.koi-reg__bm.is-active {
+  padding-top: 8px;
+  border-color: var(--reg-line-strong);
+  background: var(--reg-paper);
+  color: var(--reg-ink);
+  font-weight: 700;
+}
+.koi-reg__bm-code {
+  font-size: 11px;
+  opacity: 0.72;
+}
+.koi-reg__bm.is-active .koi-reg__bm-code {
+  color: var(--reg-seal);
+  opacity: 1;
+}
+.koi-reg__bm.is-locked {
+  border-style: dashed;
+  border-color: rgba(214, 182, 128, 0.16);
+  background: rgba(0, 0, 0, 0.18);
+  color: rgba(179, 159, 130, 0.48);
+  cursor: not-allowed;
+}
+.koi-reg__bm-lock {
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+}
+.koi-reg__bm-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--reg-seal-hi);
+  flex-shrink: 0;
+}
+.koi-reg__bm-ok {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--reg-ok-line);
+  border-radius: 2px;
+  background: var(--reg-ok-soft);
+  color: var(--reg-ok);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.koi-reg__close {
+  flex-shrink: 0;
+  margin-bottom: 7px;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--reg-cover-line);
+  border-radius: 3px;
+  background: rgba(255, 240, 212, 0.05);
+  color: var(--reg-cover-ink);
+  font-family: var(--font-serif);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.koi-reg__close:hover {
+  border-color: var(--reg-gold);
+  background: rgba(207, 163, 93, 0.18);
+}
+
+/* 移动端左右页切换条 */
+.koi-reg__sm-tabs {
+  display: none;
+  grid-template-columns: 1fr 1fr;
+  flex-shrink: 0;
+  background: var(--reg-paper-deep);
+  border-bottom: 1px solid var(--reg-line-strong);
+}
+.koi-reg__sm-tabs > button {
+  position: relative;
+  min-height: 38px;
+  border: 0;
+  border-right: 1px solid var(--reg-line);
+  background: transparent;
+  color: var(--reg-ink-soft);
+  font-family: var(--font-serif);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.koi-reg__sm-tabs > button:last-child {
+  border-right: 0;
+}
+.koi-reg__sm-tabs > button[aria-pressed="true"] {
+  background: var(--reg-paper);
+  color: var(--reg-seal);
+}
+.koi-reg__sm-tabs > button[aria-pressed="true"]::after {
+  content: '';
+  position: absolute;
+  right: 18%;
+  bottom: 0;
+  left: 18%;
+  height: 2px;
+  background: var(--reg-seal);
+}
+
+/* 摊开双页宣纸区 + 中缝装订脊 */
+.koi-reg__spread {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr);
+  overflow: hidden;
+  border-radius: 2px 2px 3px 3px;
+  background: var(--reg-paper);
+  box-shadow: inset 0 0 0 1px var(--reg-line-strong);
+}
+
+.koi-reg__page {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--reg-line-strong) transparent;
+}
+.koi-reg__page::-webkit-scrollbar {
+  width: 4px;
+}
+.koi-reg__page::-webkit-scrollbar-thumb {
+  background: var(--reg-line-strong);
+}
+.koi-reg__page.is-left {
+  background:
+    linear-gradient(90deg, var(--reg-paper) 0%, var(--reg-paper) 88%, var(--reg-paper-deep) 100%);
+  box-shadow: inset -14px 0 22px -18px var(--reg-gutter);
+}
+.koi-reg__page.is-right {
+  background:
+    linear-gradient(90deg, var(--reg-paper-deep) 0%, var(--reg-paper) 12%, var(--reg-paper) 100%);
+  box-shadow: inset 14px 0 22px -18px var(--reg-gutter);
+}
+
+/* 中缝线装书脊 */
+.koi-reg__spine {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-evenly;
+  background: linear-gradient(90deg, var(--reg-gutter), rgba(0, 0, 0, 0.28) 50%, var(--reg-gutter));
+  border-left: 1px solid var(--reg-line);
+  border-right: 1px solid var(--reg-line);
+  pointer-events: none;
+}
+.koi-reg__stitch {
+  width: 8px;
+  height: 2px;
+  background: rgba(242, 228, 198, 0.52);
+  box-shadow: 0 4px 0 rgba(242, 228, 198, 0.28);
+}
+
+/* 古籍版心双线框（宋明刻本双边栏，极简无多余杂线） */
+.koi-reg__folio-frame {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 15px 18px 13px;
+  border: 1px solid var(--reg-line-strong);
+  box-shadow:
+    inset 0 0 0 3px var(--reg-paper),
+    inset 0 0 0 4px var(--reg-line);
+}
+
+/* 页眉：步骤编号印 + 标题 + 进度/印章 */
+.koi-reg__page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--reg-line);
+}
+.koi-reg__page-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.koi-reg__step-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 1.5px solid var(--reg-ink);
+  border-radius: 3px;
+  background: var(--reg-paper-lift);
+  color: var(--reg-ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+.koi-reg__step-badge.is-crimson {
+  border-color: var(--reg-seal);
+  background: var(--reg-seal-soft);
+  color: var(--reg-seal);
+}
+.koi-reg__page-title h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--reg-ink);
+}
+.koi-reg__loc-line {
+  margin: 2px 0 0;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--reg-ink-faint);
+}
+
+/* 左页三考印点：器 · 典 · 讳 */
+.koi-reg__exam-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.koi-reg__exam-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--reg-line-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--reg-ink-faint);
+  font-size: 11px;
+  font-weight: 700;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+.koi-reg__exam-dot.is-done {
+  border-color: var(--reg-seal);
+  background: var(--reg-seal);
+  color: #fff6ec;
+}
+
+/* 右页规则锁朱砂状态印 */
+.koi-reg__status-seal {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border: 1.5px solid var(--reg-seal);
+  border-radius: 2px;
+  background: var(--reg-seal-soft);
+  color: var(--reg-seal);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+.koi-reg__status-seal[data-unlocked="true"] {
+  border-color: var(--reg-ok);
+  background: var(--reg-ok-soft);
+  color: var(--reg-ok);
+}
+
+.koi-reg__notice {
+  margin: 0;
+  padding: 7px 10px;
+  border-left: 2px solid var(--reg-gold);
+  background: var(--reg-gold-soft);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  color: var(--reg-ink-soft);
+}
+
+/* 左页三考条录：直接写在宣纸横格里，告别套娃矩形框 */
+.koi-reg__clues {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+}
+.koi-reg__clue {
+  padding: 11px 0;
+  border-bottom: 1px dashed var(--reg-line);
+}
+.koi-reg__clue:first-child {
+  padding-top: 2px;
+}
+.koi-reg__clue:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+.koi-reg__clue-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+.koi-reg__clue-seal {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  flex-shrink: 0;
+  border: 1px solid var(--reg-line-strong);
+  border-radius: 3px;
+  background: var(--reg-paper-lift);
+  color: var(--reg-ink-soft);
+  font-size: 13px;
+  font-weight: 700;
+}
+.koi-reg__clue[data-state="revealed"] .koi-reg__clue-seal {
+  border-color: var(--reg-seal);
+  background: var(--reg-seal);
+  color: #fff6ec;
+}
+.koi-reg__clue-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.koi-reg__clue-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.koi-reg__clue-top h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--reg-ink);
+}
+.koi-reg__ink-stamp {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border: 1px solid var(--reg-seal-line);
+  border-radius: 2px;
+  background: var(--reg-seal-soft);
+  color: var(--reg-seal);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.koi-reg__inspect-btn {
+  flex-shrink: 0;
+  min-height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--reg-ink);
+  border-radius: 3px;
+  background: var(--reg-ink);
+  color: var(--reg-paper-lift);
+  font-family: var(--font-serif);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+:root[data-theme="dark"] .koi-reg__inspect-btn {
+  border-color: var(--reg-gold);
+  background: var(--reg-gold-soft);
+  color: var(--reg-ink);
+}
+.koi-reg__inspect-btn:hover:not(:disabled) {
+  border-color: var(--reg-seal);
+  background: var(--reg-seal);
+  color: #fff6ec;
+}
+.koi-reg__inspect-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+.koi-reg__clue-hint {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--reg-ink-soft);
+}
+.koi-reg__clue-fact {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.72;
+  color: var(--reg-ink);
+}
+
+/* 墨迹残缺条：笔触式焦墨遮蔽 */
+.koi-reg__ink-blot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px;
+  border-radius: 2px;
+  background: rgba(94, 70, 44, 0.06);
+}
+.koi-reg__blot-stroke {
+  flex: 1;
+  height: 10px;
+  border-radius: 2px;
+  background:
+    linear-gradient(94deg, var(--reg-blot) 0 36%, transparent 36% 40%, var(--reg-blot) 40% 82%, transparent 82% 86%, var(--reg-blot) 86% 97%, transparent 97%);
+  opacity: 0.72;
+}
+.koi-reg__blot-note {
+  flex-shrink: 0;
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  color: var(--reg-ink-faint);
+}
+
+/* 右页：卷肆个体切换 */
+.koi-reg__variant-seg {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.koi-reg__variant-seg > button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--reg-line-strong);
+  border-radius: 3px;
+  background: var(--reg-paper-lift);
+  color: var(--reg-ink-soft);
+  font-family: var(--font-serif);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.koi-reg__variant-seg > button.is-active {
+  border-color: var(--reg-seal);
+  background: var(--reg-seal);
+  color: #fff6ec;
+}
+
+/* 清晰人性化的行动引导语 */
+.koi-reg__guide {
+  margin: 0;
+  padding: 9px 12px;
+  border-left: 3px solid var(--reg-gold);
+  background: var(--reg-gold-soft);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.58;
+  color: var(--reg-ink);
+}
+.koi-reg__guide[data-tone="ready"] {
+  border-left-color: var(--reg-seal);
+  background: var(--reg-seal-soft);
+}
+.koi-reg__guide[data-tone="unlocked"] {
+  border-left-color: var(--reg-ok);
+  background: var(--reg-ok-soft);
+}
+
+.koi-reg__section-block {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.koi-reg__block-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.koi-reg__block-label span {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--reg-ink);
+}
+.koi-reg__block-label em {
+  font-style: normal;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  color: var(--reg-ink-faint);
+}
+
+/* 隐藏原生单选圆点（保留完整无障碍/键盘与点击语义） */
+.koi-reg__sr-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 三枚并排古风名签（告别网页列表表单） */
+.koi-reg__names {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.koi-reg__plaque {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 92px;
+  padding: 10px 8px 8px;
+  border: 1px solid var(--reg-line-strong);
+  border-radius: 3px;
+  background: var(--reg-paper-lift);
+  box-shadow: inset 0 0 0 2px var(--reg-paper-lift), inset 0 0 0 3px var(--reg-line);
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.16s var(--ease-out), border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+.koi-reg__plaque:hover:not(.is-refuted):not([aria-disabled="true"]) {
+  transform: translateY(-2px);
+  border-color: var(--reg-seal);
+}
+.koi-reg__plaque:has(input:focus-visible),
+.koi-reg__branch:has(input:focus-visible) {
+  outline: 2px solid var(--reg-seal);
+  outline-offset: 1px;
+}
+.koi-reg__plaque.is-selected {
+  transform: translateY(-2px);
+  border-color: var(--reg-seal);
+  background: var(--reg-seal-soft);
+  box-shadow:
+    inset 0 0 0 2px var(--reg-paper-lift),
+    inset 0 0 0 3px var(--reg-seal-line),
+    0 6px 14px rgba(168, 46, 36, 0.14);
+}
+.koi-reg__plaque.is-verified {
+  border-color: var(--reg-ok);
+  background: var(--reg-ok-soft);
+  box-shadow: inset 0 0 0 2px var(--reg-paper-lift), inset 0 0 0 3px var(--reg-ok-line);
+}
+.koi-reg__plaque.is-refuted {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.koi-reg__plaque-pin {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--reg-line-strong);
+  background: var(--reg-paper);
+}
+.koi-reg__plaque.is-selected .koi-reg__plaque-pin {
+  border-color: var(--reg-seal);
+  background: var(--reg-seal);
+}
+.koi-reg__plaque.is-verified .koi-reg__plaque-pin {
+  border-color: var(--reg-ok);
+  background: var(--reg-ok);
+}
+
+.koi-reg__plaque-name {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.08em;
+  color: var(--reg-ink);
+}
+.koi-reg__plaque.is-refuted .koi-reg__plaque-name {
+  text-decoration: line-through;
+  text-decoration-color: var(--reg-seal);
+  text-decoration-thickness: 2px;
+}
+
+.koi-reg__plaque-foot {
+  padding: 1px 7px;
+  border-radius: 2px;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--reg-ink-faint);
+}
+.koi-reg__plaque.is-selected .koi-reg__plaque-foot {
+  background: var(--reg-seal);
+  color: #fff6ec;
+}
+.koi-reg__plaque.is-verified .koi-reg__plaque-foot {
+  background: var(--reg-ok);
+  color: #ffffff;
+}
+.koi-reg__plaque.is-refuted .koi-reg__plaque-foot {
+  color: var(--reg-seal);
+}
+
+/* 破锁之法：并排两枚笺卡 */
+.koi-reg__branches {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.koi-reg__branches.is-single {
+  grid-template-columns: 1fr;
+}
+.koi-reg__branch {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 11px;
+  border: 1px solid var(--reg-line-strong);
+  border-radius: 3px;
+  background: var(--reg-paper-lift);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.koi-reg__branch:hover:not([aria-disabled="true"]) {
+  border-color: var(--reg-seal-line);
+}
+.koi-reg__branch.is-selected {
+  border-color: var(--reg-seal);
+  background: var(--reg-seal-soft);
+}
+.koi-reg__branch-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.koi-reg__branch-top strong {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--reg-ink);
+}
+.koi-reg__branch-dot {
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--reg-line-strong);
+  border-radius: 2px;
+  transform: rotate(45deg);
+  flex-shrink: 0;
+}
+.koi-reg__branch.is-selected .koi-reg__branch-dot {
+  border-color: var(--reg-seal);
+  background: var(--reg-seal);
+}
+.koi-reg__branch-desc {
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--reg-ink-soft);
+}
+
+/* 朱砂钤印·执刀唱名大按钮 */
+.koi-reg__seal-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-top: 2px;
+  padding: 0 16px;
+  border: 1px solid var(--reg-seal);
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--reg-seal-hi), var(--reg-seal));
+  color: #fff6ec;
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 240, 220, 0.2),
+    0 6px 16px rgba(168, 46, 36, 0.24);
+  cursor: pointer;
+  transition: transform 0.14s var(--ease-out), box-shadow 0.16s ease, opacity 0.15s ease;
+}
+.koi-reg__seal-btn:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 240, 220, 0.28),
+    0 10px 22px rgba(168, 46, 36, 0.34);
+}
+.koi-reg__seal-btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+}
+.koi-reg__seal-btn:disabled {
+  border-color: var(--reg-line-strong);
+  background: var(--reg-paper-deep);
+  color: var(--reg-ink-faint);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.koi-reg__seal-cost {
+  font-style: normal;
+  font-family: var(--font-sans);
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.2);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.koi-reg__seal-btn:disabled .koi-reg__seal-cost {
+  background: var(--reg-line);
+  color: var(--reg-ink-faint);
+}
+
+/* 反噬 / 成功回执 */
+.koi-reg__feedback {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px;
+  border: 1px solid var(--reg-line-strong);
+  border-left: 3px solid var(--reg-seal);
+  border-radius: 2px;
+  background: var(--reg-seal-soft);
+}
+.koi-reg__feedback[data-state="success"] {
+  border-color: var(--reg-ok-line);
+  border-left-color: var(--reg-ok);
+  background: var(--reg-ok-soft);
+}
+.koi-reg__feedback strong {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--reg-seal);
+}
+.koi-reg__feedback[data-state="success"] strong {
+  color: var(--reg-ok);
+}
+.koi-reg__feedback p {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--reg-ink);
+}
+
+/* 未启卷空页（尚未接取任何规则锁委托时） */
+.koi-reg__empty {
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+.koi-reg__empty-seal {
+  padding: 4px 12px;
+  border: 1.5px solid var(--reg-seal-line);
+  border-radius: 2px;
+  background: var(--reg-seal-soft);
+  color: var(--reg-seal);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+.koi-reg__empty-glyph {
+  padding: 10px 18px;
+  border: 1px dashed var(--reg-line-strong);
+  color: var(--reg-ink-faint);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+}
+.koi-reg__empty h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--reg-ink);
+}
+.koi-reg__empty > p {
+  max-width: 340px;
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--reg-ink-soft);
+}
+.koi-reg__empty-steps {
+  width: 100%;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  text-align: left;
+}
+.koi-reg__empty-steps > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 1px solid var(--reg-line);
+  background: var(--reg-paper-lift);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--reg-ink);
+}
+.koi-reg__empty-steps b {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border: 1px solid var(--reg-line-strong);
+  font-family: var(--font-serif);
+  font-size: 11px;
+  color: var(--reg-seal);
+}
+.koi-reg__empty .koi-reg__folio-foot {
+  width: 100%;
+}
+
+/* 书页页脚小注（中缝/书角感） */
+.koi-reg__folio-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--reg-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  color: var(--reg-ink-faint);
+}
+
+@media (max-width: 760px) {
+  .koi-reg__book {
+    width: 100vw;
+    height: 100%;
+    max-height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .koi-reg__topbar {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px 0;
+  }
+  .koi-reg__brand {
+    padding-bottom: 0;
+  }
+  .koi-reg__subtitle {
+    display: none;
+  }
+  .koi-reg__close {
+    margin-bottom: 0;
+    order: 2;
+  }
+  .koi-reg__bookmarks {
+    order: 3;
+    width: 100%;
+    padding-top: 2px;
+  }
+  .koi-reg__sm-tabs {
+    display: grid;
+  }
+  .koi-reg__spread {
+    display: flex;
+    flex-direction: column;
+    border-radius: 0;
+  }
+  .koi-reg__spine {
+    display: none;
+  }
+  .koi-reg__page {
+    flex: 1 1 auto;
+    padding: 10px;
+  }
+  .koi-reg__page.is-left,
+  .koi-reg__page.is-right {
+    box-shadow: none;
+    background: var(--reg-paper);
+  }
+  .koi-reg__folio-frame {
+    padding: 12px 13px 11px;
+    gap: 10px;
+  }
+  .koi-reg__spread[data-sm-tab="exam"] .koi-reg__page.is-right,
+  .koi-reg__spread[data-sm-tab="chant"] .koi-reg__page.is-left {
+    display: none;
+  }
+  .koi-reg__plaque {
+    min-height: 82px;
+    padding: 8px 6px 7px;
+  }
+  .koi-reg__plaque-name {
+    font-size: 13.5px;
+  }
+}
+
+:root[data-layout="sm"] .koi-reg__book {
+  width: 100vw;
+  height: 100%;
+  max-height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+:root[data-layout="sm"] .koi-reg__topbar {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 0;
+}
+:root[data-layout="sm"] .koi-reg__brand {
+  padding-bottom: 0;
+}
+:root[data-layout="sm"] .koi-reg__subtitle {
+  display: none;
+}
+:root[data-layout="sm"] .koi-reg__close {
+  margin-bottom: 0;
+  order: 2;
+}
+:root[data-layout="sm"] .koi-reg__bookmarks {
+  order: 3;
+  width: 100%;
+  padding-top: 2px;
+}
+:root[data-layout="sm"] .koi-reg__sm-tabs {
+  display: grid;
+}
+:root[data-layout="sm"] .koi-reg__spread {
+  display: flex;
+  flex-direction: column;
+  border-radius: 0;
+}
+:root[data-layout="sm"] .koi-reg__spine {
+  display: none;
+}
+:root[data-layout="sm"] .koi-reg__page {
+  flex: 1 1 auto;
+  padding: 10px;
+}
+:root[data-layout="sm"] .koi-reg__page.is-left,
+:root[data-layout="sm"] .koi-reg__page.is-right {
+  box-shadow: none;
+  background: var(--reg-paper);
+}
+:root[data-layout="sm"] .koi-reg__folio-frame {
+  padding: 12px 13px 11px;
+  gap: 10px;
+}
+:root[data-layout="sm"] .koi-reg__spread[data-sm-tab="exam"] .koi-reg__page.is-right,
+:root[data-layout="sm"] .koi-reg__spread[data-sm-tab="chant"] .koi-reg__page.is-left {
+  display: none;
+}
+:root[data-layout="sm"] .koi-reg__plaque {
+  min-height: 82px;
+  padding: 8px 6px 7px;
+}
+:root[data-layout="sm"] .koi-reg__plaque-name {
+  font-size: 13.5px;
+}

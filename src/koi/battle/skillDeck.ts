@@ -7,7 +7,7 @@ import type {
   BattleAction, BattleCard, BattleState, CardAvailabilityOptions, CardChoice, CardId, CardPreview,
   CardPreviewOptions, EnemyId, EngravingId, EpiphanyBranchId, HeroId, RegularCardId,
 } from './combat-engine.d.ts';
-import type { StatData } from '../game/mvuState.ts';
+import { normalizeThreatClass, type StatData } from '../game/mvuState.ts';
 import { canonicalHero } from '../playback/characters.ts';
 
 export const DEMO_PARTY: readonly HeroId[] = ['林栖', '谢霜序'];
@@ -21,7 +21,7 @@ const DEMO_PARTIES: Readonly<Record<EnemyId, readonly HeroId[]>> = {
   hunter: ['姜眠', '温绫', '江晚照'],
 };
 export const DEMO_LOCK_INTERACTION = '将信投进街尾邮筒';
-export const DEMO_LOCK_CLUES = '已找到邮筒下的铁皮信盒、未寄出的信，以及花房里的母株。';
+export const DEMO_LOCK_CLUES = '已查清邮筒下的铁皮信盒、未寄旧信与花房母株三考线索。';
 
 const COMBAT_TAG = /^(?:福运|丝线|易伤(?:×\d+)?|蓄力|破防待回盾|破防\d+轮后回满盾|寒霜\s*[×xX*]\s*\d+|冻结|冻裂待引爆|影壳×\d+|花雾|凋萎|释放被打断|拟态回盾|拟态侵蚀|镜记回盾|镜记侵蚀|(?:封妖铁索|引浊钉桩)×\d+|封牌 \w+|二阶段)$/;
 const HERO_COMBAT_TAG = /^(.*?)\s*(明镜已用|逼近临界|蚀化|灵光(?::\w+)?)$/;
@@ -208,8 +208,8 @@ export function cardKey(card: BattleCard): string {
 const ERRORS: Readonly<Record<string, string>> = {
   'Battle is already over': '战斗已经结束',
   'Use at most six action slots': '每轮最多打出六张牌',
-  'Retreat is a standalone action': '划裂撤退须单独执行',
-  'Not enough MP to retreat': '灵力不足，划裂撤退需要 12 灵',
+  'Retreat is a standalone action': '割页撤退须单独执行',
+  'Not enough MP to retreat': '灵力不足，割页撤退需要 12 灵',
   'Unknown tuning action': '该守境律调已停用',
   'Tuning requires a present heroine': '守境律调需要选择在场搭档',
   'No free swap for this card': '这张牌当前不能免费换出',
@@ -323,11 +323,11 @@ export function demoStatData(defaults: StatData, state: BattleState): StatData {
       当前地点: state.status === 'active' ? DEMO_LOCATION.path : defaults.世界.当前地点,
       当前委托: {
         ...defaults.世界.当前委托,
-        怪异阶级: state.status === 'won' ? '已讨伐' : profile.tier,
+        怪异阶级: state.status === 'won' ? '已讨伐' : normalizeThreatClass(profile.tier),
         规则锁状态: state.ruleLockActive ? '线索收集中' : enemy.ruleLock ? '已勘破' : '无需破锁',
         核心规则与弱点: state.enemyId === 'flower' ? DEMO_LOCK_CLUES : profile.traitSummary,
-        进度: state.status === 'active' ? (state.ruleLockActive && state.enemyId === 'flower' ? DEMO_LOCK_INTERACTION + '可破锁' : '演练中') :
-          ({ won: '讨伐完成', retreated: '已划裂撤离', lost: '体力耗尽' } as const)[state.status],
+        进度: state.status === 'active' ? (state.ruleLockActive && state.enemyId === 'flower' ? DEMO_LOCK_INTERACTION + '可唱名破锁' : '演练中') :
+          ({ won: '讨伐完成', retreated: '已割页撤离', lost: '体力耗尽' } as const)[state.status],
       },
     },
     战局: {

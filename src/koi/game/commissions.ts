@@ -1,7 +1,7 @@
 import { ENEMIES, ENEMY_PROFILES, HEROES, UNLOCK_CATALOG } from '../battle/combat-engine.generated.mjs';
 import type { EnemyId } from '../battle/combat-engine.d.ts';
 import { HERO_IDS, type HeroId } from '../playback/characters.ts';
-import type { StatData } from './mvuState.ts';
+import { normalizeThreatClass, type StatData } from './mvuState.ts';
 
 export const COMMISSION_CATEGORIES = { anomaly: '怪谈调查', patrol: '巡夜讨伐', urgent: '紧急预警' } as const;
 export type CommissionCategory = keyof typeof COMMISSION_CATEGORIES;
@@ -35,55 +35,55 @@ const STANDARD_COMMISSIONS: readonly StandardCommission[] = [
   {
     id: 'flower', title: '城西老街的白桔梗', category: 'anomaly', client: '谢霜序转交',
     locationPath: '界境裂痕/白桔梗花境', locationLabel: '商店街 · 城西旧花店', rewardText: '¥1,800 ~ 2,200',
-    drops: ['残存信仰结晶', '净魂灵材'], recommendedParty: ['林栖', '谢霜序'], tiltDeg: -1.1,
-    summary: '老街尽头锈死三年的旧花店入夜亮灯摆满白桔梗，误入者时间感遭篡改，醒来只剩指缝花泥。',
-    tabooTip: '未破锁前切忌乱砍花海或火烧橱窗，需寻邮筒信盒或母株破锁。',
+    drops: ['残存古名墨晶', '净魂灵材'], recommendedParty: ['林栖', '谢霜序'], tiltDeg: -1.1,
+    summary: '老街尽头锈死三年的旧花店入夜渗出脱墨错页气、亮灯摆满白桔梗，误入者时间感遭篡改，醒来只剩指缝花泥。',
+    tabooTip: '未三考破锁前切忌乱砍花海或火烧橱窗，需查清旧器邮筒信盒、旧典与花房母株唱名破锁。',
   },
   {
     id: 'platform', title: '午夜 23:45 的第 4 站台', category: 'anomaly', client: '南区车站夜班值守',
     locationPath: '界境裂痕/第四站台', locationLabel: '车站 · 末班车厢', rewardText: '¥2,000 ~ 2,400',
-    drops: ['残存信仰结晶', '高纯妖核'], recommendedParty: ['温绫', '江晚照'], tiltDeg: 0.8,
-    summary: '南区电车站每逢 23:45 驶入不存在的空绿皮电车，尾节车厢会滑入被失真广播点名的里世界站台。',
-    tabooTip: '听到失真广播点名或背后拍肩时严禁回头应答；蓄力回合削盾可打断。',
+    drops: ['残存古名墨晶', '高纯古名墨核'], recommendedParty: ['温绫', '江晚照'], tiltDeg: 0.8,
+    summary: '南区电车站每逢 23:45 驶入已被撤销编号的空绿皮电车，尾节车厢会滑入失真广播逐一点名的脱墨错页站台。',
+    tabooTip: '听到失真广播点名或背后拍肩时严禁回头应答；蓄力回合削盾或布丝阵可打断。',
   },
   {
     id: 'mirror', title: '旧廊镜中替身', category: 'anomaly', client: '老商厦物业匿名函',
     locationPath: '界境裂痕/镜廊回廊', locationLabel: '公寓暗巷 · 复古回廊', rewardText: '¥2,200 ~ 2,500',
-    drops: ['净魂灵材', '高纯镜妖核'], recommendedParty: ['林栖', '姜眠'], tiltDeg: -0.6,
-    summary: '入夜后潮湿外廊被白雾拉伸为穿衣镜回廊，裂纹镜中倒影慢半拍微笑，企图顶替凝视者走出暗巷。',
-    tabooTip: '未辨真镜前严禁砸碎假镜；单段重击易遭折射，多段连击更稳。',
+    drops: ['净魂灵材', '高纯古名墨核'], recommendedParty: ['林栖', '姜眠'], tiltDeg: -0.6,
+    summary: '入夜后潮湿外廊被冷雾拉伸为半蒙白布穿衣镜回廊，裂纹镜中倒影慢半拍微笑，企图剥走凝视者名姓取而代之。',
+    tabooTip: '未三考认准真镜前严禁砸碎假镜；单段重击易遭折射，多段连击更稳。',
   },
   {
     id: 'street', title: '夜巷食影秽鬼清剿', category: 'patrol', client: '老街街坊联名',
     locationPath: '商店街/雨夜旧巷', locationLabel: '商店街 · 路灯盲区', rewardText: '¥600 ~ 1,000',
-    drops: ['微光妖核'], recommendedParty: ['谢霜序', '姜眠'], tiltDeg: 1.2,
-    summary: '近期路灯频闪盲区频现拉长独行人影子、模仿湿脚步声的食影异象，街坊夜间不敢独自归家。',
-    tabooTip: '无核心规则锁，每 3 轮生出影壳，多段连击或极寒可迅速清壳。',
+    drops: ['微光墨晶'], recommendedParty: ['谢霜序', '姜眠'], tiltDeg: 1.2,
+    summary: '近期路灯频闪盲区频现脱墨碎影拉长独行人影子、模仿湿脚步声，街坊夜间不敢独自归家。',
+    tabooTip: '无核心规则锁，每 3 轮生出影壳，多段连击、极寒或丝缚可迅速清壳。',
   },
   {
-    id: 'high', title: '北郊旧神社·狂化恶妖镇压', category: 'patrol', client: '异常收容科协查',
+    id: 'high', title: '北郊旧神社·狂化恶妖镇压', category: 'patrol', client: '稽名署协查',
     locationPath: '旧神社/深处鸟居', locationLabel: '旧神社 · 深处鸟居', rewardText: '¥4,000+',
-    drops: ['高纯古妖核', '守境古铭文碎片'], recommendedParty: ['谢霜序', '江晚照'], tiltDeg: -0.9,
-    summary: '北郊旧神社裂隙附近的百年灵体疑遭人为打入引浊钉桩而狂化，散发强烈梦魇低语压迫。',
-    tabooTip: '未明核心前勿强拔引浊铁桩；半血后震裂护甲进入二阶段狂蚀。',
+    drops: ['高纯古名墨核', '守境古铭文碎片'], recommendedParty: ['谢霜序', '江晚照'], tiltDeg: -0.9,
+    summary: '北郊旧神社裂隙附近的百年古异因正名脱墨且遭篡录会私打覆名铁桩而狂化，散发强烈乱墨低语压迫。',
+    tabooTip: '未明核心前勿盲目强拔覆名铁桩；半血后震裂护甲进入二阶段狂蚀。',
   },
   {
-    id: 'hunter', title: '灰烬退魔会·猎杀小队拦截', category: 'urgent', client: '温绫 · 夜航集市急报',
+    id: 'hunter', title: '篡录会·执剪猎手拦截', category: 'urgent', client: '温绫 · 夜航书肆急报',
     locationPath: '废弃疗养院/外围暗道', locationLabel: '废弃疗养院 · 外围暗道', rewardText: '¥2,500 ~ 3,500',
-    drops: ['灰烬退魔密件', '高阶除妖符纸'], recommendedParty: ['温绫', '姜眠'], tiltDeg: 0.7,
-    summary: '灰烬退魔会特种执行组携封妖铁索与引浊钉桩潜入旧区，疑在追猎落单非人与抢夺界境灵材。',
-    tabooTip: '器械专盯当前侵蚀最高搭档，用影步破械或两次削盾拆毁即可破防。',
+    drops: ['篡录会剪名密件', '高阶朱砂拓符'], recommendedParty: ['温绫', '姜眠'], tiltDeg: 0.7,
+    summary: '篡录会特种执剪执行组携封妖铁索与引浊钉桩潜入旧区，疑在追猎落单古灵并剪页掠夺真名。',
+    tabooTip: '器械专盯当前侵蚀最高搭档，用影步破械或两次削盾拆毁即可令其失衡破防。',
   },
 ];
 
 export const COMMISSIONS: readonly CommissionItem[] = STANDARD_COMMISSIONS.map((item, index) => ({
-  ...item, code: 'NO.0' + (index + 1), phase: '夜', enemyId: item.id, tier: ENEMY_PROFILES[item.id].tier,
+  ...item, code: 'NO.0' + (index + 1), phase: '夜', enemyId: item.id, tier: normalizeThreatClass(ENEMY_PROFILES[item.id].tier),
   weaknesses: ENEMIES[item.id].weaknesses, ruleLockNeeded: ENEMIES[item.id].ruleLock,
 }));
 
 const NAME_HINTS: Record<EnemyId, RegExp> = {
   flower: /白桔梗|花店/, platform: /站台|23[:：]45/, mirror: /镜/,
-  street: /秽鬼|食影/, high: /神社|恶妖|狂化/, hunter: /灰烬|退魔/,
+  street: /秽鬼|食影/, high: /神社|恶妖|狂化/, hunter: /篡录|执剪|陆鸢|猎手|灰烬|退魔/,
 };
 
 export function countCommissionsByCategory(items: readonly CommissionItem[]) {
@@ -165,7 +165,7 @@ export function resolveBoardCommissions(statData: StatData): { items: Commission
   const party = statData.战局.在场搭档.slice(0, 3);
   items.unshift({
     id: 'live-custom', code: 'LIVE', isCustomLive: true, title, tier: quest.怪异阶级,
-    category: quest.怪异阶级 === '灰烬退魔师' ? 'urgent' : /街头秽鬼|高位恶妖/.test(quest.怪异阶级) ? 'patrol' : 'anomaly',
+    category: quest.怪异阶级 === '篡录会猎手' ? 'urgent' : /街头秽鬼|高位恶妖/.test(quest.怪异阶级) ? 'patrol' : 'anomaly',
     client: '委托人未注明', locationPath: world.当前地点, locationLabel: world.当前地点.split('/').join(' · '),
     phase: world.当前时间.includes('夜') ? '夜' : '昼', rewardText: '待确认', drops: [], summary: quest.表层要求,
     ruleLockNeeded: quest.规则锁状态 !== '无需破锁', tabooTip: quest.核心规则与弱点, weaknesses,

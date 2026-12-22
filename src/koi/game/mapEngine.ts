@@ -53,7 +53,7 @@ export const SURFACE_NODES: readonly MapNodeDef[] = [
   },
   {
     id: 'shrine', name: '北郊旧神社', shortName: '旧神社', layer: 'surface', parentKey: '旧神社',
-    district: '北郊高地', tag: '旧约', desc: '从旧神社往里走，能到深处的鸟居。', x: 226, y: 74,
+    district: '北郊高地', tag: '镇眼', desc: '旧神社拜殿后连着焚录镇眼与深处鸟居。', x: 226, y: 74,
     subLocations: ['旧神社', '深处鸟居'], linkedRiftIds: ['rift-snow'],
   },
   {
@@ -76,7 +76,7 @@ export const SURFACE_NODES: readonly MapNodeDef[] = [
 export const RIFT_NODES: readonly MapNodeDef[] = [
   {
     id: 'rift-flower', name: '白桔梗花境', shortName: '白桔梗', layer: 'rift', parentKey: '界境裂痕',
-    district: '城西迷障', tag: '怪谈', desc: '藏在旧花店后的花境会扰乱来客的时间感。', x: 94, y: 184,
+    district: '城西错页', tag: '怪谈', desc: '藏在旧花店后的脱墨错页会扰乱来客的时间感。', x: 94, y: 184,
     subLocations: ['白桔梗花境'], linkedSurfaceId: 'street',
   },
   {
@@ -96,7 +96,7 @@ export const RIFT_NODES: readonly MapNodeDef[] = [
   },
   {
     id: 'rift-market', name: '夜航黑市', shortName: '夜航黑市', layer: 'rift', parentKey: '界境裂痕',
-    district: '老街暗门', tag: '集市', desc: '从老街暗门进去，可到夜航集市。', x: 204, y: 152,
+    district: '老街暗门', tag: '书肆', desc: '从老街暗门进去，可到温绫主理的夜航书肆与典名市。', x: 204, y: 152,
     subLocations: ['夜航黑市'], linkedSurfaceId: 'cafe',
   },
   {
@@ -245,7 +245,7 @@ const HERO_HOME: Record<HeroId, string> = {
 };
 
 const HERO_LOCATION_HINTS: readonly [nodeId: string, hint: RegExp][] = [
-  ['rift-market', /夜航|黑市/],
+  ['rift-market', /夜航|黑市|书肆|典名/],
   ['cafe', /咖啡馆|织语|吧台/],
   ['apartment', /公寓|北窗|书案|修补旧书/],
   ['street', /花店|老街|商店街/],

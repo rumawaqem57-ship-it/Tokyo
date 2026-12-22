@@ -25,7 +25,14 @@ import { AmbientParticles } from '../components/AmbientParticles';
 import TopNav from '../components/TopNav';
 import SettingsPanel from '../components/SettingsPanel';
 import CharacterArchive from '../components/CharacterArchive';
+import RegisterScrollModal from '../components/RegisterScrollModal';
 import ChapterPanel from '../components/ChapterPanel';
+import { getChatScopeId } from '../game/phoneBridge';
+import {
+  loadRegisterProgress, markCaseDiscovered, markCaseSolved, markExamInspected, markWrongChant,
+  REGISTER_CASE_BY_ID, resolveActiveRegisterContext, saveRegisterProgress,
+  type ChantEvaluationResult, type ExamKey, type RegisterCaseId, type RegisterProgressStore,
+} from '../game/registerCases';
 import SavePanel, { type SavePanelMode } from '../components/SavePanel';
 import OpeningSequence from '../components/OpeningSequence';
 import BattleTransition, { type BattleTransitionKind, type BattleTransitionRequest } from '../components/BattleTransition';
@@ -86,7 +93,7 @@ function demoPlayerHit(state: BattleState): { damage: number; label: string } | 
       label = event.name || '禁忌反噬';
     } else if (event.type === 'rampage') {
       damage += COMBAT_RULES.rampageHp;
-      label = '妖性暴走';
+      label = '脱墨失控';
     }
   }
   return damage > 0 ? { damage, label } : null;
@@ -95,7 +102,7 @@ type LiveTurn = { enemy: string; floor: number; turn: number };
 
 function demoSummary(state: BattleState): string {
   if (state.status === 'won') return '讨伐完成';
-  if (state.status === 'retreated') return '已划裂撤离';
+  if (state.status === 'retreated') return '已割页撤离';
   if (state.status === 'lost') return state.events.some(event => event.type === 'mentalCollapse')
     ? '全员侵蚀崩溃，演练结束' : '体力耗尽，演练结束';
   const changes = state.events.flatMap(event => {
@@ -210,6 +217,10 @@ export default function Playback({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [registerModal, setRegisterModal] = useState<{ caseId?: RegisterCaseId | null; tab?: 'exam' | 'chant' } | null>(null);
+  const registerScope = engine.available ? getChatScopeId() : 'demo';
+  const [registerProgress, setRegisterProgress] = useState<RegisterProgressStore>(() => loadRegisterProgress(registerScope));
+  const registerScopeRef = useRef(registerScope);
   const [chaptersOpen, setChaptersOpen] = useState(false);
   const [saveMode, setSaveMode] = useState<SavePanelMode | null>(null);
   const [chapterSaves, setChapterSaves] = useState<ChapterSave[]>([]);
@@ -277,13 +288,24 @@ export default function Playback({
   const renderedCombat = renderedBattle.signal === true && !opening;
   const demoCommission = COMMISSIONS.find(item => item.id === demoCommissionId) ?? COMMISSIONS[0];
   const demoCompleted = demoCompletedIds.includes(demoCommissionId);
+  const demoRegProgress = demoCommission.enemyId && Object.hasOwn(REGISTER_CASE_BY_ID, demoCommission.enemyId)
+    ? registerProgress[demoCommission.enemyId as RegisterCaseId]
+    : undefined;
+  const demoExamCount = demoRegProgress ? Object.values(demoRegProgress.inspected).filter(Boolean).length : 0;
+  const demoLockStatus = !demoCommission.ruleLockNeeded
+    ? '无需破锁' as const
+    : (demoCompleted || Boolean(demoRegProgress?.solvedVariantId))
+      ? '已勘破' as const
+      : demoExamCount > 0
+        ? '线索收集中' as const
+        : '未勘破' as const;
   const quest = {
     名称: demoCommission.title,
     表层要求: demoCommission.summary,
     怪异阶级: demoCompleted ? '已讨伐' as const : demoCommission.tier,
-    规则锁状态: demoCommission.ruleLockNeeded ? (demoCompleted ? '已勘破' as const : '未勘破' as const) : '无需破锁' as const,
+    规则锁状态: demoLockStatus,
     核心规则与弱点: demoCommission.tabooTip + ' 弱点：' + demoCommission.weaknesses.join('、'),
-    进度: demoCompleted ? '讨伐完成' : '已受托，待出发',
+    进度: demoCompleted ? '讨伐完成' : demoLockStatus === '已勘破' ? '三考已定名，规则锁已勘破' : '已受托，待出发',
   };
   const baseStatData = engine.available ? renderedHost.mvu.statData :
     demoBattle ? demoStatData(DEFAULT_STAT_DATA, demoBattle) : DEFAULT_STAT_DATA;
@@ -315,8 +337,36 @@ export default function Playback({
   const current = lines[index];
   const last = lines.length - 1;
   const cps = SPEED_CPS[settings.speed];
+  const registerOpen = registerModal !== null;
   const overlayOpen =
-    opening || inTransition || historyOpen || settingsOpen || archiveOpen || inputOpen || chaptersOpen || saveMode !== null;
+    opening || inTransition || historyOpen || settingsOpen || archiveOpen || registerOpen || inputOpen || chaptersOpen || saveMode !== null;
+
+  useEffect(() => {
+    if (registerScopeRef.current === registerScope) return;
+    registerScopeRef.current = registerScope;
+    setRegisterProgress(loadRegisterProgress(registerScope));
+  }, [registerScope]);
+
+  const registerContext = useMemo(() => resolveActiveRegisterContext(statData, {
+    scenePath: current?.location?.path,
+    enemyId: renderedCombat ? (activeEnemyId ?? null) : null,
+  }), [statData, current?.location?.path, renderedCombat, activeEnemyId]);
+
+  const registerAlert = registerContext.needsLockAlert
+    && registerProgress[registerContext.caseId]?.solvedVariantId !== registerContext.variantId;
+
+  useEffect(() => {
+    if (!registerContext.isMatchedLive) return;
+    setRegisterProgress(prev => {
+      const next = markCaseDiscovered(prev, registerContext.caseId);
+      if (next !== prev) saveRegisterProgress(next, registerScope);
+      return next;
+    });
+  }, [registerContext.isMatchedLive, registerContext.caseId, registerScope]);
+
+  const openRegister = useCallback((caseId?: RegisterCaseId | null, tab: 'exam' | 'chant' = 'exam') => {
+    setRegisterModal({ caseId: caseId ?? null, tab });
+  }, []);
 
   const triggerPlayerHit = useCallback((damage: number, label: string, source: 'enemy' | 'self') => {
     if (damage <= 0) return;
@@ -513,10 +563,21 @@ export default function Playback({
     startBattleTransition(kind, battle, encounter?.party);
   }, [engine.available, opening, startBattleTransition]);
 
+  function unlockRegisterForCommission(item: CommissionItem) {
+    if (!item.enemyId || !Object.hasOwn(REGISTER_CASE_BY_ID, item.enemyId)) return;
+    const caseId = item.enemyId as RegisterCaseId;
+    setRegisterProgress(prev => {
+      const next = markCaseDiscovered(prev, caseId);
+      if (next !== prev) saveRegisterProgress(next, registerScope);
+      return next;
+    });
+  }
+
   function acceptDemoCommission(item: CommissionItem, party: readonly HeroId[]) {
     setDemoCommissionId(item.id);
     setDemoParty(party);
     setDemoCompletedIds(ids => ids.filter(id => id !== item.id));
+    unlockRegisterForCommission(item);
   }
 
   function launchCommissionDemo(item: CommissionItem, party: readonly HeroId[]) {
@@ -525,13 +586,13 @@ export default function Playback({
     triggerDemo('enter', undefined, { item, party });
   }
 
-  function dispatchCommission(
+  async function dispatchCommission(
     item: CommissionItem,
     party: readonly HeroId[],
     active: boolean,
     options?: CommissionDispatchOptions,
   ): Promise<CommissionDispatchResult> {
-    return runCommissionDispatch({
+    const result = await runCommissionDispatch({
       available: engine.available,
       isGenerating: engine.isGenerating,
       item,
@@ -542,6 +603,8 @@ export default function Playback({
       send: (text, mode) => engine.send(text, mode),
       notify: showToast,
     });
+    if (result.ok) unlockRegisterForCommission(item);
+    return result;
   }
 
   function carryPhoneToStory(prompt: string) {
@@ -556,6 +619,93 @@ export default function Playback({
     }
     void engine.send(prompt);
     showToast('已带入主线剧情');
+  }
+
+  async function handleRegisterInspect(caseId: RegisterCaseId, examKey: ExamKey, prompt: string): Promise<boolean> {
+    if (engine.available) {
+      if (engine.isGenerating) {
+        showToast('请等待当前楼层生成完成');
+        return false;
+      }
+      const res = await engine.send(prompt);
+      if (!res.ok) {
+        showToast(res.error || '勘验指令发送失败');
+        return false;
+      }
+    }
+    setRegisterProgress(prev => {
+      const next = markExamInspected(prev, caseId, examKey);
+      saveRegisterProgress(next, registerScope);
+      return next;
+    });
+    showToast(engine.available ? '勘验线索已录卷并同步酒馆' : '勘验线索已显字录卷（本地演练）');
+    return true;
+  }
+
+  async function handleRegisterChant(evalResult: ChantEvaluationResult): Promise<boolean> {
+    const caseId: RegisterCaseId = evalResult.variant.id === 'high-ape' || evalResult.variant.id === 'high-miasma'
+      ? 'high'
+      : evalResult.variant.id;
+    if (engine.available) {
+      if (engine.isGenerating) {
+        showToast('请等待当前楼层生成完成');
+        return false;
+      }
+      const res = await engine.send(evalResult.prompt);
+      if (!res.ok) {
+        showToast(res.error || '唱名指令发送失败');
+        return false;
+      }
+    }
+    if (evalResult.correct) {
+      setRegisterProgress(prev => {
+        const next = markCaseSolved(prev, caseId, evalResult.variant.id, evalResult.branch.id);
+        saveRegisterProgress(next, registerScope);
+        return next;
+      });
+      if (!engine.available) {
+        setDemoBattle(prev => {
+          if (!prev || prev.enemyId !== caseId) return prev;
+          const next: BattleState = {
+            ...prev,
+            ruleLockActive: false,
+            ...(caseId === 'flower' && evalResult.branch.id === 'absolve' ? { flowerMist: false, withered: true } : {}),
+          };
+          return next;
+        });
+        if (renderedCombat) showEnemyImpact(['唱名破锁 · 真名已定']);
+      }
+      showToast(`唱名破锁成功！真名「${evalResult.variant.trueName}」已定`);
+      return true;
+    }
+
+    setRegisterProgress(prev => {
+      const next = markWrongChant(prev, caseId, evalResult.wrongName);
+      saveRegisterProgress(next, registerScope);
+      return next;
+    });
+    if (!engine.available) {
+      const { damage, erosion, extraHero, extraErosion, restoreShield, name } = evalResult.backlash;
+      setDemoBattle(prev => {
+        if (!prev || prev.enemyId !== caseId) return prev;
+        const hp = Math.max(0, prev.hp - damage);
+        const erosionByHero = { ...prev.erosionByHero };
+        for (const heroId of prev.party) {
+          const extra = extraHero === heroId && extraErosion ? extraErosion : 0;
+          erosionByHero[heroId] = Math.min(COMBAT_RULES.criticalErosion, (erosionByHero[heroId] ?? 0) + erosion + extra);
+        }
+        return {
+          ...prev,
+          hp,
+          status: hp <= 0 ? 'lost' : prev.status,
+          enemyShield: restoreShield ? prev.enemyMaxShield : prev.enemyShield,
+          erosionByHero,
+        };
+      });
+      if (renderedCombat) triggerPlayerHit(damage, name, 'enemy');
+    }
+    showToast(`妄呼错名！触发【${evalResult.backlash.name}】`);
+    return true;
   }
 
   useLayoutEffect(() => {
@@ -693,6 +843,7 @@ export default function Playback({
       }
       if (event.key === 'Escape') {
         if (settingsOpen) setSettingsOpen(false);
+        else if (registerOpen) setRegisterModal(null);
         else if (archiveOpen) setArchiveOpen(false);
         else if (chaptersOpen) setChaptersOpen(false);
         else if (saveMode !== null) setSaveMode(null);
@@ -714,7 +865,7 @@ export default function Playback({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [opening, inTransition, handleClick, back, boxHidden, onExit, historyOpen, index, settingsOpen, archiveOpen, chaptersOpen, inputOpen, saveMode, overlayOpen, renderedCombat]);
+  }, [opening, inTransition, handleClick, back, boxHidden, onExit, historyOpen, index, settingsOpen, archiveOpen, registerOpen, chaptersOpen, inputOpen, saveMode, overlayOpen, renderedCombat]);
 
   useEffect(() => {
     if (inputOpen) textareaRef.current?.focus();
@@ -845,7 +996,7 @@ export default function Playback({
       {renderedCombat && <div className="koi-play__impact-backdrop" ref={impactBackdrop} aria-hidden />}
       {settings.particles && (
         <AmbientParticles
-          paused={opening || inTransition || historyOpen || inputOpen || settingsOpen || archiveOpen || chaptersOpen || saveMode !== null}
+          paused={opening || inTransition || historyOpen || inputOpen || settingsOpen || archiveOpen || registerOpen || chaptersOpen || saveMode !== null}
           density={18}
           tone={locationPhase === '夜' ? 'cool' : 'warm'}
         />
@@ -889,6 +1040,8 @@ export default function Playback({
 
       <TopNav
         onArchive={() => setArchiveOpen(true)}
+        onRegister={() => openRegister(null, renderedCombat ? 'chant' : 'exam')}
+        registerAlert={registerAlert}
         onChapters={openChapters}
         onRegenerate={() => {
           if (!engine.available) {
@@ -971,6 +1124,11 @@ export default function Playback({
               try { return chooseEpiphany(prev, heroId, cardId, branchId); } catch { return prev; }
             });
           } : undefined}
+          onOpenRegister={enemyId => {
+            if (Object.hasOwn(REGISTER_CASE_BY_ID, enemyId)) {
+              openRegister(enemyId as RegisterCaseId, 'chant');
+            }
+          }}
           blocked={inTransition ? '切屏中…' : demoFinishing ? '演练结算中…' : engine.isGenerating ? '正在生成新楼层…' :
             engine.available && !mvu.checked ? '战局同步中…' :
             engine.available && !activeBattle && renderedHost.mvu.canPlan ? '当前敌方尚无引擎档案' : null}
@@ -1202,6 +1360,24 @@ export default function Playback({
 
       {archiveOpen && <CharacterArchive statData={statData} onClose={() => setArchiveOpen(false)} />}
 
+      {registerModal && (
+        <RegisterScrollModal
+          statData={statData}
+          scenePath={current?.location?.path}
+          activeEnemyId={renderedCombat ? (activeEnemyId ?? null) : null}
+          inCombat={renderedCombat}
+          initialCaseId={registerModal.caseId}
+          initialTab={registerModal.tab}
+          playerName={cleanPlayerName}
+          connected={engine.available}
+          generating={engine.isGenerating}
+          progress={registerProgress}
+          onInspect={handleRegisterInspect}
+          onChant={handleRegisterChant}
+          onClose={() => setRegisterModal(null)}
+        />
+      )}
+
       {chaptersOpen && (
         <ChapterPanel
           saves={chapterSaves}
@@ -1261,6 +1437,7 @@ export default function Playback({
           completedIds={engine.available ? [] : demoCompletedIds}
           onDispatchCommission={dispatchCommission}
           onDemoCommission={launchCommissionDemo}
+          onOpenRegister={caseId => openRegister(caseId, 'exam')}
           onCarryToStory={carryPhoneToStory}
         />
       )}

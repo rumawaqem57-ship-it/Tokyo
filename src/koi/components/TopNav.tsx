@@ -3,6 +3,8 @@ import { playSfx } from '../audio';
 
 interface Props {
   onArchive: () => void;
+  onRegister: () => void;
+  registerAlert?: boolean;
   onChapters: () => void;
   onRegenerate: () => void;
   onFullscreen: () => void;
@@ -19,7 +21,7 @@ function isSmallLayout(): boolean {
  * - 大/中屏：一体式深炭直角几何条 + 悬停标签提示；
  * - 小屏（data-layout="sm"）：默认收起防顶栏撞车，仅露菜单按钮，点开呈 2 列紧凑浮层。
  */
-export default function TopNav({ onArchive, onChapters, onRegenerate, onFullscreen, fullscreenActive, onSettings }: Props) {
+export default function TopNav({ onArchive, onRegister, registerAlert, onChapters, onRegenerate, onFullscreen, fullscreenActive, onSettings }: Props) {
   const [open, setOpen] = useState(() => !isSmallLayout());
   const fullscreenLabel = fullscreenActive ? '退出全屏' : '全屏';
 
@@ -53,6 +55,22 @@ export default function TopNav({ onArchive, onChapters, onRegenerate, onFullscre
             <path d="M15.6 14.6c2.2.2 4 1.8 4.5 4.4" />
           </svg>
           <span className="koi-nav__lbl">档案</span>
+        </button>
+        <button
+          type="button"
+          className={`koi-nav__btn koi-nav__btn--register${registerAlert ? ' has-alert' : ''}`}
+          aria-label="逢魔残卷"
+          data-tip={registerAlert ? '逢魔残卷 · 待破锁' : '逢魔残卷'}
+          data-testid="topnav-register-btn"
+          onClick={run(onRegister)}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M5 4.5h9.5a2.5 2.5 0 0 1 2.5 2.5v12.5H7.5A2.5 2.5 0 0 0 5 22V4.5Z" />
+            <path d="M17 7h2v12.5H7.5" />
+            <path d="M8.5 9h5M8.5 12.5h4" />
+          </svg>
+          <span className="koi-nav__lbl">残卷</span>
+          {registerAlert && <i className="koi-nav__dot" aria-hidden />}
         </button>
         <button type="button" className="koi-nav__btn" aria-label="章节回看" data-tip="章节回看" onClick={run(onChapters)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

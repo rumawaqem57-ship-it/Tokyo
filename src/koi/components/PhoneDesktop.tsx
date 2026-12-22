@@ -14,6 +14,7 @@ import {
   type CommissionRetryState,
 } from '../game/commissions';
 import { DEFAULT_STAT_DATA, resolveStatDataMacros, type StatData } from '../game/mvuState';
+import { REGISTER_CASE_BY_ID, type RegisterCaseId } from '../game/registerCases';
 import { resolvePlayerMacro, sanitizePlayerName } from '../playerName';
 import {
   clearScopedPhoneData,
@@ -71,6 +72,7 @@ export interface PhoneDesktopProps {
     options?: CommissionDispatchOptions,
   ) => Promise<CommissionDispatchResult> | CommissionDispatchResult | void;
   onDemoCommission?: (item: CommissionItem, party: readonly HeroId[]) => void;
+  onOpenRegister?: (caseId: RegisterCaseId) => void;
   onCarryToStory?: (prompt: string) => void;
   playerName?: string;
   boardSelection?: {
@@ -163,6 +165,7 @@ export function PhoneDesktop({
   onMinimize,
   onDispatchCommission,
   onDemoCommission,
+  onOpenRegister,
   onCarryToStory,
   playerName: rawPlayerName = '守境者',
   boardSelection,
@@ -691,6 +694,19 @@ export function PhoneDesktop({
                           : '已保留当前委托与编队，可直接点击重试。'}
                       </small>
                     </div>
+                  )}
+                  {selectedCommission.ruleLockNeeded && (isSelectedActive || completedSet.has(selectedCommission.id)) && selectedCommission.enemyId && Object.hasOwn(REGISTER_CASE_BY_ID, selectedCommission.enemyId) && onOpenRegister && (
+                    <button
+                      type="button"
+                      className="koi-ph-bd-register-btn"
+                      data-testid="phone-board-register-btn"
+                      onClick={() => {
+                        onMinimize?.();
+                        onOpenRegister(selectedCommission.enemyId as RegisterCaseId);
+                      }}
+                    >
+                      翻开《逢魔残卷》三考勘验 →
+                    </button>
                   )}
                   <footer className="koi-ph-bd-foot">
                     <button
@@ -1289,6 +1305,7 @@ export interface FloatingPhoneWidgetProps
     options?: CommissionDispatchOptions,
   ) => Promise<CommissionDispatchResult> | CommissionDispatchResult | void;
   onDemoCommission?: (item: CommissionItem, party: readonly HeroId[]) => void;
+  onOpenRegister?: (caseId: RegisterCaseId) => void;
   onCarryToStory?: (prompt: string) => void;
 }
 
@@ -1305,6 +1322,7 @@ export default function FloatingPhoneWidget({
   completedIds = [],
   onDispatchCommission,
   onDemoCommission,
+  onOpenRegister,
   onCarryToStory,
   ...orbProps
 }: FloatingPhoneWidgetProps) {
@@ -1376,6 +1394,7 @@ export default function FloatingPhoneWidget({
         onMinimize={() => minimizeRef.current()}
         onDispatchCommission={onDispatchCommission}
         onDemoCommission={onDemoCommission}
+        onOpenRegister={onOpenRegister}
         onCarryToStory={onCarryToStory}
         playerName={playerName}
         boardSelection={{

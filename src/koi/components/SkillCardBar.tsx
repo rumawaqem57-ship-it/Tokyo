@@ -5,7 +5,7 @@ import {
   HEROES, KEYWORD_GLOSSARY, UNLOCK_CATALOG, swapHandCard,
 } from '../battle/combat-engine.generated.mjs';
 import type {
-  BattleAction, BattleCard, BattleState, CardEmblem, CardPreview, EpiphanyBranchId,
+  BattleAction, BattleCard, BattleState, CardEmblem, CardPreview, EnemyId, EpiphanyBranchId,
   HeroId, HeroMap, Keyword, PendingEpiphany, RegularCardId, SlotIndex, Tuning, TurnPreview,
 } from '../battle/combat-engine.d.ts';
 import { resolveCardArtUrl } from '../battle/cardAssets';
@@ -47,6 +47,7 @@ interface Props {
     nextFixed?: RegularCardId,
   ) => void;
   onChooseEpiphany?: (heroId: HeroId, cardId: RegularCardId, branchId: EpiphanyBranchId) => void;
+  onOpenRegister?: (enemyId: EnemyId) => void;
 }
 
 type HeroTuning = Exclude<Tuning, { type: 'catalyze' }>;
@@ -126,7 +127,7 @@ export default function SkillCardBar(props: Props) {
 }
 
 function TacticalControls({
-  state, activeHero, blocked, demo, onConfirm, onPreview, onHeroFocus, onCardStrike, onDeckSwap, onChooseEpiphany,
+  state, activeHero, blocked, demo, onConfirm, onPreview, onHeroFocus, onCardStrike, onDeckSwap, onChooseEpiphany, onOpenRegister,
 }: Props & { state: BattleState }) {
   const [played, setPlayed] = useState<BattleCard[]>([]);
   const [swaps, setSwaps] = useState<ScheduledSwap[]>([]);
@@ -644,13 +645,20 @@ function TacticalControls({
             aria-label={popup === 'emergency' ? '应急行动' : popup === 'deck' ? '构筑配卡' : popup === 'inspire' ? '渡灵' : '净浊'}>
             {popup === 'emergency' ? <>
               <button type="button" disabled={!state.ruleLockActive} aria-pressed={action.unlockLock}
-                onClick={() => { setUnlockLock(!unlockLock); setPopup(null); }}>破锁互动 0灵</button>
+                onClick={() => {
+                  setPopup(null);
+                  if (onOpenRegister && state.ruleLockActive) {
+                    onOpenRegister(state.enemyId);
+                  } else {
+                    setUnlockLock(!unlockLock);
+                  }
+                }}>唱名破锁 0灵</button>
               <button type="button" disabled={state.charmCount === 0} aria-pressed={charm}
                 onClick={() => { setCharm(!charm); setPopup(null); }}>授权旧护符 ×{state.charmCount}</button>
               <button type="button" disabled={state.mp < RULES.retreatCost} onClick={triggerRetreat}>
-                划裂撤退 {RULES.retreatCost}灵
+                割页撤退 {RULES.retreatCost}灵
               </button>
-              {state.ruleLockActive && <small>{demo && state.enemyId === 'flower' ? '演练证据已齐，可投递旧信。' : '证据齐备后可执行破锁互动。'}</small>}
+              {state.ruleLockActive && <small>{demo && state.enemyId === 'flower' ? '演练三考证据已齐，可投递旧信唱名破锁。' : '三考证据齐备后可执行唱名破锁。'}</small>}
             </> : popup === 'deck' ? (
               <div className="koi-deck-builder">
                 <div className="koi-deck-builder__head">

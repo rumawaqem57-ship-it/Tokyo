@@ -58,7 +58,7 @@ const BASE_HEROES = freezeTree({
         { attack: 21, shield: 2, consumeFortune: true },
         { attack: 26, shield: 3, block: 5 }),
     },
-    ritual: ritual("fortuneRitual", "座敷福运·万邪不侵",
+    ritual: ritual("fortuneRitual", "如愿吉签·万邪不侵",
       { attack: 16, shield: 1, block: 28, heal: 15, teamCleanse: 8, generate: { cardId: "luckySlip", count: 2 } }),
   },
   谢霜序: {
@@ -77,7 +77,7 @@ const BASE_HEROES = freezeTree({
         { attack: 24, shield: 2, detonate: true, shatter: true, selfErosion: 6 },
         { attack: 33, shield: 3, selfErosion: 8 }),
     },
-    ritual: ritual("blizzard", "凛冬神域·吹雪葬",
+    ritual: ritual("blizzard", "青女霜域·吹雪葬",
       { attack: 32, shield: 2, frostFloor: 5, detonate: true, exposeAfter: 1, selfErosion: 10 }),
   },
   温绫: {
@@ -96,7 +96,7 @@ const BASE_HEROES = freezeTree({
         { attack: 22, shield: 1, consumeSilk: true, selfErosion: 6 },
         { attack: 31, shield: 2, selfErosion: 8 }),
     },
-    ritual: ritual("webRitual", "络新妇·天罗缚魔阵",
+    ritual: ritual("webRitual", "喜母金丝·天罗缚魔阵",
       { attack: 30, shield: 2, trap: 2, exposed: 2, thread: 1, selfErosion: 8 }),
   },
   姜眠: {
@@ -115,7 +115,7 @@ const BASE_HEROES = freezeTree({
         { attack: 18, shield: 2, multiHit: true, comboDamage: 6, consumeCombo: true, selfErosion: 4 },
         { attack: 26, shield: 3, selfErosion: 6 }),
     },
-    ritual: ritual("twinSoul", "百年猫又·双尾裂魂斩",
+    ritual: ritual("twinSoul", "乌圆玄猫·双尾裂魂斩",
       { attack: 32, shield: 2, multiHit: true, executeBonus: 14, mp: 6, selfErosion: 5 }),
   },
   江晚照: {
@@ -134,7 +134,7 @@ const BASE_HEROES = freezeTree({
         { attack: 34, shield: 2, selfErosion: 18 },
         { attack: 44, shield: 3, selfErosion: 22 }),
     },
-    ritual: ritual("hannyaRitual", "般若鬼面·破魔狂斩",
+    ritual: ritual("hannyaRitual", "大傩赤面·焚卷破魔斩",
       { attack: 44, shield: 2, erosionExecute: true, selfErosion: 24 }),
   },
 });
@@ -188,7 +188,7 @@ export const ENEMIES = freezeTree({
     actionMax: 4, name: "高位狂化恶妖", worldbookNumber: 34, hp: 740, shield: 5, soloHp: 400, soloShield: 4,
     trioHpFactor: 1.30,
     weaknesses: ["极寒", "破魔"], ruleLock: true,
-    taboo: { name: "引浊铁桩反伤", damage: 30, erosion: 15 },
+    taboo: { name: "覆名铁桩反伤", damage: 30, erosion: 15 },
     intents: [
       { name: "崩裂起势", type: "charge", damage: 13, erosion: 5 },
       { name: "崩裂释放", type: "release", damage: 55, erosion: 26, uncharged: { damage: 21, erosion: 7 } },
@@ -197,7 +197,7 @@ export const ENEMIES = freezeTree({
     ],
   },
   hunter: {
-    actionMax: 4, name: "灰烬退魔师猎手", worldbookNumber: 35, hp: 506, shield: 4, soloHp: 232, soloShield: 4,
+    actionMax: 4, name: "篡录会执剪猎手", worldbookNumber: 35, hp: 506, shield: 4, soloHp: 232, soloShield: 4,
     trioHpFactor: 1.30,
     weaknesses: ["丝缚", "极速"], ruleLock: false,
     intents: [
@@ -225,7 +225,7 @@ export const ENEMY_PROFILES = freezeTree({
     `单段主攻达到 ${reflection.threshold} 伤时反伤 ${reflection.damage}。偶数轮模仿上一张高费牌，加强回盾或侵蚀。`),
   high: enemyProfile("high", "高位狂化恶妖", ["高位恶妖", "狂化恶妖", "高位狂化"], "高位恶妖",
     "生命降至一半时进入二阶段，双方攻击增伤 25%。"),
-  hunter: enemyProfile("hunter", "灰烬退魔师猎手", ["灰烬猎手", "陆烬", "灰烬退魔师"], "灰烬退魔师",
+  hunter: enemyProfile("hunter", "篡录会执剪猎手", ["执剪猎手", "陆鸢", "篡录会", "篡录会猎手"], "篡录会",
     "铁索封锁最高侵蚀搭档的一张高费牌，钉桩增加侵蚀。削两层器械或影步破械可打断猎手。"),
 });
 

@@ -64,7 +64,7 @@ export interface EnemyProfile {
   readonly name: string;
   readonly shortName: string;
   readonly aliases: readonly string[];
-  readonly tier: '街头秽鬼' | '规则怪谈' | '高位恶妖' | '灰烬退魔师';
+  readonly tier: '街头秽鬼' | '规则怪谈' | '高位恶妖' | '篡录会' | '篡录会猎手';
   readonly traitSummary: string;
 }
 export interface CardEffects {

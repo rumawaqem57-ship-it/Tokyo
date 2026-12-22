@@ -14,7 +14,7 @@ import {
   resolveCommissionDispatchMode,
   runCommissionDispatch,
 } from './commissions.ts';
-import { DEFAULT_STAT_DATA, type StatData } from './mvuState.ts';
+import { DEFAULT_STAT_DATA, normalizeThreatClass, type StatData } from './mvuState.ts';
 
 function withQuest(quest: Partial<StatData['世界']['当前委托']>): StatData {
   const world = DEFAULT_STAT_DATA.世界;
@@ -27,7 +27,7 @@ test('六条常驻委托按编号排列，情报与战斗数据一致', () => {
     assert.ok(item.enemyId);
     const enemy = ENEMIES[item.enemyId];
     assert.equal(item.code, 'NO.0' + (index + 1));
-    assert.equal(item.tier, ENEMY_PROFILES[item.enemyId].tier);
+    assert.equal(item.tier, normalizeThreatClass(ENEMY_PROFILES[item.enemyId].tier));
     assert.equal(item.ruleLockNeeded, enemy.ruleLock);
     assert.deepEqual(item.weaknesses, enemy.weaknesses);
     assert.deepEqual(item.recommendedParty.map(id => HEROES[id].weakness).sort(), [...enemy.weaknesses].sort());
@@ -46,10 +46,10 @@ test('筛选按字段匹配关键词，并组合分类和已结案状态', () =>
     filterCommissions(COMMISSIONS, { ...options, ...overrides }).map(item => item.id);
 
   assert.deepEqual(ids({ query: '  no.01  ' }), ['flower']);
-  assert.deepEqual(ids({ query: '高纯镜妖核' }), ['mirror']);
+  assert.deepEqual(ids({ query: '高纯古名墨核' }), ['platform', 'mirror', 'high']);
   assert.deepEqual(ids({ query: '极寒', category: 'patrol' }), ['street', 'high']);
-  assert.deepEqual(ids({ query: '残存信仰结晶', hideDone: true }), ['platform']);
-  assert.deepEqual(ids({ query: '高纯镜妖核', category: 'urgent' }), []);
+  assert.deepEqual(ids({ query: '残存古名墨晶', hideDone: true }), ['platform']);
+  assert.deepEqual(ids({ query: '高纯古名墨核', category: 'urgent' }), []);
   assert.deepEqual(ids({ query: '不存在的委托' }), []);
 });
 
@@ -101,7 +101,7 @@ test('按案名或关键字标记现行委托，空案名保持六条常驻单',
   const aliases = {
     flower: ['旧花店查探', '白桔梗复查'], platform: ['23：45 的末班车', '站台异象'],
     mirror: ['镜中人'], street: ['食影追踪', '秽鬼调查'], high: ['神社查探', '狂化恶妖'],
-    hunter: ['灰烬密件', '退魔小队'],
+    hunter: ['篡录会密件', '执剪猎手', '陆鸢夜袭', '灰烬密件'],
   };
   for (const item of COMMISSIONS) {
     assert.ok(item.enemyId);

@@ -413,13 +413,13 @@ test('回复剥离思维与规划，只接受干净的短消息正文', () => {
 test('角色短消息提示词使用实时状态和主线近期上下文', () => {
   const { statData } = normalizeStatData({
     战局: { 在场搭档: ['温绫'] },
-    女主: { 温绫: { 好感度: 73, 契约阶段: '血脉定契', 侵蚀度: 18, 当前状态: '正在收拾杯子' } },
+    女主: { 温绫: { 好感度: 73, 契约阶段: '寄名定契', 侵蚀度: 18, 当前状态: '正在收拾杯子' } },
     世界: { 当前时间: '22:10', 当前地点: '后窗', 当前委托: { 名称: '夜灯', 进度: '刚刚核对完' } },
   });
   const contact = createDefaultPhoneData().contacts[2];
   const prompt = buildPhoneSystemPrompt(contact, statData, '窗上的雨停了。', '暮川');
   for (const text of ['温绫', HEROINES.温绫.identity, HEROINES.温绫.style, '暮川', '好感度：73', '侵蚀度：18',
-    '血脉定契', '正在收拾杯子', '在场搭档：是', '22:10', '后窗', '夜灯', '刚刚核对完', '窗上的雨停了。',
+    '寄名定契', '正在收拾杯子', '在场搭档：是', '22:10', '后窗', '夜灯', '刚刚核对完', '窗上的雨停了。',
     '1-3 句', '眼前场景', '不是指令', 'UpdateVariable']) {
     assert.ok(prompt.includes(text), text);
   }

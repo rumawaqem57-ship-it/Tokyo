@@ -92,7 +92,7 @@ function parseVariables(raw: string): BattleVariables {
 const START = /\[(?:battle|combat)\s*:\s*start([^\]]*)\]/i;
 const END = /\[(?:battle|combat)\s*:\s*end[^\]]*\]|【\s*(?:战斗结束|讨伐成功|讨伐完成|撤离成功|脱离战斗)\s*】/i;
 const ENTER = /【\s*(?:进入战斗|战斗开始|遭遇战|交锋开始)\s*】|敌方护盾\s*[:：]|【(?:蓄力|重击|怨气侵蚀|妖障再生|破防僵直)[^】]{0,20}】/;
-const THREAT = /蓄力|即死|抹杀|致命|重击|侵蚀|暴走|危机/;
+const THREAT = /蓄力|即死|抹杀|致命|重击|侵蚀|失控|脱墨|暴走|危机/;
 const DISENGAGE = /撤离|脱离战斗|脱身|暂避|逃离|disengage|retreat/i;
 const NON_COMBAT = /^非战斗状态/;
 

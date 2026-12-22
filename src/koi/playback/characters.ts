@@ -90,7 +90,7 @@ export const HEROINES = {
     attackPortrait: ATTACK_PORTRAIT_ROOT + 'linqi/attack.webp',
   },
   谢霜序: {
-    name: '谢霜序', slug: 'xieshuangxu', role: '鉴古 · 叠霜引爆', style: '叠霜引爆', identity: '古物鉴定师兼悬赏猎人',
+    name: '谢霜序', slug: 'xieshuangxu', role: '鉴古 · 叠霜引爆', style: '叠霜引爆', identity: '古物鉴定师兼悬赏猎手',
     weakness: '极寒', color: '#6c9db5', initial: '霜',
     avatar: AVATAR_ROOT + 'xieshuangxu.webp',
     portrait: PORTRAIT_ROOT + 'xieshuangxu/default.webp',
@@ -117,7 +117,7 @@ export const HEROINES = {
     attackPortrait: ATTACK_PORTRAIT_ROOT + 'jiangmian/attack.webp',
   },
   江晚照: {
-    name: '江晚照', slug: 'jiangwanzhao', role: '修书 · 般若卖蚀', style: '般若卖蚀', identity: '古籍书画修补师',
+    name: '江晚照', slug: 'jiangwanzhao', role: '修书 · 破魔卖蚀', style: '破魔卖蚀', identity: '古籍书画修补师',
     weakness: '破魔', color: '#866e94', initial: '照',
     avatar: AVATAR_ROOT + 'jiangwanzhao.webp',
     portrait: PORTRAIT_ROOT + 'jiangwanzhao/default.webp',
@@ -130,8 +130,9 @@ export const HEROINES = {
 export type HeroId = keyof typeof HEROINES;
 export const HERO_IDS = Object.keys(HEROINES) as HeroId[];
 export const CHARACTER_ALIASES: Record<string, HeroId> = {
-  阿栖: '林栖', 霜序: '谢霜序', 谢小姐: '谢霜序', 温绫姐: '温绫',
-  阿眠: '姜眠', 晚照: '江晚照', 江姐: '江晚照',
+  阿栖: '林栖', 林栖妹妹: '林栖', 霜序: '谢霜序', 谢小姐: '谢霜序',
+  温绫姐: '温绫', 温老板: '温绫', 温店长: '温绫',
+  阿眠: '姜眠', 晚照: '江晚照', 晚照姐: '江晚照', 江姐: '江晚照',
 };
 
 export function canonicalHero(name: string): HeroId | undefined {
