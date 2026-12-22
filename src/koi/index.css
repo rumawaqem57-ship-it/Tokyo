@@ -7992,11 +7992,14 @@ html, body, #root { height: 100dvh; }
 }
 :root[data-perf="lite"] :is(.koi-vfx__blackout, .koi-vfx__kanji-flash, .koi-vfx__cutin) { display: none !important; }
 
-/* 轻量开场演出（balanced / lite） */
-.koi-galop.is-light-perf .koi-galop__backdrop { animation-duration: 1.95s; }
+/* 轻量开场演出（仅 lite 档启用，确保所有子动画在 1.95s 定时结束前完成） */
+.koi-galop.is-light-perf .koi-galop__backdrop { animation-delay: 1.32s; animation-duration: 0.45s; }
 .koi-galop.is-light-perf .koi-galop__card-scrim,
-.koi-galop.is-light-perf .koi-galop__card { animation-delay: 0.12s; animation-duration: 1.75s; }
-.koi-galop.is-light-perf .koi-galop__bar { animation-duration: 1.95s; }
+.koi-galop.is-light-perf .koi-galop__card { animation-delay: 0.1s; animation-duration: 1.65s; }
+.koi-galop.is-light-perf .koi-galop__star { animation-delay: 0.24s; }
+.koi-galop.is-light-perf .koi-galop__rule { animation-delay: 0.2s; }
+.koi-galop.is-light-perf .koi-galop__bar { animation-delay: 1.38s; animation-duration: 0.52s; }
+.koi-galop.is-light-perf .koi-galop__skip { animation-delay: 0.1s; animation-duration: 1.65s; }
 
 /* TopNav 桌面默认隐藏小屏专属节点，用 transform 替代 max-width 零重排 */
 .koi-nav__lbl,

@@ -25,7 +25,7 @@ export const GAL_OPENING_DURATION_MS = 3450;
  * - 第四幕（2.80s–3.45s）：银幕黑边拉开，丝滑交棒正文首句打字演出；任意点击或按键可立即跳过。
  */
 export default function OpeningSequence({ sceneBg, locationLabel, locationPhase, onDone }: Props) {
-  const lightOpening = getPerfTier() !== 'full';
+  const lightOpening = getPerfTier() === 'lite';
 
   useEffect(() => {
     const timer = window.setTimeout(onDone, lightOpening ? 1950 : GAL_OPENING_DURATION_MS);
