@@ -36,6 +36,8 @@ interface Props {
   blocked: string | null;
   result: TacticalResult | null;
   demo: boolean;
+  inert?: boolean;
+  tutorialPractice?: boolean;
   onFollow?: () => void;
   onPreview: (aim: CombatAim | null) => void;
   onHeroFocus: (heroId: HeroId) => void;
@@ -115,7 +117,7 @@ function computeLiveActionCount(state: BattleState, perSlot: readonly (CardPrevi
 export default function SkillCardBar(props: Props) {
   const { state, blocked, result, onFollow } = props;
   return (
-    <section className="koi-tactics" aria-label="战斗操作" onClick={event => event.stopPropagation()}>
+    <section className="koi-tactics" inert={props.inert} aria-label="战斗操作" onClick={event => event.stopPropagation()}>
       {state?.status === 'active' && !onFollow ? <TacticalControls {...props} state={state} /> : (
         <div className="koi-tactics__waiting" role="status">
           <span>{blocked ?? result?.summary ?? '等待有效战局数据…'}</span>
@@ -127,7 +129,7 @@ export default function SkillCardBar(props: Props) {
 }
 
 function TacticalControls({
-  state, activeHero, blocked, demo, onConfirm, onPreview, onHeroFocus, onCardStrike, onDeckSwap, onChooseEpiphany, onOpenRegister,
+  state, activeHero, blocked, demo, inert, tutorialPractice, onConfirm, onPreview, onHeroFocus, onCardStrike, onDeckSwap, onChooseEpiphany, onOpenRegister,
 }: Props & { state: BattleState }) {
   const [played, setPlayed] = useState<BattleCard[]>([]);
   const [swaps, setSwaps] = useState<ScheduledSwap[]>([]);
@@ -446,7 +448,8 @@ function TacticalControls({
   function playCard(entry: HandEntry, button: HTMLButtonElement, origin?: Press) {
     if (!acceptingCards || confirmLock.current) return;
     const next = [...played, entry.card];
-    const candidate = planTurn(state, { ...action, slots: next, tuning: entry.tuning });
+    const nextAction = { ...action, slots: next, tuning: entry.tuning };
+    const candidate = planTurn(state, nextAction);
     const hit = candidate.outcome.perSlot[played.length];
     if (candidate.error || !hit?.willPlay) {
       setProblem(candidate.error ?? '当前无法打出这张牌');
@@ -483,6 +486,7 @@ function TacticalControls({
     else if (hit.enemyHpLoss > 0 || hit.projectedShieldBreak > 0) playSfx('hit-light');
     else playSfx('click');
     onCardStrike(strikeLabels(hit), hit);
+    if (tutorialPractice && candidate.prompt) void submitAction(nextAction, candidate.prompt);
   }
 
   function applyTuning(next: Tuning | null) {
@@ -585,7 +589,7 @@ function TacticalControls({
 
   return (
     <div className="koi-tactics__body" style={{ '--active-hero-accent': displayedHeroMeta.color } as CSSProperties}>
-      <div className="koi-tactics__left">
+      <div className="koi-tactics__left" data-tutorial-target="combat-resources">
         <div className="koi-tactics__energy">
           <div className="koi-tactics__orb" role="img" data-preview={aimedCost !== null}
             aria-label={`灵力 ${mp} / ${RULES.maxMp}${aimedCost === null ? '' : '，出牌消耗 ' + aimedCost}`}
@@ -702,7 +706,7 @@ function TacticalControls({
         )}
       </div>
 
-      <div className="koi-tactics__hand">
+      <div className="koi-tactics__hand" data-tutorial-target="combat-hand">
         {(played.length > 0 || note) && (
           <div className="koi-tactics__above-hand">
             {played.length > 0 && <button type="button" className="koi-tactics__recall" disabled={disabled}
@@ -876,7 +880,7 @@ function TacticalControls({
             </span>
             <span className="koi-clock-rail__hint">{clockHint}</span>
           </div>
-          <div className="koi-tactics__crystals" role="img" aria-label={`剩余出牌 ${RULES.slots - played.length} / ${RULES.slots}`}>
+          <div className="koi-tactics__crystals" data-tutorial-target="combat-slots" role="img" aria-label={`剩余出牌 ${RULES.slots - played.length} / ${RULES.slots}`}>
             {Array.from({ length: RULES.slots }, (_, index) => <i key={index} data-full={index < RULES.slots - played.length} aria-hidden />)}
           </div>
         </div>
@@ -887,7 +891,7 @@ function TacticalControls({
         {sending ? '出击中…' : '结束回合 »'}
       </button>
 
-      {activeEpiphany && createPortal(
+      {activeEpiphany && !inert && createPortal(
         <div className="koi-epiphany-backdrop" role="dialog" aria-modal="true" aria-label="灵光一闪 · 选择流派进化"
           onClick={event => event.stopPropagation()}>
           <div className="koi-epiphany-modal">

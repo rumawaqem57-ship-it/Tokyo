@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import { playSfx } from '../audio';
+import type { TutorialMode } from '../game/tutorial';
 import {
   AUTO_LABEL,
   PERF_LABEL,
@@ -19,6 +20,7 @@ interface Props {
   onChange: (patch: Partial<KoiSettings>) => void;
   onClose: () => void;
   onHome: () => void;
+  onStartTutorial?: (mode: TutorialMode) => void;
 }
 
 interface SegmentedProps<T extends string> {
@@ -50,7 +52,7 @@ function Segmented<T extends string>({ value, options, onChange }: SegmentedProp
 }
 
 /** 设置面板：画面（含浅色方案B / 深色方案C切换）/ 音频 / 文字 */
-export default function SettingsPanel({ settings, onChange, onClose, onHome }: Props) {
+export default function SettingsPanel({ settings, onChange, onClose, onHome, onStartTutorial }: Props) {
   const [tab, setTab] = useState<Tab>('display');
 
   return (
@@ -149,6 +151,24 @@ export default function SettingsPanel({ settings, onChange, onClose, onHome }: P
                   <span />
                 </button>
               </div>
+              {onStartTutorial && (
+                <section className="koi-settings__group" aria-labelledby="koi-tut-settings-title">
+                  <p className="koi-settings__group-title" id="koi-tut-settings-title">新手教程</p>
+                  <div className="koi-tut-settings">
+                    {([
+                      ['full', '完整重温 (9步)'],
+                      ['register', '残卷篇'],
+                      ['combat', '战斗篇'],
+                    ] as const).map(([mode, label]) => (
+                      <button key={mode} type="button" className="koi-btn koi-btn--ghost" onClick={() => {
+                        playSfx('click');
+                        onStartTutorial(mode);
+                        onClose();
+                      }}>{label}</button>
+                    ))}
+                  </div>
+                </section>
+              )}
             </>
           )}
 

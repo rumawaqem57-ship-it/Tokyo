@@ -13,6 +13,7 @@
     "watch": "webpack --mode development --watch --env project=koi",
     "serve": "node serve.mjs",
     "typecheck": "tsc --noEmit",
+    "test": "node --test --test-isolation=none \"src/koi/**/*.test.ts\"",
     "test:parser": "node src/koi/script/parser.test.ts"
   },
   "dependencies": {

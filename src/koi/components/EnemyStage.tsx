@@ -125,7 +125,7 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
   }, [liveShield]);
 
   return (
-    <section className="koi-enemy-stage" aria-label={visual.name} data-enemy-drop data-targeted={targeted}
+    <section className="koi-enemy-stage" data-tutorial-target="combat-enemy" aria-label={visual.name} data-enemy-drop data-targeted={targeted}
       data-phase={state?.phase ?? 1}>
       <div className="koi-enemy__art">
         <div className="koi-enemy__intent" title={[intentText, ...tags].join(' · ')}>

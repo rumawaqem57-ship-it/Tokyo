@@ -5,6 +5,7 @@ interface Props {
   onArchive: () => void;
   onRegister: () => void;
   registerAlert?: boolean;
+  tutorialForceOpen?: boolean;
   onChapters: () => void;
   onRegenerate: () => void;
   onFullscreen: () => void;
@@ -21,8 +22,9 @@ function isSmallLayout(): boolean {
  * - 大/中屏：一体式深炭直角几何条 + 悬停标签提示；
  * - 小屏（data-layout="sm"）：默认收起防顶栏撞车，仅露菜单按钮，点开呈 2 列紧凑浮层。
  */
-export default function TopNav({ onArchive, onRegister, registerAlert, onChapters, onRegenerate, onFullscreen, fullscreenActive, onSettings }: Props) {
+export default function TopNav({ onArchive, onRegister, registerAlert, onChapters, onRegenerate, onFullscreen, fullscreenActive, onSettings, tutorialForceOpen }: Props) {
   const [open, setOpen] = useState(() => !isSmallLayout());
+  const expanded = open || tutorialForceOpen === true;
   const fullscreenLabel = fullscreenActive ? '退出全屏' : '全屏';
 
   useEffect(() => {
@@ -40,13 +42,13 @@ export default function TopNav({ onArchive, onRegister, registerAlert, onChapter
 
   return (
     <div
-      className={`koi-nav ${open ? 'is-open' : 'is-collapsed'}`}
+      className={`koi-nav ${expanded ? 'is-open' : 'is-collapsed'}`}
       onClick={event => {
         event.stopPropagation();
         if ((event.target as HTMLElement).closest('button')) playSfx('click');
       }}
     >
-      <div className="koi-nav__strip" inert={!open}>
+      <div className="koi-nav__strip" inert={!expanded}>
         <button type="button" className="koi-nav__btn" aria-label="角色档案" data-tip="角色档案" onClick={run(onArchive)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" aria-hidden>
             <circle cx="9" cy="8" r="3" />
@@ -62,6 +64,7 @@ export default function TopNav({ onArchive, onRegister, registerAlert, onChapter
           aria-label="逢魔残卷"
           data-tip={registerAlert ? '逢魔残卷 · 待破锁' : '逢魔残卷'}
           data-testid="topnav-register-btn"
+          data-tutorial-target="topnav-register"
           onClick={run(onRegister)}
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -120,8 +123,8 @@ export default function TopNav({ onArchive, onRegister, registerAlert, onChapter
       <button
         type="button"
         className="koi-nav__toggle"
-        aria-label={open ? '收起菜单' : '展开菜单'}
-        aria-expanded={open}
+        aria-label={expanded ? '收起菜单' : '展开菜单'}
+        aria-expanded={expanded}
         onClick={() => setOpen(value => !value)}
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

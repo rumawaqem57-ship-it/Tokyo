@@ -22,6 +22,8 @@ import {
   type ResolutionBranchId,
 } from '../game/registerCases.ts';
 
+import type { TutorialRegisterPreview } from '../game/tutorial.ts';
+
 type RegisterTab = 'exam' | 'chant';
 
 export interface RegisterScrollModalProps {
@@ -35,6 +37,7 @@ export interface RegisterScrollModalProps {
   connected: boolean;
   generating: boolean;
   progress: RegisterProgressStore;
+  tutorialPreview?: TutorialRegisterPreview | null;
   onInspect: (caseId: RegisterCaseId, examKey: ExamKey, prompt: string) => Promise<boolean> | boolean;
   onChant: (result: ChantEvaluationResult) => Promise<boolean> | boolean;
   onClose: () => void;
@@ -63,7 +66,7 @@ function stripExamPrefix(label: string, shortLabel: string): string {
 
 export function RegisterScrollModal({
   statData, scenePath, activeEnemyId, inCombat, initialCaseId, initialTab = 'exam',
-  playerName, connected, generating, progress, onInspect, onChant, onClose,
+  playerName, connected, generating, progress, tutorialPreview, onInspect, onChant, onClose,
 }: RegisterScrollModalProps) {
   const panelRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -71,16 +74,18 @@ export function RegisterScrollModal({
   const formId = useId();
   const [selectedCase, setSelectedCase] = useState<RegisterCaseId | null>(initialCaseId ?? null);
   const [selectedVariant, setSelectedVariant] = useState<RegisterVariantId>();
-  const [smTab, setSmTab] = useState<RegisterTab>(initialTab);
+  const [manualTab, setSmTab] = useState<RegisterTab>(initialTab);
   const [selection, setSelection] = useState<Selection>();
   const [feedback, setFeedback] = useState<Feedback>();
   const [pending, setPending] = useState(false);
   const [confirmed, setConfirmed] = useState<RegisterProgressStore>({});
   const closeFromKeyboard = useEffectEvent(onClose);
+  const previewing = Boolean(tutorialPreview);
+  const smTab = tutorialPreview ? tutorialPreview.tab ?? 'exam' : manualTab;
 
   useEffect(() => {
     const panel = panelRef.current;
-    if (!panel) return;
+    if (!panel || previewing) return;
     const doc = panel.ownerDocument;
     const previousFocus = doc.activeElement;
     closeRef.current?.focus();
@@ -121,9 +126,10 @@ export function RegisterScrollModal({
       doc.removeEventListener('keydown', handleKeyDown);
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
     };
-  }, []);
+  }, [previewing]);
 
   function getProgress(caseId: RegisterCaseId): RegisterCaseProgress | undefined {
+    if (tutorialPreview) return tutorialPreview.progress[caseId];
     const saved = progress[caseId];
     const recent = confirmed[caseId];
     if (!saved || !recent) return saved ?? recent;
@@ -137,7 +143,9 @@ export function RegisterScrollModal({
   }
 
   const contextStats = inCombat === undefined ? statData : { ...statData, 战局: { ...statData.战局, 战斗中: inCombat } };
-  const context = resolveActiveRegisterContext(contextStats, { scenePath, enemyId: inCombat === false ? null : activeEnemyId });
+  const context = tutorialPreview
+    ? { caseId: 'flower', variantId: 'flower', isMatchedLive: false, needsLockAlert: false } as const
+    : resolveActiveRegisterContext(contextStats, { scenePath, enemyId: inCombat === false ? null : activeEnemyId });
   const mergedStore: RegisterProgressStore = {};
   for (const item of REGISTER_CASES) {
     const entry = getProgress(item.id);
@@ -145,7 +153,8 @@ export function RegisterScrollModal({
   }
   const unlockedCaseIds = resolveUnlockedRegisterCaseIds(context, mergedStore);
   const resolvedCaseId: RegisterCaseId | null =
-    (selectedCase && unlockedCaseIds.includes(selectedCase) ? selectedCase : null)
+    (tutorialPreview ? 'flower' : null)
+    ?? (selectedCase && unlockedCaseIds.includes(selectedCase) ? selectedCase : null)
     ?? (initialCaseId && unlockedCaseIds.includes(initialCaseId) ? initialCaseId : null)
     ?? (context.isMatchedLive && unlockedCaseIds.includes(context.caseId) ? context.caseId : null)
     ?? unlockedCaseIds[0]
@@ -166,9 +175,9 @@ export function RegisterScrollModal({
   const savedBranch = variant && caseProgress?.solvedVariantId === variant.id ? caseProgress.solvedBranchId : undefined;
   const currentSelection = variant && selection?.variantId === variant.id ? selection : undefined;
   const currentFeedback = variant && feedback?.variantId === variant.id ? feedback : undefined;
-  const selectedName = currentSelection?.name;
+  const selectedName = tutorialPreview ? tutorialPreview.preselectName : currentSelection?.name;
   // 选中候选名后默认预选第一条破锁之法（可一键切换），减少多余点击步骤
-  const branchId = currentSelection?.branchId ?? variant?.branches[0]?.id;
+  const branchId = (tutorialPreview ? tutorialPreview.preselectBranch : currentSelection?.branchId) ?? variant?.branches[0]?.id;
   const busy = pending || generating;
   const canInspect = !connected || isLiveCase;
   const canChant = !connected || isLiveVariant;
@@ -200,13 +209,13 @@ export function RegisterScrollModal({
   }
 
   async function inspect(examKey: ExamKey) {
-    if (!caseDef || !view || !canInspect || view.inspected[examKey]) return;
+    if (tutorialPreview || !caseDef || !view || !canInspect || view.inspected[examKey]) return;
     const accepted = await runAction('exam', () => onInspect(caseDef.id, examKey, buildInspectPrompt(caseDef, examKey)), '勘验未记入残卷，请重试。');
     if (accepted) setConfirmed(store => markExamInspected(store, caseDef.id, examKey));
   }
 
   async function chant() {
-    if (!caseDef || !variant || !view || !canChant || unlocked || !selectedName || !branchId || view.wrongNames.includes(selectedName)) return;
+    if (tutorialPreview || !caseDef || !variant || !view || !canChant || unlocked || !selectedName || !branchId || view.wrongNames.includes(selectedName)) return;
     const result = evaluateChantAttempt(caseDef, variant.id, selectedName, branchId, playerName);
     const accepted = await runAction('chant', () => onChant(result), '唱名未记入残卷，请重试。');
     if (!accepted) return;
@@ -243,7 +252,8 @@ export function RegisterScrollModal({
         : '请先点选上方一枚名签';
 
   return (
-    <div className="koi-modal koi-reg" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className={previewing ? "koi-modal koi-reg koi-tut-register" : "koi-modal koi-reg"} inert={previewing}
+      onClick={event => { if (!previewing && event.target === event.currentTarget) onClose(); }}>
       <section ref={panelRef} className="koi-reg__book" role="dialog" aria-modal="true" aria-labelledby="koi-reg-title">
         {/* 书匣顶部书签栏（四枚绫绢书签 + 合卷按钮；未接取对应委托的卷册呈封印态，不提前剧透） */}
         <header className="koi-reg__topbar">
@@ -255,7 +265,7 @@ export function RegisterScrollModal({
             </span>
           </div>
 
-          <nav className="koi-reg__bookmarks" aria-label="残卷卷册">
+          <nav className="koi-reg__bookmarks" data-tutorial-target="reg-tabs" aria-label="残卷卷册">
             {REGISTER_CASES.map(item => {
               const isUnlocked = isRegisterCaseUnlocked(item.id, context, getProgress(item.id));
               const live = context.isMatchedLive && context.caseId === item.id;
@@ -349,7 +359,7 @@ export function RegisterScrollModal({
         ) : (
         <div className="koi-reg__spread" data-sm-tab={smTab}>
           {/* ═══ 左页：我有什么（三考线索录） ═══ */}
-          <section id={`${formId}-exam`} className="koi-reg__page is-left" aria-labelledby={`${formId}-exam-title`}>
+          <section id={`${formId}-exam`} className="koi-reg__page is-left" data-tutorial-target="reg-clues" aria-labelledby={`${formId}-exam-title`}>
             <div className="koi-reg__folio-frame">
               <div className="koi-reg__page-head">
                 <div className="koi-reg__page-title">
@@ -444,7 +454,7 @@ export function RegisterScrollModal({
           </div>
 
           {/* ═══ 右页：我可以干什么（执刀削箓唱名台） ═══ */}
-          <section id={`${formId}-chant`} className="koi-reg__page is-right" aria-labelledby={`${formId}-chant-title`}>
+          <section id={`${formId}-chant`} className="koi-reg__page is-right" data-tutorial-target="reg-plaques" aria-labelledby={`${formId}-chant-title`}>
             <div className="koi-reg__folio-frame">
               <div className="koi-reg__page-head">
                 <div className="koi-reg__page-title">
@@ -577,6 +587,7 @@ export function RegisterScrollModal({
               {/* 朱砂钤印·执刀唱名按钮 */}
               <button
                 className="koi-reg__seal-btn"
+                data-tutorial-target="reg-chant"
                 type="button"
                 disabled={!canPressChant}
                 onClick={() => void chant()}

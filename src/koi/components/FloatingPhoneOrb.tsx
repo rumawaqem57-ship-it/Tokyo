@@ -290,7 +290,7 @@ export default function FloatingPhoneOrb({
   useEffect(() => {
     if (phase === 'collapsed') return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !rootRef.current?.closest('[inert]')) {
         event.stopPropagation();
         minimizePanel();
       }
@@ -435,6 +435,7 @@ export default function FloatingPhoneOrb({
           aria-label={ariaLabel}
           aria-expanded={false}
           data-testid="floating-phone-orb"
+          data-tutorial-target="phone-orb"
           onPointerDown={handleOrbPointerDown}
           onPointerMove={handleOrbPointerMove}
           onPointerUp={event => finishDrag(event, false)}

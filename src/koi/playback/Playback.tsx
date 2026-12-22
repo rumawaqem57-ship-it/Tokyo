@@ -15,6 +15,7 @@ import EnemyStage from '../components/EnemyStage';
 import BattleForeground from '../components/BattleForeground';
 import CombatVfxLayer, { COMBAT_IMPACT_MS, impactSeverity, PlayerHitOverlay, type CombatImpact, type PlayerHit } from '../components/CombatVfxLayer';
 import FloatingPhoneWidget from '../components/PhoneDesktop';
+import FloatingPhoneOrb from '../components/FloatingPhoneOrb';
 import { resolvePlayerMacro, sanitizePlayerName } from '../playerName';
 import SkillCardBar, { type CombatAim, type TacticalResult } from '../components/SkillCardBar';
 import CharacterStage, { type CastMember } from './CharacterStage';
@@ -26,6 +27,8 @@ import TopNav from '../components/TopNav';
 import SettingsPanel from '../components/SettingsPanel';
 import CharacterArchive from '../components/CharacterArchive';
 import RegisterScrollModal from '../components/RegisterScrollModal';
+import { ExperienceGateModal, TutorialSpotlightOverlay } from '../components/TutorialOverlay';
+import { claimVeteran, completeTutorial, getTutorialSteps, shouldShowExperienceGate, type TutorialMode, type TutorialStep } from '../game/tutorial';
 import ChapterPanel from '../components/ChapterPanel';
 import { getChatScopeId } from '../game/phoneBridge';
 import {
@@ -47,6 +50,17 @@ import { ambienceForThemeLabel, moodForPhase, playSfx, setAmbience, setBgmMood, 
 import { isLiteMode } from '../liteMode';
 import { useFullscreen } from '../fullscreen';
 import { imagesFor, themeFor } from './locations';
+
+interface TutorialSession {
+  mode: TutorialMode;
+  steps: TutorialStep[];
+  index: number;
+  practicePlays: number;
+}
+
+function createTutorialBattle(): BattleState {
+  return createBattleState({ enemyId: 'flower', party: ['林栖', '谢霜序'] });
+}
 
 const SPEED_ORDER: TextSpeed[] = ['instant', 'slow', 'normal', 'fast'];
 function demoEnemy(id: EnemyId) {
@@ -211,6 +225,20 @@ export default function Playback({
   const { lines } = story;
   const [index, setIndex] = useState(() => Math.min(Math.max(0, initialIndex), Math.max(0, lines.length - 1)));
   const [opening, setOpening] = useState(() => Boolean(playOpening) && !shouldSkipOpening());
+  // Keep tutorial state above the playback effects that lock story and combat input.
+  const [gateOpen, setGateOpen] = useState(false);
+  const [tutorialSession, setTutorialSession] = useState<TutorialSession | null>(null);
+  const [tutorialBattle, setTutorialBattle] = useState<BattleState | null>(null);
+  const [tutorialAim, setTutorialAim] = useState<CombatAim | null>(null);
+  const [tutorialHero, setTutorialHero] = useState<HeroId>();
+  const [tutorialImpact, setTutorialImpact] = useState<CombatImpact | null>(null);
+  const tutorialImpactTimer = useRef(0);
+  const gateDismissed = useRef(false);
+  const tutorialStep = tutorialSession?.steps[tutorialSession.index];
+  const tutorialPreview = tutorialStep?.registerPreview;
+  const tutorialIntro = tutorialStep?.id === 'intro-loop';
+  const tutorialActive = gateOpen || tutorialSession !== null;
+  const inTutorialCombat = Boolean(tutorialSession && tutorialBattle);
   const [typing, setTyping] = useState(false);
   const [boxHidden, setBoxHidden] = useState(false);
   const [auto, setAuto] = useState(false);
@@ -286,6 +314,7 @@ export default function Playback({
   }, []);
 
   const renderedCombat = renderedBattle.signal === true && !opening;
+  const sceneCombat = inTutorialCombat || (renderedCombat && !tutorialSession);
   const demoCommission = COMMISSIONS.find(item => item.id === demoCommissionId) ?? COMMISSIONS[0];
   const demoCompleted = demoCompletedIds.includes(demoCommissionId);
   const demoRegProgress = demoCommission.enemyId && Object.hasOwn(REGISTER_CASE_BY_ID, demoCommission.enemyId)
@@ -328,18 +357,88 @@ export default function Playback({
   const foregroundHero = selectedHero && party.includes(selectedHero) ? selectedHero : party[0];
   const activeEnemyId = activeBattle?.enemyId ?? identifyEnemy(renderedBattle.enemyName);
   const impactBackdrop = useRef<HTMLDivElement>(null);
+  const stageBattle = inTutorialCombat ? tutorialBattle : activeBattle;
+  const stageStats = tutorialBattle ? demoStatData(DEFAULT_STAT_DATA, tutorialBattle) : statData;
+  const stageParty = tutorialBattle?.party ?? party;
+  const stageHero = inTutorialCombat ? tutorialHero ?? stageParty[0] : foregroundHero;
+  const stageAim = inTutorialCombat ? tutorialAim : combatAim;
+  const stageImpact = inTutorialCombat ? tutorialImpact : impact;
+  const stagePlayerHit = inTutorialCombat ? null : playerHit;
 
   useEffect(() => {
-    if (renderedCombat) warmBattleSprites(party, activeEnemyId);
-  }, [renderedCombat, party, activeEnemyId]);
+    if (sceneCombat) warmBattleSprites(stageParty, stageBattle?.enemyId ?? activeEnemyId);
+  }, [sceneCombat, stageParty, stageBattle?.enemyId, activeEnemyId]);
 
   const inTransition = battleTransition !== null;
   const current = lines[index];
+  const hasCurrent = Boolean(current);
   const last = lines.length - 1;
   const cps = SPEED_CPS[settings.speed];
   const registerOpen = registerModal !== null;
-  const overlayOpen =
-    opening || inTransition || historyOpen || settingsOpen || archiveOpen || registerOpen || inputOpen || chaptersOpen || saveMode !== null;
+  const overlayOpen = tutorialActive || opening || inTransition || historyOpen || settingsOpen || archiveOpen
+    || registerOpen || inputOpen || chaptersOpen || saveMode !== null;
+
+  const clearTutorialCombat = useCallback(() => {
+    window.clearTimeout(tutorialImpactTimer.current);
+    setTutorialBattle(null);
+    setTutorialAim(null);
+    setTutorialHero(undefined);
+    setTutorialImpact(null);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (registerScopeRef.current === registerScope) return;
+    gateDismissed.current = false;
+    setGateOpen(false);
+    setTutorialSession(null);
+    clearTutorialCombat();
+  }, [registerScope, clearTutorialCombat]);
+
+  useLayoutEffect(() => {
+    if (renderedCombat || inTransition || opening) setGateOpen(false);
+  }, [renderedCombat, inTransition, opening]);
+
+  useEffect(() => {
+    if (!ready || !hasCurrent || overlayOpen || renderedCombat || engine.isGenerating || gateDismissed.current) return;
+    const timer = window.setTimeout(() => {
+      if (shouldShowExperienceGate()) setGateOpen(true);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [ready, hasCurrent, overlayOpen, renderedCombat, engine.isGenerating, registerScope]);
+
+  function startTutorial(mode: TutorialMode) {
+    const steps = getTutorialSteps(mode);
+    setGateOpen(false);
+    setTutorialSession({ mode, steps, index: 0, practicePlays: 0 });
+    if (steps[0]?.enterCombat) setTutorialBattle(createTutorialBattle());
+  }
+
+  function moveTutorial(offset: number) {
+    if (!tutorialSession) return;
+    const nextIndex = tutorialSession.index + offset;
+    const next = tutorialSession.steps[nextIndex];
+    if (!next) return;
+    if (next.enterCombat) {
+      if (!tutorialBattle) setTutorialBattle(createTutorialBattle());
+    } else {
+      clearTutorialCombat();
+    }
+    setTutorialSession({ ...tutorialSession, index: nextIndex });
+  }
+
+  function finishTutorial() {
+    gateDismissed.current = true;
+    completeTutorial();
+    clearTutorialCombat();
+    setTutorialSession(null);
+  }
+
+  const showTutorialImpact = useCallback((labels: string[], card: CombatImpact['card'] = null) => {
+    window.clearTimeout(tutorialImpactTimer.current);
+    if (card?.heroId) setTutorialHero(card.heroId);
+    setTutorialImpact({ id: ++impactId.current, labels, card });
+    tutorialImpactTimer.current = window.setTimeout(() => setTutorialImpact(null), COMBAT_IMPACT_MS);
+  }, []);
 
   useEffect(() => {
     if (registerScopeRef.current === registerScope) return;
@@ -356,17 +455,17 @@ export default function Playback({
     && registerProgress[registerContext.caseId]?.solvedVariantId !== registerContext.variantId;
 
   useEffect(() => {
-    if (!registerContext.isMatchedLive) return;
+    if (tutorialActive || !registerContext.isMatchedLive) return;
     setRegisterProgress(prev => {
       const next = markCaseDiscovered(prev, registerContext.caseId);
       if (next !== prev) saveRegisterProgress(next, registerScope);
       return next;
     });
-  }, [registerContext.isMatchedLive, registerContext.caseId, registerScope]);
+  }, [tutorialActive, registerContext.isMatchedLive, registerContext.caseId, registerScope]);
 
   const openRegister = useCallback((caseId?: RegisterCaseId | null, tab: 'exam' | 'chant' = 'exam') => {
-    setRegisterModal({ caseId: caseId ?? null, tab });
-  }, []);
+    if (!tutorialActive) setRegisterModal({ caseId: caseId ?? null, tab });
+  }, [tutorialActive]);
 
   const triggerPlayerHit = useCallback((damage: number, label: string, source: 'enemy' | 'self') => {
     if (damage <= 0) return;
@@ -391,7 +490,7 @@ export default function Playback({
   }, [triggerPlayerHit]);
 
   useLayoutEffect(() => {
-    if (!impact && !playerHit) return;
+    if (!stageImpact && !stagePlayerHit) return;
     const stage = battleStage.current;
     const animated = stage?.querySelectorAll('.koi-battle-stage__scene, .koi-battle-hero__lunge, .koi-enemy__recoil, .koi-party-strip');
     // Reset CSS animations when two hits land before the first animation finishes.
@@ -399,7 +498,7 @@ export default function Playback({
       animation.currentTime = 0;
       animation.play();
     }));
-  }, [impact, playerHit]);
+  }, [stageImpact, stagePlayerHit]);
 
   useEffect(() => {
     if (!engine.available || !renderedCombat) {
@@ -414,6 +513,7 @@ export default function Playback({
   }, [engine.available, renderedCombat, renderedHost.mvu.statData.守境者.体力, triggerPlayerHit]);
 
   useEffect(() => () => {
+    window.clearTimeout(tutorialImpactTimer.current);
     window.clearTimeout(impactTimer.current);
     window.clearTimeout(playerHitTimer.current);
     window.clearTimeout(demoExitTimer.current);
@@ -744,8 +844,30 @@ export default function Playback({
     window.clearTimeout(playerHitTimer.current);
   }
 
+  async function confirmTutorialTactics(action: BattleAction): Promise<boolean> {
+    if (!tutorialBattle || !tutorialStep?.interactive) return false;
+    try {
+      const next = resolveTurn(tutorialBattle, action);
+      const played = Boolean(action.slots?.some(Boolean));
+      const labels = demoImpact(next);
+      if (!played && labels.length) showTutorialImpact(labels);
+      if (next.status !== 'active') {
+        setTutorialBattle({ ...createTutorialBattle(), turn: next.turn + 1 });
+      } else {
+        setTutorialBattle(next);
+      }
+      if (played) {
+        setTutorialSession(session => session && { ...session, practicePlays: session.practicePlays + 1 });
+      }
+      return true;
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : '本轮演练结算失败');
+      return false;
+    }
+  }
+
   async function confirmTactics(action: BattleAction, prompt: string): Promise<boolean> {
-    if (inTransition || demoFinishing || !activeBattle || engine.isGenerating) return false;
+    if (tutorialActive || inTransition || demoFinishing || !activeBattle || engine.isGenerating) return false;
     const struck = Boolean(action.slots?.some(Boolean));
     if (engine.available) {
       const floor = engine.floorId;
@@ -833,7 +955,7 @@ export default function Playback({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (inTransition || event.defaultPrevented) return;
+      if (tutorialActive || inTransition || event.defaultPrevented) return;
       if (opening) {
         if (event.key === 'Escape' || event.key === ' ' || event.key === 'Enter') {
           event.preventDefault();
@@ -865,14 +987,14 @@ export default function Playback({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [opening, inTransition, handleClick, back, boxHidden, onExit, historyOpen, index, settingsOpen, archiveOpen, registerOpen, chaptersOpen, inputOpen, saveMode, overlayOpen, renderedCombat]);
+  }, [opening, inTransition, handleClick, back, boxHidden, onExit, historyOpen, index, settingsOpen, archiveOpen, registerOpen, chaptersOpen, inputOpen, saveMode, overlayOpen, renderedCombat, tutorialActive]);
 
   useEffect(() => {
     if (inputOpen) textareaRef.current?.focus();
   }, [inputOpen]);
 
-  const recentDialogue = renderedCombat ? lines.reduce((last, line, at) => line.type === 'dialog' ? at : last, index) : index;
-  const cast = renderedCombat ? [] : computeCast(lines, recentDialogue);
+  const recentDialogue = sceneCombat ? lines.reduce((last, line, at) => line.type === 'dialog' ? at : last, index) : index;
+  const cast = sceneCombat ? [] : computeCast(lines, recentDialogue);
 
   useEffect(() => {
     if (inTransition) return;
@@ -900,7 +1022,7 @@ export default function Playback({
 
   const pickOption = useCallback(
     (text: string) => {
-      if (engine.isGenerating) return;
+      if (tutorialActive || engine.isGenerating) return;
       playSfx('click');
       if (!engine.available) {
         showToast('未连接酒馆：当前为本地演示');
@@ -908,7 +1030,7 @@ export default function Playback({
       }
       void engine.send(text);
     },
-    [engine, showToast],
+    [engine, showToast, tutorialActive],
   );
 
   const stageLocation = renderedCombat && !engine.available ? demoBattleLocation : current?.location;
@@ -937,11 +1059,11 @@ export default function Playback({
   }, [engine.isGenerating]);
 
   useEffect(() => {
-    onProgress(index);
-  }, [index, onProgress]);
+    if (!tutorialActive) onProgress(index);
+  }, [index, onProgress, tutorialActive]);
 
   useEffect(() => {
-    if (inTransition || !story.raw || !current) return;
+    if (tutorialActive || inTransition || !story.raw || !current) return;
     const timer = window.setTimeout(() => {
       writeChapterSave({
         floorId: story.floorId,
@@ -950,7 +1072,7 @@ export default function Playback({
       });
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [story, inTransition, index, current?.text, lines, cleanPlayerName]);
+  }, [story, inTransition, index, current?.text, lines, cleanPlayerName, tutorialActive]);
 
   const openChapters = useCallback(() => {
     setChapterSaves(readChapterSaves());
@@ -964,7 +1086,7 @@ export default function Playback({
 
   const submit = () => {
     const content = draft.trim();
-    if (!content) return;
+    if (tutorialActive || !content) return;
     if (!engine.available) {
       showToast('未连接酒馆：当前为本地演示');
       return;
@@ -987,22 +1109,22 @@ export default function Playback({
     <main
       className={`koi-play${opening ? ' is-opening' : ''}${combatSettling ? ' is-combat-entering' : ''}`}
       data-battle-transition={inTransition || undefined}
-      data-combat={renderedCombat || undefined}
+      data-combat={sceneCombat || undefined}
       onClick={handleClick}
       role="presentation"
     >
       <SceneBackground location={stageLocation} playerName={playerName} deferPreload={inTransition} />
       <div className="koi-play__shade" aria-hidden />
-      {renderedCombat && <div className="koi-play__impact-backdrop" ref={impactBackdrop} aria-hidden />}
+      {sceneCombat && <div className="koi-play__impact-backdrop" ref={impactBackdrop} aria-hidden />}
       {settings.particles && (
         <AmbientParticles
-          paused={opening || inTransition || historyOpen || inputOpen || settingsOpen || archiveOpen || registerOpen || chaptersOpen || saveMode !== null}
+          paused={overlayOpen}
           density={18}
           tone={locationPhase === '夜' ? 'cool' : 'warm'}
         />
       )}
 
-      <header className="koi-play__header">
+      <header className="koi-play__header" inert={tutorialActive}>
         {locationLabel && (
           <div className="koi-play__loc" onClick={event => event.stopPropagation()}>
             <span className="koi-play__loc-name">{locationLabel}</span>
@@ -1010,7 +1132,7 @@ export default function Playback({
             {!renderedCombat && <span className="koi-play__resources">体 {statData.守境者.体力} · 灵 {statData.守境者.灵力}</span>}
           </div>
         )}
-        {!engine.available && !opening && (
+        {!engine.available && !opening && !tutorialActive && (
           <div className="koi-battle-demo" role="group" aria-label="战斗演练" onClick={event => event.stopPropagation()}>
             {renderedCombat ? <>
               <select aria-label="演练怪异" value={demoBattle?.enemyId ?? 'flower'} disabled={inTransition || demoFinishing}
@@ -1039,6 +1161,7 @@ export default function Playback({
         )}
 
       <TopNav
+        tutorialForceOpen={tutorialIntro}
         onArchive={() => setArchiveOpen(true)}
         onRegister={() => openRegister(null, renderedCombat ? 'chant' : 'exam')}
         registerAlert={registerAlert}
@@ -1062,48 +1185,52 @@ export default function Playback({
         onSettings={() => setSettingsOpen(true)}
       />
       </header>
-      {fullscreen.active && (fullscreen.mode !== 'native' || boxHidden) && (
+      {!tutorialActive && fullscreen.active && (fullscreen.mode !== 'native' || boxHidden) && (
         <button type="button" className="koi-fullscreen-exit" data-testid="koi-fullscreen-exit" onClick={event => {
           event.stopPropagation();
           void fullscreen.exit();
         }}>退出全屏</button>
       )}
 
-      {renderedCombat ? (
-        <div className="koi-battle-stage" ref={battleStage} data-shake={impact ? impactSeverity(impact) : undefined}
-          data-player-hit={playerHit?.source || undefined}
-          data-lunge={impact?.card && impact.card.heroId === foregroundHero ? true : undefined}>
-          <CombatTopBar turn={activeBattle?.turn} lines={lines} playerName={playerName} result={result} />
+      {sceneCombat ? (
+        <div className="koi-battle-stage" ref={battleStage} inert={tutorialActive}
+          data-shake={stageImpact ? impactSeverity(stageImpact) : undefined}
+          data-player-hit={stagePlayerHit?.source || undefined}
+          data-lunge={stageImpact?.card && stageImpact.card.heroId === stageHero ? true : undefined}>
+          <CombatTopBar turn={stageBattle?.turn} lines={inTutorialCombat ? [] : lines} playerName={playerName} result={inTutorialCombat ? null : result} />
           <div className="koi-battle-stage__scene">
-            <BattleForeground party={party} active={foregroundHero} state={activeBattle} statData={statData}
-              impulseKey={impact?.id} attacking={Boolean(impact?.card && impact.card.heroId === foregroundHero)}
-              playerHit={playerHit} onSelect={setSelectedHero} />
-            <EnemyStage enemy={activeBattle?.enemyId ?? renderedBattle.enemyName} statData={statData} state={activeBattle}
-              weakness={renderedBattle.weakness} highThreat={renderedBattle.highThreat} ready={!engine.available || renderedHost.mvu.ready}
-              committed={combatAim?.committed ?? null} preview={combatAim?.preview ?? null} targeted={combatAim?.targeted ?? false}
-              aimedSwift={combatAim?.aimedSwift} liveActionCount={combatAim?.liveActionCount}
-              impulseKey={impact?.id} />
-            {impact && <CombatVfxLayer key={impact.id} impact={impact} backdrop={impactBackdrop.current} />}
-            {playerHit && <PlayerHitOverlay key={playerHit.id} hit={playerHit} backdrop={impactBackdrop.current} />}
+            <BattleForeground party={stageParty} active={stageHero} state={stageBattle} statData={stageStats}
+              impulseKey={stageImpact?.id} attacking={Boolean(stageImpact?.card && stageImpact.card.heroId === stageHero)}
+              playerHit={stagePlayerHit} onSelect={setSelectedHero} />
+            <EnemyStage enemy={stageBattle?.enemyId ?? renderedBattle.enemyName} statData={stageStats} state={stageBattle}
+              weakness={inTutorialCombat ? demoEnemy('flower').weakness : renderedBattle.weakness}
+              highThreat={!inTutorialCombat && renderedBattle.highThreat} ready={inTutorialCombat || !engine.available || renderedHost.mvu.ready}
+              committed={stageAim?.committed ?? null} preview={stageAim?.preview ?? null} targeted={stageAim?.targeted ?? false}
+              aimedSwift={stageAim?.aimedSwift} liveActionCount={stageAim?.liveActionCount}
+              impulseKey={stageImpact?.id} />
+            {stageImpact && <CombatVfxLayer key={stageImpact.id} impact={stageImpact} backdrop={impactBackdrop.current} />}
+            {stagePlayerHit && <PlayerHitOverlay key={stagePlayerHit.id} hit={stagePlayerHit} backdrop={impactBackdrop.current} />}
           </div>
         </div>
       ) : <CharacterStage cast={cast} />}
 
-      {!current && !renderedCombat && <div className="koi-loading">等待楼层内容…</div>}
+      {!current && !sceneCombat && <div className="koi-loading">等待楼层内容…</div>}
       {showChoices && <ChoiceBar options={options} onPick={pickOption} />}
 
-      {engine.isGenerating && !renderedCombat && <div className="koi-generating">正在生成新楼层…</div>}
+      {engine.isGenerating && !sceneCombat && !tutorialActive && <div className="koi-generating">正在生成新楼层…</div>}
 
-      {renderedCombat ? (
-        <SkillCardBar key={engine.available ? story.storyKey + ':' + activeBattle?.turn : demoRun + ':' + activeBattle?.turn}
-          state={activeBattle}
-          activeHero={foregroundHero}
-          demo={!engine.available}
-          result={result}
-          onPreview={setCombatAim}
-          onHeroFocus={setSelectedHero}
-          onCardStrike={showEnemyImpact}
-          onDeckSwap={!engine.available && demoBattle?.turn === 1 ? (heroId, nextDeck, nextFixed) => {
+      {sceneCombat ? (
+        <SkillCardBar key={inTutorialCombat ? 'tutorial:' + tutorialBattle?.turn : engine.available ? story.storyKey + ':' + activeBattle?.turn : demoRun + ':' + activeBattle?.turn}
+          state={stageBattle}
+          activeHero={stageHero}
+          demo={inTutorialCombat || !engine.available}
+          inert={tutorialActive && !tutorialStep?.interactive}
+          tutorialPractice={inTutorialCombat && tutorialStep?.interactive}
+          result={inTutorialCombat ? null : result}
+          onPreview={inTutorialCombat ? setTutorialAim : setCombatAim}
+          onHeroFocus={inTutorialCombat ? setTutorialHero : setSelectedHero}
+          onCardStrike={inTutorialCombat ? showTutorialImpact : showEnemyImpact}
+          onDeckSwap={!tutorialActive && !engine.available && demoBattle?.turn === 1 ? (heroId, nextDeck, nextFixed) => {
             setDemoBattle(prev => {
               if (!prev || prev.turn !== 1) return prev;
               const fixed = nextFixed && nextDeck.includes(nextFixed)
@@ -1118,24 +1245,24 @@ export default function Playback({
               });
             });
           } : undefined}
-          onChooseEpiphany={!engine.available && demoBattle ? (heroId: HeroId, cardId: RegularCardId, branchId: EpiphanyBranchId) => {
+          onChooseEpiphany={!tutorialActive && !engine.available && demoBattle ? (heroId: HeroId, cardId: RegularCardId, branchId: EpiphanyBranchId) => {
             setDemoBattle(prev => {
               if (!prev) return prev;
               try { return chooseEpiphany(prev, heroId, cardId, branchId); } catch { return prev; }
             });
           } : undefined}
-          onOpenRegister={enemyId => {
+          onOpenRegister={tutorialActive ? undefined : enemyId => {
             if (Object.hasOwn(REGISTER_CASE_BY_ID, enemyId)) {
               openRegister(enemyId as RegisterCaseId, 'chant');
             }
           }}
-          blocked={inTransition ? '切屏中…' : demoFinishing ? '演练结算中…' : engine.isGenerating ? '正在生成新楼层…' :
+          blocked={tutorialActive ? (tutorialStep?.interactive ? null : '演练讲解中…') : inTransition ? '切屏中…' : demoFinishing ? '演练结算中…' : engine.isGenerating ? '正在生成新楼层…' :
             engine.available && !mvu.checked ? '战局同步中…' :
             engine.available && !activeBattle && renderedHost.mvu.canPlan ? '当前敌方尚无引擎档案' : null}
-          onFollow={engine.available && engine.floorId !== engine.floors.at(-1) ? engine.followLatest : undefined}
-          onConfirm={confirmTactics}
+          onFollow={!tutorialActive && engine.available && engine.floorId !== engine.floors.at(-1) ? engine.followLatest : undefined}
+          onConfirm={inTutorialCombat ? confirmTutorialTactics : confirmTactics}
         />
-      ) : current && <div className={`koi-bottom ${boxHidden ? 'is-hidden' : ''}`}>
+      ) : current && <div className={`koi-bottom ${boxHidden ? 'is-hidden' : ''}`} inert={tutorialActive}>
         <div className="koi-bottom__shell">
           {!opening && (
             <DialogueBox
@@ -1143,7 +1270,7 @@ export default function Playback({
               index={index}
               total={lines.length}
               cps={cps}
-              paused={inTransition}
+              paused={inTransition || tutorialActive}
               playerName={cleanPlayerName}
               skipRef={skipRef}
               onTypingChange={onTypingChange}
@@ -1247,7 +1374,7 @@ export default function Playback({
         </div>
       </div>}
 
-      {!renderedCombat && boxHidden && (
+      {!sceneCombat && !tutorialActive && boxHidden && (
         <button
           type="button"
           className="koi-play__show"
@@ -1350,6 +1477,7 @@ export default function Playback({
         <SettingsPanel
           settings={settings}
           onChange={onSettingsChange}
+          onStartTutorial={startTutorial}
           onClose={() => setSettingsOpen(false)}
           onHome={() => {
             setSettingsOpen(false);
@@ -1360,7 +1488,22 @@ export default function Playback({
 
       {archiveOpen && <CharacterArchive statData={statData} onClose={() => setArchiveOpen(false)} />}
 
-      {registerModal && (
+      {tutorialPreview && (
+        <RegisterScrollModal
+          key="tutorial-register"
+          tutorialPreview={tutorialPreview}
+          statData={DEFAULT_STAT_DATA}
+          inCombat={false}
+          connected={false}
+          generating={false}
+          progress={tutorialPreview.progress}
+          onInspect={() => false}
+          onChant={() => false}
+          onClose={() => {}}
+        />
+      )}
+
+      {registerModal && !tutorialActive && (
         <RegisterScrollModal
           statData={statData}
           scenePath={current?.location?.path}
@@ -1428,20 +1571,44 @@ export default function Playback({
       )}
 
       {!renderedCombat && !opening && (
-        <FloatingPhoneWidget
-          playerName={playerName}
-          statData={statData}
-          scenePath={current?.location?.path}
-          connected={engine.available}
-          generating={engine.isGenerating}
-          completedIds={engine.available ? [] : demoCompletedIds}
-          onDispatchCommission={dispatchCommission}
-          onDemoCommission={launchCommissionDemo}
-          onOpenRegister={caseId => openRegister(caseId, 'exam')}
-          onCarryToStory={carryPhoneToStory}
-        />
+        <div inert={tutorialActive} hidden={inTutorialCombat || tutorialIntro}>
+          <FloatingPhoneWidget
+            playerName={playerName}
+            statData={statData}
+            scenePath={current?.location?.path}
+            connected={engine.available}
+            generating={engine.isGenerating}
+            completedIds={engine.available ? [] : demoCompletedIds}
+            onDispatchCommission={dispatchCommission}
+            onDemoCommission={launchCommissionDemo}
+            onOpenRegister={caseId => openRegister(caseId, 'exam')}
+            onCarryToStory={carryPhoneToStory}
+          />
+        </div>
       )}
 
+      {tutorialIntro && <div inert><FloatingPhoneOrb expanded={false} storageKey={null} /></div>}
+      {gateOpen && (
+        <ExperienceGateModal
+          onStart={() => startTutorial('full')}
+          onVeteran={() => {
+            gateDismissed.current = true;
+            claimVeteran();
+            setGateOpen(false);
+          }}
+        />
+      )}
+      {tutorialSession && (
+        <TutorialSpotlightOverlay
+          steps={tutorialSession.steps}
+          stepIndex={tutorialSession.index}
+          practicePlays={tutorialSession.practicePlays}
+          onPrev={() => moveTutorial(-1)}
+          onNext={() => moveTutorial(1)}
+          onSkip={finishTutorial}
+          onFinish={finishTutorial}
+        />
+      )}
       {toast && <div className="koi-toast">{toast}</div>}
       {transitionOverlay}
     </main>
