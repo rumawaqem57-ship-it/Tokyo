@@ -948,7 +948,7 @@ export function PhoneDesktop({
                   <strong>{activeContact.name}</strong>
                   <span>
                     {activeHero
-                      ? `${activeContactIsPresent ? '在场同行' : activeHero.契约阶段} · 好感 ${activeHero.好感度}`
+                      ? `${activeContactIsPresent ? `在场同行 · ${activeHero.关系阶段}` : activeHero.关系阶段} · 好感 ${activeHero.好感度}`
                       : activeContact.role}
                   </span>
                 </div>

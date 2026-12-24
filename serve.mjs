@@ -6,6 +6,7 @@ import path from 'node:path';
 
 const PORT = 5500;
 const ROOT = path.join(import.meta.dirname, 'dist');
+const ASSETS_ROOT = path.join(import.meta.dirname, 'assets');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -42,8 +43,14 @@ http
     }
 
     const urlPath = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-    let filePath = path.normalize(path.join(ROOT, urlPath));
-    if (!filePath.startsWith(ROOT)) {
+    let baseDir = ROOT;
+    let relPath = urlPath;
+    if (urlPath.startsWith('/assets/')) {
+      baseDir = ASSETS_ROOT;
+      relPath = urlPath.slice('/assets/'.length);
+    }
+    let filePath = path.normalize(path.join(baseDir, relPath));
+    if (!filePath.startsWith(baseDir + path.sep) && filePath !== baseDir) {
       res.writeHead(403);
       res.end('Forbidden');
       return;

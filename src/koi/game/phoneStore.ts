@@ -2,6 +2,7 @@ import { HEROINES, HERO_IDS, type HeroId } from '../playback/characters.ts';
 import type { StatData } from './mvuState.ts';
 import type { MapBookmark } from './mapEngine.ts';
 import { stripThinking } from '../script/parser.ts';
+import { COMBAT_RULES } from '../battle/combat-engine.generated.mjs';
 
 export type { MapBookmark } from './mapEngine.ts';
 
@@ -590,7 +591,7 @@ export function buildPhoneSystemPrompt(
     const present = statData.战局.在场搭档.includes(contact.heroId);
     sections.push([
       `【角色档案】${contact.name}｜身份：${identity}（${contact.role}）｜风格：${style}｜签名：${contact.signature}`,
-      `好感度：${hero.好感度}｜契约阶段：${hero.契约阶段}｜侵蚀度：${hero.侵蚀度}｜当前状态：${hero.当前状态}｜在场搭档：${present ? '是' : '否'}`,
+      `好感度：${hero.好感度}/${COMBAT_RULES.maxFavor}｜关系阶段：${hero.关系阶段}｜恋情确认：${hero.恋情确认 ? '是' : '否'}｜侵蚀度：${hero.侵蚀度}｜当前状态：${hero.当前状态}｜在场搭档：${present ? '是' : '否'}`,
       `【世界状态】当前时间：${world.当前时间}｜当前地点：${world.当前地点}`,
       `当前委托：${world.当前委托.名称 || '无'}｜进度：${world.当前委托.进度 || '暂无'}`,
     ].join('\n'));

@@ -4,15 +4,23 @@ import { canonicalHero, HERO_IDS, type HeroId } from '../playback/characters.ts'
 import { COMBAT_RULES } from '../battle/combat-engine.generated.mjs';
 import { resolvePlayerMacro, sanitizePlayerName } from '../playerName.ts';
 
-export const CONTRACT_STAGES = ['日常盟友', '寄名定契', '共读残页', '真名托付'] as const;
+export const RELATIONSHIP_STAGES = ['认识', '朋友', '心动', '义妹', '恋人', '深爱'] as const;
+export type RelationshipStage = typeof RELATIONSHIP_STAGES[number];
 const LOCK_STATES = ['无需破锁', '未勘破', '线索收集中', '已勘破'] as const;
 export const THREAT_CLASSES = ['未接触', '街头秽鬼', '规则怪谈', '高位恶妖', '篡录会猎手', '已讨伐'] as const;
 export type ThreatClass = typeof THREAT_CLASSES[number];
 
-const LEGACY_CONTRACT_STAGE_MAP: Readonly<Record<string, typeof CONTRACT_STAGES[number]>> = {
-  血脉定契: '寄名定契',
-  记忆共感: '共读残页',
-  生死共鸣: '真名托付',
+const LEGACY_RELATIONSHIP_MAP: Readonly<Record<string, { favor: number; romance: boolean }>> = {
+  深爱: { favor: 260, romance: true },
+  真名托付: { favor: 260, romance: true },
+  生死共鸣: { favor: 260, romance: true },
+  恋人: { favor: 210, romance: true },
+  心动: { favor: 150, romance: false },
+  共读残页: { favor: 150, romance: false },
+  记忆共感: { favor: 150, romance: false },
+  寄名定契: { favor: 120, romance: false },
+  血脉定契: { favor: 120, romance: false },
+  朋友: { favor: 70, romance: false },
 };
 
 const LEGACY_THREAT_CLASS_MAP: Readonly<Record<string, ThreatClass>> = {
@@ -30,14 +38,16 @@ export function normalizeThreatClass(value: unknown, fallback: ThreatClass = '�
   return fallback;
 }
 
-function normalizeContractStage(value: unknown, fallback: typeof CONTRACT_STAGES[number]): typeof CONTRACT_STAGES[number] {
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (Object.hasOwn(LEGACY_CONTRACT_STAGE_MAP, trimmed)) return LEGACY_CONTRACT_STAGE_MAP[trimmed];
-    const matched = CONTRACT_STAGES.find(choice => choice === trimmed);
-    if (matched) return matched;
-  }
-  return fallback;
+export function deriveRelationshipStage(
+  heroId: HeroId,
+  favor: number,
+  romanceConfirmed: boolean,
+): RelationshipStage {
+  if (romanceConfirmed) return favor >= 251 ? '深爱' : '恋人';
+  if (heroId === '林栖') return '义妹';
+  if (favor >= 140) return '心动';
+  if (favor >= 60) return '朋友';
+  return '认识';
 }
 
 export interface LootItem {
@@ -48,7 +58,8 @@ export interface LootItem {
 
 export interface HeroineState {
   readonly 好感度: number;
-  readonly 契约阶段: typeof CONTRACT_STAGES[number];
+  readonly 恋情确认: boolean;
+  readonly 关系阶段: RelationshipStage;
   readonly 侵蚀度: number;
   readonly 激情: number;
   readonly 当前状态: string;
@@ -132,40 +143,45 @@ export const DEFAULT_STAT_DATA: StatData = {
   },
   "女主": {
     "林栖": {
-      "好感度": 80,
-      "契约阶段": "日常盟友",
+      "好感度": 125,
+      "恋情确认": false,
+      "关系阶段": "义妹",
       "侵蚀度": 5,
       "激情": 0,
       "当前状态": "宅门吉气护持中 · 裹着针织开衫在一楼看家",
       "共鸣战技": "调查：家宅鉴物 ｜ 弱点：福运 ｜ 构筑：温茶奉客(3)、金障护宅(6)、祈铃引运(6)、镇宅金幡(9) ｜ 仪式：如愿吉签·万邪不侵"
     },
     "谢霜序": {
-      "好感度": 55,
-      "契约阶段": "日常盟友",
+      "好感度": 25,
+      "恋情确认": false,
+      "关系阶段": "认识",
       "侵蚀度": 20,
       "激情": 0,
       "当前状态": "古神名讳残存35% · 携旧花店委托信登门",
       "共鸣战技": "调查：寒霜溯痕 ｜ 弱点：极寒 ｜ 构筑：凝霜指(3)、凛风障壁(6)、霜缚冰刺(6)、碎冰孤枪(9) ｜ 仪式：青女霜域·吹雪葬"
     },
     "温绫": {
-      "好感度": 65,
-      "契约阶段": "日常盟友",
+      "好感度": 45,
+      "恋情确认": false,
+      "关系阶段": "认识",
       "侵蚀度": 10,
       "激情": 0,
       "当前状态": "街区金丝听风中 · 隔壁织语咖啡馆营业",
       "共鸣战技": "调查：千丝听风 ｜ 弱点：丝缚 ｜ 构筑：暗缀丝线(3)、冷丝反制(6)、破绽牵引(6)、收网绞杀(9) ｜ 仪式：喜母金丝·天罗缚魔阵"
     },
     "姜眠": {
-      "好感度": 60,
-      "契约阶段": "日常盟友",
+      "好感度": 70,
+      "恋情确认": false,
+      "关系阶段": "朋友",
       "侵蚀度": 5,
       "激情": 0,
       "当前状态": "双尾敛息 · 午后戴着耳机补觉偷懒中",
       "共鸣战技": "调查：夜猫巡踪 ｜ 弱点：极速 ｜ 构筑：踏影跃步(3)、双尾疾抓(6)、影步破械(6)、绝影乱舞(9) ｜ 仪式：乌圆玄猫·双尾裂魂斩"
     },
     "江晚照": {
-      "好感度": 45,
-      "契约阶段": "日常盟友",
+      "好感度": 25,
+      "恋情确认": false,
+      "关系阶段": "认识",
       "侵蚀度": 30,
       "激情": 0,
       "当前状态": "借残卷墨气镇压乱煞 · 北窗书案修补旧书",
@@ -200,6 +216,12 @@ function boolean(value: unknown): boolean | undefined {
   if (value === true || value === 'true' || value === 1) return true;
   if (value === false || value === 'false' || value === 0) return false;
   return undefined;
+}
+
+function readRomanceConfirmation(value: unknown): boolean {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return value !== 0;
+  return typeof value === 'string' && ['true', '是', '1'].includes(value.trim());
 }
 
 function readParty(value: unknown): HeroId[] | undefined {
@@ -276,9 +298,21 @@ export function normalizeStatData(value: unknown): MvuSnapshot {
     女主: Object.fromEntries(HERO_IDS.map(id => {
       const hero = record(heroes[id]);
       const defaults = initial.女主[id];
+      const legacyStage = typeof hero.契约阶段 === 'string' ? hero.契约阶段.trim() : '';
+      const legacy = (hero.好感度 === undefined || hero.恋情确认 === undefined)
+        && Object.hasOwn(LEGACY_RELATIONSHIP_MAP, legacyStage)
+        ? LEGACY_RELATIONSHIP_MAP[legacyStage]
+        : undefined;
+      const romance = hero.恋情确认 === undefined
+        ? (legacy?.romance ?? false)
+        : readRomanceConfirmation(hero.恋情确认);
+      const rawFavor = hero.好感度 !== undefined ? hero.好感度 : (legacy?.favor ?? defaults.好感度);
+      const cap = romance ? COMBAT_RULES.maxFavor : COMBAT_RULES.romanceLockFavor;
+      const favor = bounded(rawFavor, cap, Math.min(defaults.好感度, cap));
       return [id, {
-        好感度: bounded(hero.好感度, 100, defaults.好感度),
-        契约阶段: normalizeContractStage(hero.契约阶段, defaults.契约阶段),
+        好感度: favor,
+        恋情确认: romance,
+        关系阶段: deriveRelationshipStage(id, favor, romance),
         侵蚀度: bounded(hero.侵蚀度, COMBAT_RULES.criticalErosion, defaults.侵蚀度),
         激情: bounded(hero.激情, COMBAT_RULES.maxPassion, defaults.激情),
         当前状态: string(hero.当前状态, defaults.当前状态),

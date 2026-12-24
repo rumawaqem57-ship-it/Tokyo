@@ -8,7 +8,7 @@ import {
 import { CARD_ART_URLS, resolveCardArtUrl } from './cardAssets.ts';
 import { ENEMY_ASSETS, resolveEnemyVisual } from './enemyAssets.ts';
 import type { BattleState, CardId } from './combat-engine.d.ts';
-import { DEFAULT_STAT_DATA, normalizeStatData } from '../game/mvuState.ts';
+import { DEFAULT_STAT_DATA, normalizeStatData, type HeroineState } from '../game/mvuState.ts';
 import {
   applyCompactTags, availableCards, battleStateFromStatData, cardKey, demoStatData, hasPlayableFollowup,
   makeDemoBattle, planTurn, previewHandCard, readEngraving, readTurn, splitCombatIntent, tacticalPromptForDisplay,
@@ -18,6 +18,10 @@ function card(state: BattleState, id: CardId, options?: Parameters<typeof availa
   const result = availableCards(state, options).find(entry => entry.cardId === id);
   assert.ok(result, id);
   return result;
+}
+
+function relationship(hero: HeroineState) {
+  return [hero.好感度, hero.恋情确认, hero.关系阶段] as const;
 }
 
 test('每位搭档的常驻秘技独立就绪，手牌实例使用不同键，仪式不占手牌', () => {
@@ -198,7 +202,113 @@ test('保留原有敌人视觉配置、空库存与普通楼层解析', () => {
   assert.equal(zero.statData.守境者.灵力, 0);
   assert.equal(readEngraving(zero.statData.守境者.守境武装), '破冰刃');
   assert.deepEqual(zero.statData.守境者.战利品与灵材, {});
-  assert.equal(zero.statData.女主.林栖.契约阶段, '寄名定契');
-  assert.equal(zero.statData.女主.谢霜序.契约阶段, '共读残页');
-  assert.equal(zero.statData.女主.温绫.契约阶段, '真名托付');
+  assert.deepEqual(relationship(zero.statData.女主.林栖), [120, false, '义妹']);
+  assert.deepEqual(relationship(zero.statData.女主.谢霜序), [150, false, '心动']);
+  assert.deepEqual(relationship(zero.statData.女主.温绫), [260, true, '深爱']);
+});
+
+test('五位女主的默认关系与战斗好感一致', () => {
+  const { statData } = normalizeStatData(undefined);
+  const expected = {
+    林栖: [125, false, '义妹'],
+    谢霜序: [25, false, '认识'],
+    温绫: [45, false, '认识'],
+    姜眠: [70, false, '朋友'],
+    江晚照: [25, false, '认识'],
+  } as const;
+  const state = createBattleState({ party: ['林栖'], enemyId: 'mirror' });
+  for (const id of ['林栖', '谢霜序', '温绫', '姜眠', '江晚照'] as const) {
+    assert.deepEqual(relationship(DEFAULT_STAT_DATA.女主[id]), expected[id], id);
+    assert.deepEqual(relationship(statData.女主[id]), expected[id], id);
+    assert.equal(state.favorByHero[id], expected[id][0], id);
+  }
+});
+
+test('林栖在确认恋情前始终显示义妹，好感在 200 锁定', () => {
+  for (const [raw, confirmed, favor, stage] of [
+    [180, false, 180, '义妹'],
+    [240, false, 200, '义妹'],
+    [220, true, 220, '恋人'],
+    [260, true, 260, '深爱'],
+  ] as const) {
+    const { statData } = normalizeStatData({ 女主: { 林栖: { 好感度: raw, 恋情确认: confirmed } } });
+    assert.deepEqual(relationship(statData.女主.林栖), [favor, confirmed, stage]);
+  }
+});
+
+test('其他女主在 60、140、251 分切换阶段，确认恋情后好感上限提高到 300', () => {
+  assert.equal(RULES.romanceLockFavor, 200);
+  assert.equal(RULES.maxFavor, 300);
+  for (const [raw, confirmed, favor, stage] of [
+    [-1, false, 0, '认识'],
+    [0, false, 0, '认识'],
+    [59, false, 59, '认识'],
+    [60, false, 60, '朋友'],
+    [139, false, 139, '朋友'],
+    [140, false, 140, '心动'],
+    [200, false, 200, '心动'],
+    [201, false, 200, '心动'],
+    [201, true, 201, '恋人'],
+    [250, true, 250, '恋人'],
+    [251, true, 251, '深爱'],
+    [300, true, 300, '深爱'],
+    [301, true, 300, '深爱'],
+  ] as const) {
+    const { statData } = normalizeStatData({
+      女主: { 温绫: { 好感度: raw, 恋情确认: confirmed, 关系阶段: '义妹' } },
+    });
+    assert.deepEqual(relationship(statData.女主.温绫), [favor, confirmed, stage]);
+  }
+  const battle = createBattleState({ party: ['温绫'], enemyId: 'mirror', favorByHero: { 温绫: 301 } });
+  assert.equal(battle.favorByHero.温绫, 300);
+});
+
+test('恋情确认支持布尔、数字和字符串，旧阶段只补缺少的字段', () => {
+  for (const [values, confirmed] of [
+    [[true, 1, -2, 'true', '是', '1'], true],
+    [[false, 0, 'false', '否', '0', ''], false],
+  ] as const) {
+    for (const value of values) {
+      const { statData } = normalizeStatData({ 女主: { 温绫: { 好感度: 220, 恋情确认: value } } });
+      assert.deepEqual(relationship(statData.女主.温绫), confirmed
+        ? [220, true, '恋人']
+        : [200, false, '心动']);
+    }
+  }
+  const { statData } = normalizeStatData({
+    女主: {
+      林栖: { 契约阶段: '真名托付', 恋情确认: false },
+      谢霜序: { 契约阶段: '恋人', 好感度: 230 },
+      温绫: { 契约阶段: '生死共鸣', 好感度: 73, 恋情确认: false },
+      姜眠: { 契约阶段: '朋友' },
+    },
+  });
+  assert.deepEqual(relationship(statData.女主.林栖), [200, false, '义妹']);
+  assert.deepEqual(relationship(statData.女主.谢霜序), [230, true, '恋人']);
+  assert.deepEqual(relationship(statData.女主.温绫), [73, false, '朋友']);
+  assert.deepEqual(relationship(statData.女主.姜眠), [70, false, '朋友']);
+});
+
+test('侵蚀抵达 100 时，120 好感起触发真名明镜与明镜灵光', () => {
+  assert.equal(RULES.mirrorFavor, 120);
+  for (const [favor, expectedFavor, mirror] of [
+    [119, 119, false], [120, 120, true], [undefined, 125, true],
+  ] as const) {
+    const start = createBattleState({
+      party: ['林栖', '谢霜序'], enemyId: 'flower', charmCount: 0,
+      favorByHero: favor === undefined ? undefined : { 林栖: favor },
+      erosionByHero: { 林栖: 80 },
+    });
+    assert.equal(start.favorByHero.林栖, expectedFavor);
+    const result = resolveTurn(start, {
+      violateTaboo: true,
+      useCharmOnCritical: false,
+      useMirrorOnCritical: true,
+    });
+    assert.ok(result.events.some(event => event.type === 'erosion' && event.heroId === '林栖'
+      && event.value === 100));
+    assert.equal(result.events.some(event => event.type === 'trueNameMirror' && event.heroId === '林栖'), mirror);
+    assert.equal(result.events.some(event => event.type === 'mirrorEpiphany' && event.heroId === '林栖'), mirror);
+    assert.equal(result.events.some(event => event.type === 'rampage' && event.heroId === '林栖'), !mirror);
+  }
 });

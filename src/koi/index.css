@@ -2260,14 +2260,14 @@ textarea:focus-visible,
  * 7. 人物档案（CharacterArchive）
  * ============================================================================ */
 .koi-arc__panel {
-  width: min(940px, 100%);
+  width: min(980px, 100%);
 }
 
 .koi-arc__body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 210px 180px minmax(0, 1fr);
+  grid-template-columns: 204px 248px minmax(0, 1fr);
   overflow: hidden;
 }
 
@@ -2309,12 +2309,22 @@ textarea:focus-visible,
 .koi-arc__avatar {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  overflow: hidden;
   flex-shrink: 0;
   color: #ffffff;
   font-size: 14px;
   font-weight: 700;
+}
+
+.koi-arc__avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
 }
 
 .koi-arc__item-meta {
@@ -2381,26 +2391,104 @@ textarea:focus-visible,
 .koi-arc__bond {
   padding: 13px 16px;
   background: var(--koi-panel-subtle);
-  border-left: 3px solid var(--koi-accent);
+  border-left: 3px solid var(--arc-accent, var(--koi-accent));
 }
 
 .koi-arc__bond-top {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   margin-bottom: 8px;
   font-size: 13px;
   font-weight: 600;
 }
 
+.koi-arc__bond-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.koi-arc__bond-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.koi-arc__bond-stage em,
+.koi-arc__bond-tag {
+  padding: 1px 7px;
+  border: 1px solid var(--koi-panel-line);
+  border-radius: 999px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--koi-panel-muted);
+}
+
+.koi-arc__bond-tag.is-ready {
+  color: var(--arc-accent, var(--koi-accent));
+  border-color: currentColor;
+}
+
 .koi-arc__favor-bar {
-  height: 6px;
+  position: relative;
+  height: 8px;
   background: var(--koi-panel-line);
+  overflow: hidden;
 }
 
 .koi-arc__favor-bar i {
   display: block;
   height: 100%;
-  background: var(--koi-accent);
+  background: var(--arc-accent, var(--koi-accent));
+  transition: width 220ms ease;
+}
+
+.koi-arc__favor-bar.is-locked::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 66.6667%;
+  background: repeating-linear-gradient(135deg, transparent 0 3px, rgb(0 0 0 / 10%) 3px 4px);
+  pointer-events: none;
+}
+
+.koi-arc__favor-tick {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 2px;
+  transform: translateX(-1px);
+  background: var(--koi-panel-bg, #fff);
+  opacity: 0.85;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.koi-arc__favor-tick.is-gate {
+  background: var(--koi-panel-ink);
+  opacity: 0.42;
+}
+
+.koi-arc__favor-scale {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--koi-panel-faint);
+  line-height: 1.2;
+}
+
+.koi-arc__favor-scale .is-mid {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
 }
 
 .koi-arc__meta {
@@ -3565,6 +3653,23 @@ textarea:focus-visible,
 }
 .koi-char__role { overflow-wrap: anywhere; }
 .koi-arc__art { position: relative; padding: 8px; min-width: 0; }
+.koi-arc__art.is-cg { padding: 0; overflow: hidden; background: var(--koi-panel-canvas); }
+.koi-arc__art.is-cg::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 68px;
+  background: linear-gradient(to top, rgb(20 18 16 / 46%), transparent);
+  pointer-events: none;
+  z-index: 1;
+}
+.koi-arc__cg-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
 .koi-arc__art .koi-portrait img { object-position: center; }
 .koi-arc__form-toggle {
   position: absolute;
@@ -8426,7 +8531,14 @@ html, body, #root { height: 100dvh; }
 :root[data-layout="sm"] .koi-arc__item { width: auto; flex: none; padding: 5px 8px; }
 :root[data-layout="sm"] .koi-arc__body[data-sm-tab="info"] .koi-arc__art { display: none; }
 :root[data-layout="sm"] .koi-arc__body[data-sm-tab="art"] .koi-arc__info { display: none; }
-:root[data-layout="sm"] .koi-arc__body[data-sm-tab="art"] .koi-arc__art { flex: 1 1 auto; min-height: 280px; }
+:root[data-layout="sm"] .koi-arc__body[data-sm-tab="art"] .koi-arc__art { flex: 1 1 auto; min-height: 360px; }
+:root[data-layout="sm"] .koi-arc__body[data-sm-tab="art"] .koi-arc__art.is-cg {
+  aspect-ratio: 2 / 3;
+  max-height: 100%;
+  width: auto;
+  max-width: 100%;
+  margin-inline: auto;
+}
 :root[data-layout="sm"] .koi-arc__body[data-sm-tab="info"] .koi-arc__info { flex: 1 1 auto; overflow-y: auto; padding: 10px 14px; }
 
 /* 悬浮手机小屏全屏滑入模式（告别手机套手机，吃满安全区与软键盘） */

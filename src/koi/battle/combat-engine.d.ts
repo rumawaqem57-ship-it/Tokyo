@@ -435,6 +435,7 @@ type RuleKey =
   | 'fortuneDamage' | 'fortuneShield' | 'maxFrost' | 'freezeThreshold' | 'frostDamage' | 'shieldReturnDelay'
   | 'shadowShellLayers' | 'deviceMaxHp' | 'phaseTwoHpFraction'
   | 'purifyErosion' | 'criticalErosion' | 'erosionWarning' | 'charmErosion'
+  | 'maxFavor' | 'romanceLockFavor'
   | 'mirrorFavor' | 'mirrorErosion' | 'rampageErosion' | 'rampageHp' | 'rampageMp'
   | 'awakeningSafeErosion' | 'awakeningDiscount' | 'awakeningMp' | 'awakeningPassion'
   | 'breakdownHpLock' | 'breakdownCleanse' | 'breakdownCardHpCost';

@@ -15,7 +15,8 @@ export const COMBAT_RULES = freezeTree({
   fortuneDamage: 10, fortuneShield: 1, maxFrost: 6, freezeThreshold: 5, frostDamage: 4,
   shieldReturnDelay: 2, shadowShellLayers: 2, deviceMaxHp: 2, phaseTwoHpFraction: 0.5, purifyErosion: 23,
   criticalErosion: 100, erosionWarning: 80, charmErosion: 65,
-  mirrorFavor: 70, mirrorErosion: 40, rampageErosion: 60, rampageHp: 25, rampageMp: 12,
+  maxFavor: 300, romanceLockFavor: 200,
+  mirrorFavor: 120, mirrorErosion: 40, rampageErosion: 60, rampageHp: 25, rampageMp: 12,
   awakeningSafeErosion: 60, awakeningDiscount: 2, awakeningMp: 3, awakeningPassion: 2,
   breakdownHpLock: 15, breakdownCleanse: 15, breakdownCardHpCost: 4,
   rest: { mp: 20, erosion: 25 },
@@ -43,7 +44,7 @@ function ritual(id, name, effects) {
 
 const BASE_HEROES = freezeTree({
   林栖: {
-    name: "林栖", weakness: "福运", favor: 80, erosion: 5,
+    name: "林栖", weakness: "福运", favor: 125, erosion: 5,
     cards: {
       warmTea: regular("温茶奉客", 3,
         { attack: 0, shield: 0, block: 8, heal: 5, teamCleanse: 4, generate: { cardId: "luckySlip", count: 1 } },
@@ -62,7 +63,7 @@ const BASE_HEROES = freezeTree({
       { attack: 16, shield: 1, block: 28, heal: 15, teamCleanse: 8, generate: { cardId: "luckySlip", count: 2 } }),
   },
   谢霜序: {
-    name: "谢霜序", weakness: "极寒", favor: 55, erosion: 20,
+    name: "谢霜序", weakness: "极寒", favor: 25, erosion: 20,
     cards: {
       frostTouch: regular("凝霜指", 3,
         { attack: 8, shield: 1, frost: 2, frostRefund: 2, selfErosion: 1 },
@@ -81,7 +82,7 @@ const BASE_HEROES = freezeTree({
       { attack: 32, shield: 2, frostFloor: 5, detonate: true, exposeAfter: 1, selfErosion: 10 }),
   },
   温绫: {
-    name: "温绫", weakness: "丝缚", favor: 65, erosion: 10,
+    name: "温绫", weakness: "丝缚", favor: 45, erosion: 10,
     cards: {
       darkThread: regular("暗缀丝线", 3,
         { attack: 7, shield: 1, thread: 1, selfErosion: 1 },
@@ -100,7 +101,7 @@ const BASE_HEROES = freezeTree({
       { attack: 30, shield: 2, trap: 2, exposed: 2, thread: 1, selfErosion: 8 }),
   },
   姜眠: {
-    name: "姜眠", weakness: "极速", favor: 60, erosion: 5,
+    name: "姜眠", weakness: "极速", favor: 70, erosion: 5,
     cards: {
       shadowStep: regular("踏影跃步", 3,
         { attack: 9, shield: 0, multiHit: true, block: 7, generate: { cardId: "catClaw", count: 1 }, selfErosion: 1 },
@@ -119,7 +120,7 @@ const BASE_HEROES = freezeTree({
       { attack: 32, shield: 2, multiHit: true, executeBonus: 14, mp: 6, selfErosion: 5 }),
   },
   江晚照: {
-    name: "江晚照", weakness: "破魔", favor: 45, erosion: 30,
+    name: "江晚照", weakness: "破魔", favor: 25, erosion: 30,
     cards: {
       quellFlame: regular("吞焰镇心", 3,
         { attack: 0, shield: 0, block: 10, selfErosion: -14, quellRefund: 4 },
@@ -801,7 +802,7 @@ export function createBattleState({
     hp: startingHp, mp: Math.max(R.openingMpFloor, openingMp),
     mpFloorApplied: openingMp < R.openingMpFloor,
     erosionByHero: erosion,
-    favorByHero: partyMap(HERO_ORDER, id => clamp(favorByHero[id], 100, HEROES[id].favor)),
+    favorByHero: partyMap(HERO_ORDER, id => clamp(favorByHero[id], R.maxFavor, HEROES[id].favor)),
     passionByHero: partyMap(party, () => 0),
     mirrorUsedByHero: partyMap(party, () => false),
     strainedByHero: partyMap(HERO_ORDER, () => false),
