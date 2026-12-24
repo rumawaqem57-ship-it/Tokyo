@@ -1,0 +1,64 @@
+{
+  "id": "linqi-back",
+  "mode": "battle-back",
+  "canvas": [
+    1024,
+    1024
+  ],
+  "parts": [
+    {
+      "id": "halo_fortune",
+      "file": "halo_fortune.webp",
+      "zIndex": 0,
+      "group": "weapon",
+      "bounds": [
+        86,
+        0,
+        382,
+        677
+      ],
+      "pivot": [
+        0.35,
+        0.25
+      ],
+      "meshCols": 10,
+      "meshRows": 12
+    },
+    {
+      "id": "body",
+      "file": "body.webp",
+      "zIndex": 1,
+      "group": "body",
+      "bounds": [
+        0,
+        0,
+        1024,
+        1024
+      ],
+      "pivot": [
+        0.55,
+        0.96
+      ],
+      "meshCols": 14,
+      "meshRows": 22
+    },
+    {
+      "id": "eye_closed",
+      "file": "eye_closed.webp",
+      "zIndex": 2,
+      "group": "blink",
+      "bounds": [
+        466,
+        187,
+        152,
+        111
+      ],
+      "pivot": [
+        0.52,
+        0.23
+      ],
+      "meshCols": 4,
+      "meshRows": 4
+    }
+  ]
+}

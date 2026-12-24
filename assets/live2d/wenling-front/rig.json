@@ -1,0 +1,82 @@
+{
+  "id": "wenling-front",
+  "mode": "vn-front",
+  "canvas": [
+    832,
+    1216
+  ],
+  "parts": [
+    {
+      "id": "back_hair",
+      "file": "back_hair.webp",
+      "zIndex": 0,
+      "group": "hair",
+      "bounds": [
+        530,
+        200,
+        302,
+        790
+      ],
+      "pivot": [
+        0.66,
+        0.28
+      ],
+      "meshCols": 14,
+      "meshRows": 18
+    },
+    {
+      "id": "body",
+      "file": "body.webp",
+      "zIndex": 1,
+      "group": "body",
+      "bounds": [
+        0,
+        0,
+        832,
+        1216
+      ],
+      "pivot": [
+        0.5,
+        0.96
+      ],
+      "meshCols": 16,
+      "meshRows": 26
+    },
+    {
+      "id": "eyes_closed",
+      "file": "eyes_closed.webp",
+      "zIndex": 2,
+      "group": "blink",
+      "bounds": [
+        292,
+        190,
+        236,
+        123
+      ],
+      "pivot": [
+        0.48,
+        0.22
+      ],
+      "meshCols": 6,
+      "meshRows": 4
+    },
+    {
+      "id": "mouth_open",
+      "file": "mouth_open.webp",
+      "zIndex": 3,
+      "group": "mouth",
+      "bounds": [
+        384,
+        312,
+        92,
+        64
+      ],
+      "pivot": [
+        0.48,
+        0.29
+      ],
+      "meshCols": 4,
+      "meshRows": 4
+    }
+  ]
+}

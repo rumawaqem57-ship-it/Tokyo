@@ -1,0 +1,100 @@
+{
+  "id": "xieshuangxu-back",
+  "mode": "battle-back",
+  "canvas": [
+    1024,
+    1024
+  ],
+  "parts": [
+    {
+      "id": "weapon_lance",
+      "file": "weapon_lance.webp",
+      "zIndex": 0,
+      "group": "weapon",
+      "bounds": [
+        800,
+        154,
+        214,
+        308
+      ],
+      "pivot": [
+        0.8,
+        0.44
+      ],
+      "meshCols": 6,
+      "meshRows": 10
+    },
+    {
+      "id": "body",
+      "file": "body.webp",
+      "zIndex": 1,
+      "group": "body",
+      "bounds": [
+        0,
+        0,
+        1024,
+        1024
+      ],
+      "pivot": [
+        0.64,
+        0.96
+      ],
+      "meshCols": 14,
+      "meshRows": 22
+    },
+    {
+      "id": "eye_closed",
+      "file": "eye_closed.webp",
+      "zIndex": 2,
+      "group": "blink",
+      "bounds": [
+        692,
+        136,
+        86,
+        82
+      ],
+      "pivot": [
+        0.71,
+        0.24
+      ],
+      "meshCols": 4,
+      "meshRows": 4
+    },
+    {
+      "id": "hair_flow",
+      "file": "hair_flow.webp",
+      "zIndex": 3,
+      "group": "hair",
+      "bounds": [
+        0,
+        5,
+        697,
+        1019
+      ],
+      "pivot": [
+        0.61,
+        0.16
+      ],
+      "meshCols": 16,
+      "meshRows": 16
+    },
+    {
+      "id": "hairpin_frost",
+      "file": "hairpin_frost.webp",
+      "zIndex": 4,
+      "group": "accessory",
+      "bounds": [
+        454,
+        0,
+        214,
+        256
+      ],
+      "pivot": [
+        0.58,
+        0.14
+      ],
+      "meshCols": 6,
+      "meshRows": 6
+    }
+  ]
+}

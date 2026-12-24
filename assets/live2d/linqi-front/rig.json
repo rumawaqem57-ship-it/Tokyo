@@ -1,0 +1,64 @@
+{
+  "id": "linqi-front",
+  "mode": "vn-front",
+  "canvas": [
+    832,
+    1216
+  ],
+  "parts": [
+    {
+      "id": "body",
+      "file": "body.webp",
+      "zIndex": 1,
+      "group": "body",
+      "bounds": [
+        0,
+        0,
+        704,
+        1216
+      ],
+      "pivot": [
+        0.5,
+        0.96
+      ],
+      "meshCols": 16,
+      "meshRows": 26
+    },
+    {
+      "id": "eyes_closed",
+      "file": "eyes_closed.webp",
+      "zIndex": 2,
+      "group": "blink",
+      "bounds": [
+        302,
+        232,
+        251,
+        124
+      ],
+      "pivot": [
+        0.5,
+        0.24
+      ],
+      "meshCols": 6,
+      "meshRows": 4
+    },
+    {
+      "id": "mouth_open",
+      "file": "mouth_open.webp",
+      "zIndex": 3,
+      "group": "mouth",
+      "bounds": [
+        375,
+        347,
+        93,
+        66
+      ],
+      "pivot": [
+        0.5,
+        0.31
+      ],
+      "meshCols": 4,
+      "meshRows": 4
+    }
+  ]
+}

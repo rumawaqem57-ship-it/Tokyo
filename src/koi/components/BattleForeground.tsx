@@ -5,19 +5,25 @@ import { getCachedSprite, loadSpriteImage } from '../battle/spritePreloader';
 import type { StatData } from '../game/mvuState';
 import { HEROINES, portraitFor, type HeroId } from '../playback/characters';
 import type { PlayerHit } from './CombatVfxLayer';
-import Live2DSprite from './Live2DSprite';
+import Live2DSprite, { type Live2DSpriteProps } from './Live2DSprite';
+import LayeredLive2DSprite from './LayeredLive2DSprite';
+import { layeredRigFor } from './live2dRigs';
 
 export function CombatPortrait({
   heroId,
   backView = false,
   attackPose = false,
   impulseKey,
+  aiming,
+  paused,
+  hitKey,
+  erosion,
 }: {
   heroId: HeroId;
   backView?: boolean;
   attackPose?: boolean;
   impulseKey?: number | string;
-}) {
+} & Pick<Live2DSpriteProps, 'aiming' | 'hitKey' | 'erosion' | 'paused'>) {
   const hero = HEROINES[heroId];
   const sources = useMemo(() => {
     const primary = portraitFor(hero, undefined, { trueForm: true, backView, attackPose });
@@ -54,18 +60,23 @@ export function CombatPortrait({
   }
 
   if (backView && !attackPose) {
-    return (
-      <Live2DSprite
-        src={src}
-        mode="battle-back"
-        active
-        impulseKey={impulseKey ?? heroId}
-        featherBottom={0.14}
-        alignX={0.32}
-        scale={1.03}
-        onError={advance}
-      />
-    );
+    const props = {
+      mode: 'battle-back',
+      active: true,
+      impulseKey: impulseKey ?? heroId,
+      aiming,
+      paused,
+      hitKey,
+      erosion,
+      featherBottom: 0.14,
+      alignX: 0.32,
+      scale: 1.03,
+      onError: advance,
+    } satisfies Omit<Live2DSpriteProps, 'src'>;
+    const backRigId = layeredRigFor(hero.slug, 'back');
+    return backRigId
+      ? <LayeredLive2DSprite rigId={backRigId} fallbackSrc={src} {...props} />
+      : <Live2DSprite src={src} {...props} />;
   }
 
   const imageSrc = (getCachedSprite(src) ?? (loadedImage?.source === src ? loadedImage.img : null))?.src;
@@ -96,11 +107,12 @@ interface Props {
   statData: StatData;
   impulseKey?: number;
   attacking?: boolean;
+  aiming?: boolean;
   playerHit?: PlayerHit | null;
   onSelect: (heroId: HeroId) => void;
 }
 
-export default function BattleForeground({ party, active, state, statData, impulseKey, attacking = false, playerHit, onSelect }: Props) {
+export default function BattleForeground({ party, active, state, statData, impulseKey, attacking = false, aiming, playerHit, onSelect }: Props) {
   const hp = state?.hp ?? statData.守境者.体力;
   const hpCap = state?.hpCap ?? RULES.maxHp;
   const hpLocked = hpCap < RULES.maxHp;
@@ -117,6 +129,7 @@ export default function BattleForeground({ party, active, state, statData, impul
   const trailPct = Math.max(hpPct, Math.min(100, (hpTrail / RULES.maxHp) * 100));
   const lockPct = Math.max(0, Math.min(100, ((RULES.maxHp - hpCap) / RULES.maxHp) * 100));
   const activeHeroMeta = active ? HEROINES[active] : null;
+  const activeErosion = active ? state?.erosionByHero[active] ?? statData.女主[active].侵蚀度 : undefined;
 
   return <>
     <div className="koi-party-strip" aria-label="在场搭档" data-hit={playerHit ? playerHit.source : undefined}>
@@ -164,7 +177,15 @@ export default function BattleForeground({ party, active, state, statData, impul
         <div className="koi-battle-hero__lunge">
           <div className="koi-battle-hero__slide">
             <div className="koi-battle-hero__idle-layer" aria-hidden={attacking || undefined}>
-              <CombatPortrait heroId={active} backView impulseKey={impulseKey ? `${active}:${impulseKey}` : active} />
+              <CombatPortrait
+                heroId={active}
+                backView
+                paused={attacking}
+                impulseKey={impulseKey ? `${active}:${impulseKey}` : active}
+                aiming={aiming}
+                hitKey={playerHit?.id}
+                erosion={activeErosion}
+              />
             </div>
             {attacking && (
               <div className="koi-battle-hero__attack-layer">

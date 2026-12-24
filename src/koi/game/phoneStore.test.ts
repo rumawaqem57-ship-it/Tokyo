@@ -3,20 +3,23 @@ import { test, type TestContext } from 'node:test';
 import { HEROINES } from '../playback/characters.ts';
 import { DEFAULT_STAT_DATA, normalizeStatData } from './mvuState.ts';
 import {
-  clearScopedPhoneData, getChatScopeId, inspectPhoneCapabilities, loadPhoneApiConfig,
-  loadScopedPhoneData, readRecentStoryContext, requestPhoneAiReply, savePhoneApiConfig,
-  saveScopedPhoneData, syncPhoneDigestToHost,
+  clearScopedPhoneData, deleteContactFromWorldbook, getChatScopeId, inspectPhoneCapabilities, loadPhoneApiConfig,
+  loadScopedPhoneData, readCharacterLoreContext, readContactWorldbookEntry, readRecentStoryContext, requestPhoneAiReply, savePhoneApiConfig,
+  saveScopedPhoneData, syncAllContactsToWorldbook, syncContactToWorldbook, syncPhoneDigestToHost,
 } from './phoneBridge.ts';
 import {
   addMomentComment, appendChatMessage, appendContactReply, appendUserMessage,
   buildCarryToStoryPrompt, buildPhoneMemoryDigest, buildPhoneSystemPrompt, clamp, clampOrbPosition,
-  clearStoredOrbPosition, computeExpandedPanelRect, createDefaultPhoneData,
-  DEFAULT_DATA_STORAGE_KEY, DEFAULT_ORB_STORAGE_KEY, DEFAULT_PHONE_API_CONFIG, DRAG_THRESHOLD_PX,
-  filterContacts, formatNowTime, getTotalUnreadCount, isDragMoved, loadPhoneData, markContactRead,
+  clampPanelRect, clearStoredOrbPosition, computeCollapsedOrbPosition, computeExpandedPanelRect, createDefaultPhoneData,
+  DEFAULT_DATA_STORAGE_KEY, DEFAULT_ORB_STORAGE_KEY, DEFAULT_PHONE_API_CONFIG, DEFAULT_PHONE_SYSTEM_PROMPT,
+  DRAG_THRESHOLD_PX, extractPersonaTagBlock, filterContacts, formatContactChatLog,
+  formatContactWorldbookEntry, formatNowTime, getContactWorldbookEntryName, getTotalUnreadCount,
+  isDragMoved, loadPhoneData, markContactRead,
   normalizePhoneData, ORB_SIZE, PANEL_HEIGHT, PANEL_RADIUS, PANEL_WIDTH,
-  PHONE_API_STORAGE_KEY, PHONE_CHAT_VAR_KEY, PHONE_DIGEST_PROMPT_ID, pickDemoReply,
-  publishMomentPost, readStoredOrbPosition, resetPhoneData, resolveInitialOrbPosition, sanitizePhoneReply,
-  savePhoneData, setMapBookmark, toggleMomentLike, VIEWPORT_MARGIN, writeStoredOrbPosition, type MapBookmark,
+  PHONE_API_STORAGE_KEY, PHONE_CHAT_VAR_KEY, PHONE_CONTACT_ENTRY_PREFIX, PHONE_DIGEST_PROMPT_ID, pickDemoReply,
+  publishMomentPost, readStoredOrbPosition, resetPhoneData, resolveInitialOrbPosition, resolvePhoneSystemPrompt,
+  sanitizePhoneReply, savePhoneData, setContactWorldbookEnabled, setCustomPhonePrompt, setMapBookmark,
+  toggleMomentLike, updateContactProfile, VIEWPORT_MARGIN, writeStoredOrbPosition, type ChatMessage, type MapBookmark,
 } from './phoneStore.ts';
 
 
@@ -89,6 +92,17 @@ test('面板在四个象限按悬浮球对应边缘展开', () => {
   ] as const) {
     assert.deepEqual(computeExpandedPanelRect(orb, viewport, options), { left, top, width: 112, height: 160 });
   }
+});
+
+test('拖动面板保留 12px 边距，收起时用钳制后矩形的右下角定位悬浮球', () => {
+  const panel = { left: -100, top: 900, width: PANEL_WIDTH, height: PANEL_HEIGHT };
+  const clamped = clampPanelRect(panel, desktop);
+  assert.deepEqual(clamped, { left: 12, top: 148, width: 320, height: 640 });
+  assert.deepEqual(computeCollapsedOrbPosition(clamped, desktop), { x: 268, y: 724 });
+  assert.deepEqual(
+    computeCollapsedOrbPosition({ left: 98, top: 60, width: 490, height: 478 }, { width: 500, height: 420 }, 48),
+    { x: 440, y: 360 },
+  );
 });
 
 test('视口放不下安全边距时逐轴退化，覆盖比球更窄和恰等于两倍边距的尺寸', () => {
@@ -535,6 +549,69 @@ function mockWindow(t: TestContext, host: object): void {
   });
 }
 
+test('角色设定从角色卡数组及父窗口世界书按姓名取用，跳过重复、无关和禁用条目', t => {
+  const getCharData = t.mock.fn((_name: string) => ({
+    extensions: { character_book: { entries: [
+      { keys: ['霜序人设'], content: '专属档案' },
+      { key: '旧街,霜序', content: '逢魔町旧街' },
+      { comment: '霜序｜旧稿', enabled: false, content: '停用人设' },
+      { keys: ['另一个人'], content: '无关' },
+    ] } },
+  }));
+  mockWindow(t, {
+    TavernHelper: { getCharData },
+    parent: { world_info: { entries: {
+      0: { key: ['霜序'], content: '专属档案' },
+      1: { comment: '霜序的来历', content: '全局来历' },
+      2: { key: ['霜序'], disable: true, content: '禁用来历' },
+      3: { key: ['霜序'], disabled: true, content: '停用来历' },
+    } } },
+  });
+  assert.equal(readCharacterLoreContext(' 霜序 '), '专属档案\n\n逢魔町旧街\n\n全局来历');
+  assert.deepEqual(getCharData.mock.calls[0].arguments, ['current']);
+  assert.equal(readCharacterLoreContext('其他人'), '');
+});
+
+test('角色设定兼容对象条目，排除夜讯生成的记忆与联系人条目，并按上限截断', t => {
+  const name = '霜序';
+  const longContent = '角色原设'.repeat(400);
+  mockWindow(t, {
+    parent: {
+      TavernHelper: { getCharData: () => ({ data: { character_book: { entries: {
+        1: { comment: name, content: '专属档案' },
+      } } } }) },
+      world_info: { entries: {
+        [PHONE_CONTACT_ENTRY_PREFIX + 'a']: { key: name, content: '旧私信 A' },
+        2: { key: name, name: PHONE_CONTACT_ENTRY_PREFIX + 'b', content: '旧私信 B' },
+        3: { key: name, comment: PHONE_DIGEST_PROMPT_ID, content: '旧私信 C' },
+        4: { key: name, content: '【夜讯私信备忘】旧私信 D' },
+        5: { key: name, content: longContent },
+      } },
+    },
+  });
+  const expected = `专属档案\n\n${longContent}`;
+  assert.equal(readCharacterLoreContext(name), expected.slice(0, 1200));
+  assert.equal(readCharacterLoreContext(name, 10), expected.slice(0, 10));
+  assert.equal(readCharacterLoreContext(name, 0), '');
+  assert.equal(readCharacterLoreContext(''), '');
+});
+
+test('角色设定读取在无宿主和跨域父页中安全降级', t => {
+  assert.equal(readCharacterLoreContext('霜序'), '');
+  const helper = { getCharData: () => ({ extensions: { character_book: { entries: {
+    1: { keys: ['霜序'], content: '本地角色档案' },
+  } } } }) };
+  const host = {
+    TavernHelper: helper,
+    parent: { get world_info() { throw new Error('跨域访问'); } },
+  };
+  mockWindow(t, host);
+  assert.equal(readCharacterLoreContext('霜序'), '本地角色档案');
+  helper.getCharData = () => { throw new Error('宿主异常'); };
+  Object.defineProperty(host, 'parent', { value: { world_info: { entries: [{ key: '霜序', content: '父页档案' }] } } });
+  assert.equal(readCharacterLoreContext('霜序'), '父页档案');
+});
+
 test('副 API 设置只使用浏览器本地存储，保留独立的配置键', t => {
   const localStorage = memoryStorage();
   const hostWrite = t.mock.fn();
@@ -687,7 +764,10 @@ test('酒馆助手注入不可用时使用原生钩子，关闭后送入空备�
 test('副 API 用最近 12 条对话请求，自动模式优先使用已配置的副 API', async t => {
   const contact = createDefaultPhoneData().contacts[0];
   const generateRaw = t.mock.fn();
-  mockWindow(t, { SillyTavern: { getContext: () => ({ generateRaw }) } });
+  mockWindow(t, {
+    SillyTavern: { getContext: () => ({ generateRaw }) },
+    parent: { world_info: { entries: [{ key: contact.name, content: '小区停电时她负责巡夜。' }] } },
+  });
   contact.messages = Array.from({ length: 14 }, (_, i) => ({
     id: `msg-${i}`, sender: i % 2 === 0 ? 'contact' : 'self', text: `消息 ${i}`, time: '09:00',
   }));
@@ -707,7 +787,7 @@ test('副 API 用最近 12 条对话请求，自动模式优先使用已配置�
   assert.equal(body.model, 'short-model');
   assert.equal(body.messages.length, 13);
   assert.equal(body.messages[0].role, 'system');
-  assert.match(body.messages[0].content, /天色转暗/);
+  assert.match(body.messages[0].content, /<\/人设>[\s\S]*\[角色设定考据\]\n小区停电时她负责巡夜。[\s\S]*【当前角色卡主线聊天历史（最近 10 条）】\n天色转暗/);
   assert.deepEqual(body.messages[1], { role: 'assistant', content: '消息 2' });
   assert.deepEqual(body.messages.at(-1), { role: 'user', content: '消息 13' });
 
@@ -817,4 +897,292 @@ test('地图意向单独进入备忘，转义宏并在聊天截断时保留目�
   assert.ok(digest.includes('委托线索'));
   assert.ok(digest.endsWith(mapLine));
   assert.ok(digest.length <= maxChars);
+});
+
+test('内置联系人可独立修改人设、备注与主线同步开关，未知联系人数据会被忽略', () => {
+  const initial = createDefaultPhoneData();
+  const [hero] = initial.contacts;
+  assert.ok(initial.contacts.every(contact => contact.heroId && contact.persona && contact.worldbookEnabled));
+
+  const edited = updateContactProfile(initial, hero.id, {
+    role: '事务所接待', signature: '', persona: '傍晚在事务所。', worldbookEnabled: false,
+  });
+  assert.deepEqual(edited.contacts[0], {
+    ...hero, role: '事务所接待', signature: '', persona: '傍晚在事务所。', worldbookEnabled: false,
+  });
+  const toggled = setContactWorldbookEnabled(edited, hero.id, true);
+  assert.equal(toggled.contacts[0].worldbookEnabled, true);
+  assert.deepEqual(normalizePhoneData(JSON.parse(JSON.stringify(edited))), edited);
+
+  const normalized = normalizePhoneData({
+    ...initial,
+    contacts: [
+      { id: 'custom-1', name: '已弃用自定义', isCustom: true },
+      { id: hero.id, role: '  ', persona: '   ', signature: '', worldbookEnabled: 'false' },
+    ],
+  });
+  assert.equal(normalized.contacts.length, 5);
+  assert.deepEqual(normalized.contacts[0], { ...hero, signature: '' });
+  assert.deepEqual(normalized.contacts.slice(1), initial.contacts.slice(1));
+});
+
+test('手机提示词保存时去空格，默认与空白值可以恢复为内置提示词', () => {
+  const initial = createDefaultPhoneData();
+  assert.equal(Object.hasOwn(initial, 'customPhonePrompt'), false);
+  assert.equal(resolvePhoneSystemPrompt(), DEFAULT_PHONE_SYSTEM_PROMPT);
+  assert.equal(resolvePhoneSystemPrompt(' \n '), DEFAULT_PHONE_SYSTEM_PROMPT);
+  assert.equal(resolvePhoneSystemPrompt('  用一条消息回复。  '), '用一条消息回复。');
+  const custom = setCustomPhonePrompt(initial, '  用一条消息回复。  ');
+  assert.equal(custom.customPhonePrompt, '用一条消息回复。');
+  assert.deepEqual(normalizePhoneData({ ...custom, customPhonePrompt: '  用一条消息回复。 ' }), custom);
+  assert.deepEqual(normalizePhoneData({ ...custom, customPhonePrompt: '  ' }), initial);
+  assert.deepEqual(normalizePhoneData({ ...custom, customPhonePrompt: 4 }), initial);
+  assert.deepEqual(setCustomPhonePrompt(custom, `  ${DEFAULT_PHONE_SYSTEM_PROMPT}\n `), initial);
+  assert.deepEqual(setCustomPhonePrompt(custom, '  '), initial);
+});
+
+test('联系人世界书按约定分块，保留人工编辑的人设并清理聊天空白与宏', () => {
+  const messages: ChatMessage[] = [
+    { id: 'one', sender: 'contact', text: '\n 门口\r\n  有人找 {{user}}。\t ', time: '17:36' },
+    { id: 'two', sender: 'self', text: '我一会儿  回去。', time: '17:42' },
+  ];
+  const contact = { name: '小叶', role: '事务所', signature: '值班 {{time}}', persona: '讲话直接。', messages };
+  const chat = '<聊天>\n[17:36] 小叶：门口 有人找 ｛｛user}}。\n[17:42] 暮川：我一会儿 回去。\n</聊天>';
+  const persona = '<人设>\n姓名：小叶\n备注：事务所\n签名：值班 ｛｛time}}\n人设详情：\n讲话直接。\n</人设>';
+  assert.equal(formatContactWorldbookEntry(contact, '  暮川 '), `${persona}\n\n${chat}`);
+
+  const edited = '<人设>\r\n  手改设定 {{char}}  \r\n</人设>';
+  assert.equal(extractPersonaTagBlock(`前言\n${edited}\n<人设>第二个</人设>`), edited);
+  assert.equal(extractPersonaTagBlock('<人设>没有闭合'), null);
+  assert.equal(formatContactWorldbookEntry(contact, '暮川', { preservePersonaBlock: edited }),
+    `${edited.replace('{{', '｛｛')}\n\n${chat}`);
+  assert.equal(formatContactWorldbookEntry(contact, '暮川', { preservePersonaBlock: '无标签' }), `${persona}\n\n${chat}`);
+  assert.equal(formatContactChatLog([], '小叶'), '（暂无聊天记录）');
+  const longLog = formatContactChatLog(Array.from({ length: 43 }, (_, index) => ({
+    ...messages[1], id: `${index}`, text: `流水 ${index + 1}`,
+  })), '小叶');
+  const lines = longLog.split('\n');
+  assert.equal(lines.length, 40);
+  assert.equal(lines[0], '[17:42] 玩家：流水 4');
+  assert.equal(lines.at(-1), '[17:42] 玩家：流水 43');
+});
+
+function mockStoryFloors(t: TestContext) {
+  const floors = Array.from({ length: 14 }, (_, index) => ({ name: '旁白', message: `剧情楼层 ${index + 1}。` }));
+  return {
+    floors,
+    getLastMessageId: () => floors.length - 1,
+    getChatMessages: t.mock.fn((range: string) => {
+      const [start, end] = range.split('-').map(Number);
+      return floors.slice(start, end + 1);
+    }),
+  };
+}
+
+test('近期主线默认读取最后 10 条可见楼层，最多保留 3200 字符', async t => {
+  const story = mockStoryFloors(t);
+  mockWindow(t, story);
+  assert.equal(await readRecentStoryContext(), story.floors.slice(4).map(floor => `旁白：${floor.message}`).join('\n'));
+  assert.deepEqual(story.getChatMessages.mock.calls[0].arguments, ['4-13', { hide_state: 'unhidden', include_swipes: false }]);
+  story.floors[13].message = '夜'.repeat(3300);
+  assert.equal(await readRecentStoryContext(), '夜'.repeat(3200));
+});
+
+type TestWorldbookEntry = { name: string; enabled?: boolean; content?: string; [key: string]: unknown };
+type TestWorldbookUpdater = (entries: TestWorldbookEntry[]) => TestWorldbookEntry[];
+const testWorldbookName = '夜讯测试世界书';
+
+function mockWorldbook(t: TestContext, initial: TestWorldbookEntry[] = []) {
+  let entries = initial;
+  return {
+    entries: () => entries,
+    apis: {
+      getOrCreateChatWorldbook: t.mock.fn(async (_chat: string) => testWorldbookName),
+      getWorldbook: t.mock.fn(async (_name: string) => entries),
+      updateWorldbookWith: t.mock.fn(async (_name: string, update: TestWorldbookUpdater) => {
+        entries = update(entries);
+        return entries;
+      }),
+    },
+  };
+}
+
+test('单个世界书联系人同步条目开关与插入规则，保留手改人设和原条目编号', async t => {
+  const base = createDefaultPhoneData();
+  const state = setContactWorldbookEnabled(base, base.contacts[0].id, false);
+  const contact = state.contacts[0];
+  const entryName = getContactWorldbookEntryName(contact);
+  assert.equal(entryName, `${PHONE_CONTACT_ENTRY_PREFIX}linqi`);
+  assert.equal(getContactWorldbookEntryName(contact.id), entryName);
+  const worldbook = mockWorldbook(t);
+  mockWindow(t, { TavernHelper: worldbook.apis });
+  assert.equal(inspectPhoneCapabilities().hasWorldbook, true);
+  assert.deepEqual(await syncContactToWorldbook(contact), { synced: true, entryName, worldbookName: testWorldbookName });
+  assert.deepEqual(worldbook.apis.getOrCreateChatWorldbook.mock.calls[0].arguments, ['current']);
+  assert.deepEqual(worldbook.apis.updateWorldbookWith.mock.calls[0].arguments[0], testWorldbookName);
+  const [entry] = worldbook.entries();
+  assert.equal(entry.enabled, false);
+  assert.equal(entry.content, formatContactWorldbookEntry(contact));
+  assert.equal((entry.strategy as { type: string }).type, 'constant');
+  assert.deepEqual(entry.position, { type: 'at_depth', depth: 1, role: 'system', order: 210 });
+  assert.equal(entry.probability, 100);
+  assert.deepEqual(entry.recursion, { prevent_incoming: true, prevent_outgoing: true, delay_until: null });
+
+  const edited = '<人设>\n手改版：只在夜班回消息。\n</人设>';
+  entry.uid = 42;
+  entry.content = `${edited}\n\n<聊天>\n旧消息\n</聊天>`;
+  const enabled = { ...contact, worldbookEnabled: true, messages: [
+    { id: 'new', sender: 'self' as const, text: '晚上见。', time: '19:10' },
+  ] };
+  await syncContactToWorldbook(enabled, { preserveExistingPersona: true, playerName: '暮川' });
+  assert.equal(worldbook.entries().length, 1);
+  assert.equal(worldbook.entries()[0].uid, 42);
+  assert.equal(worldbook.entries()[0].enabled, true);
+  assert.equal(worldbook.entries()[0].content, `${edited}\n\n<聊天>\n[19:10] 暮川：晚上见。\n</聊天>`);
+});
+
+test('全部联系人在一次世界书更新内写入，并清理过期的旧联系人条目', async t => {
+  const state = createDefaultPhoneData();
+  const staleName = getContactWorldbookEntryName('custom-legacy');
+  const keptName = getContactWorldbookEntryName(state.contacts[0]);
+  const unrelated = { name: '原有剧情资料', enabled: true, content: '保持原样。', uid: 7 };
+  const worldbook = mockWorldbook(t, [unrelated, { name: staleName }, { name: keptName, uid: 15 }]);
+  mockWindow(t, { ...worldbook.apis, getChatWorldbookName: () => testWorldbookName });
+  assert.deepEqual(await syncAllContactsToWorldbook(state), {
+    synced: true, count: 5, worldbookName: testWorldbookName,
+  });
+  assert.equal(worldbook.apis.updateWorldbookWith.mock.callCount(), 1);
+  assert.strictEqual(worldbook.entries()[0], unrelated);
+  assert.deepEqual(new Set(worldbook.entries().slice(1).map(entry => entry.name)),
+    new Set(state.contacts.map(getContactWorldbookEntryName)));
+  assert.ok(worldbook.entries().slice(1).every(entry => entry.enabled === true));
+  assert.equal(worldbook.entries().find(entry => entry.name === keptName)?.uid, 15);
+  assert.ok(!worldbook.entries().some(entry => entry.name === staleName));
+
+  assert.deepEqual(await deleteContactFromWorldbook(state.contacts[0].id), { deleted: true, entryName: keptName });
+  assert.deepEqual(await deleteContactFromWorldbook(state.contacts[0].id), { deleted: false, entryName: keptName });
+  assert.ok(!worldbook.entries().some(entry => entry.name === keptName));
+});
+
+test('并行提交的世界书更新依次执行，写入失败后仍可继续同步', async t => {
+  let active = 0;
+  let maxActive = 0;
+  let attempts = 0;
+  let entries: TestWorldbookEntry[] = [];
+  const getChatWorldbookName = t.mock.fn((_chat: string) => testWorldbookName);
+  const updateWorldbookWith = async (_name: string, update: TestWorldbookUpdater) => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    const attempt = ++attempts;
+    const updated = update(entries);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    active -= 1;
+    if (attempt === 1) throw new Error('模拟写入失败');
+    entries = updated;
+  };
+  mockWindow(t, { getOrCreateChatWorldbook: async () => null, getChatWorldbookName, updateWorldbookWith });
+  const [first, second, third] = createDefaultPhoneData().contacts;
+  const results = await Promise.all([first, second, third].map(contact => syncContactToWorldbook(contact)));
+  assert.deepEqual(results.map(result => result.synced), [false, true, true]);
+  assert.equal(maxActive, 1);
+  assert.deepEqual(entries.map(entry => entry.name), [second, third].map(getContactWorldbookEntryName));
+  assert.deepEqual(getChatWorldbookName.mock.calls.map(call => call.arguments), [['current'], ['current'], ['current']]);
+});
+
+test('世界书可用时主线备忘只保留地图意向，缺少世界书时回退到已开启的私聊', t => {
+  const initial = createDefaultPhoneData();
+  const [hero, hiddenHero] = initial.contacts;
+  const disabled = setContactWorldbookEnabled(initial, hiddenHero.id, false);
+  const sent = appendUserMessage(disabled, hero.id, '给主线的聊天');
+  const state = appendUserMessage(sent, hiddenHero.id, '只留在手机里的聊天');
+  assert.match(buildPhoneMemoryDigest(state), /给主线的聊天/);
+  assert.doesNotMatch(buildPhoneMemoryDigest(state), /只留在手机里的聊天/);
+  assert.equal(buildPhoneMemoryDigest(setContactWorldbookEnabled(state, hero.id, false)), '');
+
+  const injectPrompts = t.mock.fn();
+  const uninjectPrompts = t.mock.fn();
+  const helper = { injectPrompts, uninjectPrompts };
+  mockWindow(t, { TavernHelper: helper, SillyTavern: { getContext: () => ({ chatId: 'digest-worldbook' }) } });
+  assert.equal(inspectPhoneCapabilities().hasWorldbook, false);
+  assert.match(syncPhoneDigestToHost(state).digest, /给主线的聊天/);
+
+  Object.assign(helper, mockWorldbook(t).apis);
+  assert.equal(syncPhoneDigestToHost(state).digest, '');
+  assert.equal(injectPrompts.mock.callCount(), 1);
+  assert.deepEqual(uninjectPrompts.mock.calls[1].arguments, [[PHONE_DIGEST_PROMPT_ID]]);
+
+  const bookmark: MapBookmark = { nodeId: 'night', layer: 'surface', path: '码头/{{user}}仓库', label: '仓库', setAt: '2026-12-18' };
+  const digest = '【地图意向】玩家在手机地图将「码头/｛｛user}}仓库」设为下一站目的地。';
+  assert.equal(syncPhoneDigestToHost(setMapBookmark(state, bookmark)).digest, digest);
+  assert.deepEqual(injectPrompts.mock.calls[1].arguments, [[{
+    id: PHONE_DIGEST_PROMPT_ID, position: 'in_chat', depth: 1, role: 'system', content: digest, should_scan: false,
+  }]]);
+  assert.equal(syncPhoneDigestToHost(state).digest, '');
+  assert.equal(uninjectPrompts.mock.callCount(), 4);
+});
+
+test('读取无聊天标签的世界书正文时追加本地新消息，缺少条目时用本地人设', async t => {
+  const base = createDefaultPhoneData();
+  const target = base.contacts[1];
+  const state = appendUserMessage(setContactWorldbookEnabled(base, target.id, false), target.id, '还在店里吗？', '20:15');
+  const contact = state.contacts[1];
+  const worldbook = mockWorldbook(t, [{
+    name: getContactWorldbookEntryName(contact), enabled: false, content: ' 手写资料 {{user}}。 ',
+  }]);
+  const getChatWorldbookName = t.mock.fn((_chat: string) => testWorldbookName);
+  mockWindow(t, { ...worldbook.apis, getChatWorldbookName });
+  const expectedChat = formatContactChatLog(contact.messages, contact.name, '暮川');
+  assert.deepEqual(await readContactWorldbookEntry(contact, '暮川'), {
+    source: 'worldbook', content: `手写资料 ｛｛user}}。\n\n<聊天>\n${expectedChat}\n</聊天>`,
+  });
+  assert.equal(worldbook.apis.getOrCreateChatWorldbook.mock.callCount(), 0);
+  assert.deepEqual(getChatWorldbookName.mock.calls[0].arguments, ['current']);
+  await deleteContactFromWorldbook(contact.id);
+  assert.deepEqual(await readContactWorldbookEntry(contact, '暮川'), {
+    source: 'local', content: formatContactWorldbookEntry(contact, '暮川'),
+  });
+});
+
+test('停用条目的联系人仍用手改世界书人设、手机提示词和最近 10 条主线剧情回复', async t => {
+  const base = createDefaultPhoneData();
+  const target = base.contacts[2];
+  const state = appendUserMessage(
+    updateContactProfile(base, target.id, { persona: '手机内的人设', worldbookEnabled: false }),
+    target.id, '你还有一会儿才打烊吗？', '20:17',
+  );
+  const contact = state.contacts[2];
+  assert.equal(contact.worldbookEnabled, false);
+  const edited = '<人设>\n世界书手改人设：说话轻快，最晚十点打烊。\n</人设>';
+  const worldbook = mockWorldbook(t, [{
+    name: getContactWorldbookEntryName(contact), enabled: false, content: `${edited}\n\n<聊天>\n过期聊天\n</聊天>`,
+  }]);
+  const story = mockStoryFloors(t);
+  const generateRaw = t.mock.fn((_input: { ordered_prompts: { role: string; content: string }[] }) => '快啦，收完就走。');
+  mockWindow(t, { TavernHelper: {
+    ...worldbook.apis, ...story, generateRaw,
+    getCharData: () => ({ extensions: { character_book: { entries: [
+      { keys: [contact.name], content: '活动范围在礼堂附近。' },
+    ] } } }),
+  } });
+  const params = { contact, statData: DEFAULT_STAT_DATA, apiConfig: DEFAULT_PHONE_API_CONFIG, playerName: '暮川' };
+  const customPhonePrompt = ' 用店长的口吻回一条短消息。 ';
+  assert.deepEqual(await requestPhoneAiReply({ ...params, customPhonePrompt }), { reply: '快啦，收完就走。', channel: 'host' });
+  const system = generateRaw.mock.calls[0].arguments[0].ordered_prompts[0];
+  assert.equal(system.role, 'system');
+  assert.ok(system.content.startsWith(customPhonePrompt.trim()));
+  const expectedChat = formatContactChatLog(contact.messages, contact.name, '暮川');
+  assert.ok(system.content.includes(`${edited}\n\n<聊天>\n${expectedChat}\n</聊天>`));
+  assert.doesNotMatch(system.content, /手机内的人设|过期聊天/);
+  assert.match(system.content, /<\/聊天>\n\n\[角色设定考据\]\n活动范围在礼堂附近。\n\n【当前角色卡主线聊天历史/);
+  const [, recent] = system.content.split('【当前角色卡主线聊天历史（最近 10 条）】\n');
+  assert.equal(recent, story.floors.slice(4).map(floor => `旁白：${floor.message}`).join('\n'));
+  assert.equal(worldbook.apis.getWorldbook.mock.callCount(), 1);
+
+  await requestPhoneAiReply({ ...params, contactEntryOverride: '<人设>临时人设</人设>\n<聊天>临时聊天</聊天>', recentStoryOverride: '' });
+  const overridden = generateRaw.mock.calls[1].arguments[0].ordered_prompts[0].content;
+  assert.ok(overridden.startsWith(DEFAULT_PHONE_SYSTEM_PROMPT));
+  assert.match(overridden, /<人设>临时人设<\/人设>/);
+  assert.match(overridden, /暂无近期剧情。$/);
+  assert.equal(worldbook.apis.getWorldbook.mock.callCount(), 1);
+  assert.equal(story.getChatMessages.mock.callCount(), 1);
 });

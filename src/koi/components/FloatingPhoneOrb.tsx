@@ -6,13 +6,14 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
 import {
   clampOrbPosition,
+  clampPanelRect,
   clearStoredOrbPosition,
+  computeCollapsedOrbPosition,
   computeExpandedPanelRect,
   DEFAULT_ORB_STORAGE_KEY,
   DRAG_THRESHOLD_PX,
@@ -27,7 +28,6 @@ import {
   writeStoredOrbPosition,
   type InitialOrbPosition,
   type OrbPosition,
-  type PanelRect,
   type ViewportSize,
 } from '../game/phoneStore';
 
@@ -51,6 +51,8 @@ export interface FloatingPhoneOrbProps {
   panelHeight?: number;
   /** 未读角标数 */
   badgeCount?: number;
+  /** 在手机屏幕覆盖柔和暖光 */
+  eyeCare?: boolean;
   /** 强制减弱动效（等价于挂载 st-reduce-motion 类） */
   reduceMotion?: boolean;
   /** 组件根节点附加类名（可传入 st-reduce-motion） */
@@ -65,8 +67,8 @@ export interface FloatingPhoneOrbProps {
 
 type MorphPhase = 'collapsed' | 'expanding' | 'expanded' | 'collapsing';
 
-const MORPH_EXPAND_MS = 340;
-const MORPH_COLLAPSE_MS = 300;
+const MORPH_EXPAND_MS = 350;
+const CONTENT_UNMOUNT_MS = 360;
 
 function readViewport(): ViewportSize {
   if (typeof window === 'undefined') return { width: 1280, height: 800 };
@@ -75,6 +77,16 @@ function readViewport(): ViewportSize {
     width: Math.round(vv?.width ?? window.innerWidth),
     height: Math.round(vv?.height ?? window.innerHeight),
   };
+}
+
+function getOrbSize(viewport: ViewportSize): number {
+  return viewport.width <= 600 || viewport.height <= 560 ? 48 : ORB_SIZE;
+}
+
+function getInitialPosition(viewport: ViewportSize, initial?: InitialOrbPosition): OrbPosition {
+  const size = getOrbSize(viewport);
+  const fallback = size === ORB_SIZE ? undefined : { right: 12, bottom: viewport.height <= 560 ? 148 : 196 };
+  return resolveInitialOrbPosition(viewport, initial ?? fallback, size);
 }
 
 function detectReducedMotion(propValue: boolean, el: HTMLElement | null): boolean {
@@ -98,7 +110,7 @@ function detectReducedMotion(propValue: boolean, el: HTMLElement | null): boolea
  * 独立可拖拽悬浮球 + 展开面板组件（React 18/19 通用）：
  * - 默认右下角 64×64px 圆形悬浮按钮，支持鼠标左键与移动端单指拖拽，移动 > 4px 判定为拖拽；
  * - 点击后从悬浮球当前坐标以平滑几何形变展开为 320×640px（圆角 42px）面板；
- * - 顶部 “—” 最小化按钮以反向动画收缩回悬浮球原位，支持 prefers-reduced-motion 与 .st-reduce-motion；
+ * - 桌面端可拖动顶栏，最小化时收回面板右下角，支持 prefers-reduced-motion 与 .st-reduce-motion；
  * - 支持 children 插槽注入自定义内容，默认提供清晰占位页面；
  * - 监听窗口 resize 自动重新钳制球与面板位置，拖拽位置支持 localStorage 持久化。
  */
@@ -112,85 +124,63 @@ export default function FloatingPhoneOrb({
   panelWidth = PANEL_WIDTH,
   panelHeight = PANEL_HEIGHT,
   badgeCount = 0,
+  eyeCare = false,
   reduceMotion = false,
   className = '',
   ariaLabel = '打开悬浮小手机',
   onResetHandler,
   onMinimizeHandler,
 }: FloatingPhoneOrbProps) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const [viewport, setViewport] = useState<ViewportSize>(() => readViewport());
-  const [orbPos, setOrbPos] = useState<OrbPosition>(() => {
-    const vp = readViewport();
-    const sheet = vp.width <= 600 || vp.height <= 560;
-    const sz = sheet ? 48 : ORB_SIZE;
+  const frameRef = useRef<HTMLDivElement>(null);
+  const orbRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const minimizeRef = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  const suppressOrbClick = useRef(false);
+  const [viewport, setViewport] = useState(readViewport);
+  const [orbPos, setOrbPos] = useState(() => {
     const stored = storageKey ? readStoredOrbPosition(storageKey) : null;
-    if (stored) return clampOrbPosition(stored, vp, sz);
-    const fallbackInit = sheet && !initialPosition ? { right: 12, bottom: vp.height <= 560 ? 148 : 196 } : initialPosition;
-    return resolveInitialOrbPosition(vp, fallbackInit, sz);
+    return stored ? clampOrbPosition(stored, viewport, getOrbSize(viewport)) : getInitialPosition(viewport, initialPosition);
   });
-
-  const isControlled = controlledExpanded !== undefined;
+  const [panelPos, setPanelPos] = useState<OrbPosition | null>(null);
   const [internalExpanded, setInternalExpanded] = useState(defaultExpanded);
-  const isExpanded = isControlled ? controlledExpanded : internalExpanded;
-
+  const isExpanded = controlledExpanded ?? internalExpanded;
   const [phase, setPhase] = useState<MorphPhase>(isExpanded ? 'expanded' : 'collapsed');
-  const [morphToPanel, setMorphToPanel] = useState<boolean>(isExpanded);
   const [dragging, setDragging] = useState(false);
   const [clockText, setClockText] = useState(() => formatNowTime());
-
-  const orbPosRef = useRef(orbPos);
-  orbPosRef.current = orbPos;
-  const phaseRef = useRef(phase);
-  phaseRef.current = phase;
-  const timerRef = useRef<number | null>(null);
-  const raf1Ref = useRef<number | null>(null);
-  const raf2Ref = useRef<number | null>(null);
-
   const dragRef = useRef<{
+    target: 'orb' | 'panel';
     pointerId: number;
-    startClientX: number;
-    startClientY: number;
-    startOrbX: number;
-    startOrbY: number;
-    moved: boolean;
+    startX: number;
+    startY: number;
+    origin: OrbPosition;
+    position?: OrbPosition;
   } | null>(null);
 
-  const clearScheduled = useCallback(() => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    if (raf1Ref.current !== null) {
-      window.cancelAnimationFrame(raf1Ref.current);
-      raf1Ref.current = null;
-    }
-    if (raf2Ref.current !== null) {
-      window.cancelAnimationFrame(raf2Ref.current);
-      raf2Ref.current = null;
-    }
-  }, []);
+  const activeOrbSize = getOrbSize(viewport);
+  const isSheetMode = activeOrbSize !== ORB_SIZE;
+  const panelOpen = phase === 'expanding' || phase === 'expanded';
+  const anchoredRect = computeExpandedPanelRect(orbPos, viewport, {
+    width: panelWidth,
+    height: panelHeight,
+    orbSize: activeOrbSize,
+  });
+  const panelRect = panelPos
+    ? clampPanelRect({ ...anchoredRect, left: panelPos.x, top: panelPos.y }, viewport)
+    : anchoredRect;
 
-  useEffect(() => clearScheduled, [clearScheduled]);
-
-  // 顶部状态栏实时时钟（每 5 秒同步一次，展开时立即刷新）
   useEffect(() => {
-    if (!isExpanded) return;
+    if (!panelOpen) return;
     setClockText(formatNowTime());
     const id = window.setInterval(() => setClockText(formatNowTime()), 5_000);
     return () => window.clearInterval(id);
-  }, [isExpanded]);
+  }, [panelOpen]);
 
-  const isSheetMode = viewport.width <= 600 || viewport.height <= 560;
-  const activeOrbSize = isSheetMode ? 48 : ORB_SIZE;
-
-  // 监听视口尺寸变化，实时钳制悬浮球位置（面板矩形同步派生）
   useEffect(() => {
     const syncViewport = () => {
       const next = readViewport();
-      const sz = next.width <= 600 || next.height <= 560 ? 48 : ORB_SIZE;
       setViewport(next);
-      setOrbPos(prev => clampOrbPosition(prev, next, sz));
+      setOrbPos(prev => clampOrbPosition(prev, next, getOrbSize(next)));
     };
     window.addEventListener('resize', syncViewport);
     window.visualViewport?.addEventListener('resize', syncViewport);
@@ -202,245 +192,193 @@ export default function FloatingPhoneOrb({
 
   const resetPosition = useCallback(() => {
     if (storageKey) clearStoredOrbPosition(storageKey);
-    const vp = readViewport();
-    const sz = vp.width <= 600 || vp.height <= 560 ? 48 : ORB_SIZE;
-    setViewport(vp);
-    setOrbPos(resolveInitialOrbPosition(vp, initialPosition, sz));
+    const next = readViewport();
+    setViewport(next);
+    setPanelPos(null);
+    setOrbPos(getInitialPosition(next, initialPosition));
   }, [initialPosition, storageKey]);
 
   useEffect(() => {
     onResetHandler?.(resetPosition);
   }, [onResetHandler, resetPosition]);
 
-  const setExpandedState = useCallback(
-    (next: boolean) => {
-      if (!isControlled) setInternalExpanded(next);
-      onExpandedChange?.(next);
-    },
-    [isControlled, onExpandedChange],
-  );
+  const setExpandedState = useCallback((next: boolean) => {
+    if (controlledExpanded === undefined) setInternalExpanded(next);
+    onExpandedChange?.(next);
+  }, [controlledExpanded, onExpandedChange]);
 
-  const runExpand = useCallback(() => {
-    clearScheduled();
-    const skipMotion = detectReducedMotion(reduceMotion, rootRef.current);
-    if (skipMotion) {
-      setPhase('expanded');
-      setMorphToPanel(true);
-      return;
-    }
-    setPhase('expanding');
-    setMorphToPanel(false);
-    raf1Ref.current = window.requestAnimationFrame(() => {
-      raf2Ref.current = window.requestAnimationFrame(() => {
-        setMorphToPanel(true);
-        timerRef.current = window.setTimeout(() => {
-          setPhase('expanded');
-          timerRef.current = null;
-        }, MORPH_EXPAND_MS);
-      });
-    });
-  }, [clearScheduled, reduceMotion]);
-
-  const runCollapse = useCallback(() => {
-    clearScheduled();
-    const skipMotion = detectReducedMotion(reduceMotion, rootRef.current);
-    if (skipMotion) {
-      setPhase('collapsed');
-      setMorphToPanel(false);
-      return;
-    }
-    setPhase('collapsing');
-    setMorphToPanel(true);
-    raf1Ref.current = window.requestAnimationFrame(() => {
-      raf2Ref.current = window.requestAnimationFrame(() => {
-        setMorphToPanel(false);
-        timerRef.current = window.setTimeout(() => {
-          setPhase('collapsed');
-          timerRef.current = null;
-        }, MORPH_COLLAPSE_MS);
-      });
-    });
-  }, [clearScheduled, reduceMotion]);
-
-  // 同步外部受控 expanded 或内部状态变化到动画状态机
   useLayoutEffect(() => {
-    const current = phaseRef.current;
-    if (isExpanded && (current === 'collapsed' || current === 'collapsing')) {
-      runExpand();
-    } else if (!isExpanded && (current === 'expanded' || current === 'expanding')) {
-      runCollapse();
-    }
-  }, [isExpanded, runCollapse, runExpand]);
+    if (isExpanded === panelOpen) return;
 
-  const openPanel = useCallback(() => {
-    if (phaseRef.current === 'expanded' || phaseRef.current === 'expanding') return;
-    setExpandedState(true);
-  }, [setExpandedState]);
+    const previousLayer = isExpanded ? orbRef.current : panelRef.current;
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && previousLayer?.contains(focused)) {
+      focused.blur();
+      restoreFocus.current = true;
+    }
+
+    dragRef.current = null;
+    setDragging(false);
+    if (!isExpanded && !isSheetMode) {
+      // Keep the panel's last desktop position for reopening and save its lower-right orb anchor.
+      const next = computeCollapsedOrbPosition(panelRect, viewport, activeOrbSize);
+      setPanelPos({ x: panelRect.left, y: panelRect.top });
+      setOrbPos(next);
+      if (storageKey) writeStoredOrbPosition(storageKey, next);
+    }
+
+    const skipMotion = detectReducedMotion(reduceMotion, frameRef.current);
+    if (isExpanded) setPhase(skipMotion ? 'expanded' : 'expanding');
+    else setPhase(skipMotion ? 'collapsed' : 'collapsing');
+  }, [activeOrbSize, isExpanded, isSheetMode, panelOpen, panelRect, reduceMotion, storageKey, viewport]);
+
+  useLayoutEffect(() => {
+    if (!restoreFocus.current) return;
+    restoreFocus.current = false;
+    (panelOpen ? minimizeRef.current : orbRef.current)?.focus({ preventScroll: true });
+  }, [panelOpen]);
+
+  useEffect(() => {
+    if (phase !== 'expanding' && phase !== 'collapsing') return;
+    const done = () => setPhase(phase === 'expanding' ? 'expanded' : 'collapsed');
+    if (detectReducedMotion(reduceMotion, frameRef.current)) {
+      done();
+      return;
+    }
+    const timer = window.setTimeout(done, phase === 'expanding' ? MORPH_EXPAND_MS : CONTENT_UNMOUNT_MS);
+    return () => window.clearTimeout(timer);
+  }, [phase, reduceMotion]);
 
   const minimizePanel = useCallback(() => {
-    if (phaseRef.current === 'collapsed' || phaseRef.current === 'collapsing') return;
-    setExpandedState(false);
-  }, [setExpandedState]);
+    if (isExpanded) setExpandedState(false);
+  }, [isExpanded, setExpandedState]);
 
   useEffect(() => {
     onMinimizeHandler?.(minimizePanel);
   }, [minimizePanel, onMinimizeHandler]);
 
-  // Escape 快捷最小化
   useEffect(() => {
-    if (phase === 'collapsed') return;
+    if (!panelOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !rootRef.current?.closest('[inert]')) {
+      if (event.key === 'Escape' && !frameRef.current?.closest('[inert]')) {
         event.stopPropagation();
         minimizePanel();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [minimizePanel, phase]);
+  }, [minimizePanel, panelOpen]);
 
-  // 统一 Pointer Events 拖拽（桌面鼠标左键 + 移动端单指触摸）
-  const handleOrbPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+  const handlePointerDown = (event: ReactPointerEvent<HTMLElement>, target: 'orb' | 'panel') => {
     event.stopPropagation();
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    if (dragRef.current !== null) return;
+    if ((event.pointerType === 'mouse' && event.button !== 0) || dragRef.current) return;
+    if (target === 'panel' && (isSheetMode || phase !== 'expanded')) return;
+    if (target === 'orb') suppressOrbClick.current = false;
 
     dragRef.current = {
+      target,
       pointerId: event.pointerId,
-      startClientX: event.clientX,
-      startClientY: event.clientY,
-      startOrbX: orbPosRef.current.x,
-      startOrbY: orbPosRef.current.y,
-      moved: false,
+      startX: event.clientX,
+      startY: event.clientY,
+      origin: target === 'orb' ? orbPos : { x: panelRect.left, y: panelRect.top },
     };
     try {
-      event.currentTarget.setPointerCapture(event.pointerId);
+      event.currentTarget.setPointerCapture?.(event.pointerId);
     } catch {
-      // 某些合成事件环境不支持 capture，安全忽略
+      // Synthetic pointer events may have no active pointer to capture.
     }
   };
 
-  const handleOrbPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+  const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     const session = dragRef.current;
     if (!session || session.pointerId !== event.pointerId) return;
     event.stopPropagation();
 
-    const dx = event.clientX - session.startClientX;
-    const dy = event.clientY - session.startClientY;
-    if (!session.moved) {
-      if (!isDragMoved(dx, dy, DRAG_THRESHOLD_PX)) return;
-      session.moved = true;
-      setDragging(true);
+    const dx = event.clientX - session.startX;
+    const dy = event.clientY - session.startY;
+    if (!session.position && !isDragMoved(dx, dy, DRAG_THRESHOLD_PX)) return;
+    const next = { x: session.origin.x + dx, y: session.origin.y + dy };
+    setDragging(true);
+    if (session.target === 'panel') {
+      if (isSheetMode) return;
+      const rect = clampPanelRect({ ...panelRect, left: next.x, top: next.y }, viewport);
+      session.position = { x: rect.left, y: rect.top };
+      setPanelPos(session.position);
+    } else {
+      suppressOrbClick.current = true;
+      session.position = clampOrbPosition(next, viewport, activeOrbSize);
+      setPanelPos(null);
+      setOrbPos(session.position);
     }
-
-    const next = clampOrbPosition(
-      { x: session.startOrbX + dx, y: session.startOrbY + dy },
-      readViewport(),
-      activeOrbSize,
-    );
-    orbPosRef.current = next;
-    setOrbPos(next);
   };
 
-  const finishDrag = (event: ReactPointerEvent<HTMLButtonElement>, cancelled: boolean) => {
+  const finishDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const session = dragRef.current;
     if (!session || session.pointerId !== event.pointerId) return;
     event.stopPropagation();
     dragRef.current = null;
-    try {
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-        event.currentTarget.releasePointerCapture(event.pointerId);
-      }
-    } catch {
-      // ignore
-    }
-
-    const didMove = session.moved;
     setDragging(false);
 
-    if (didMove) {
-      if (storageKey) writeStoredOrbPosition(storageKey, orbPosRef.current);
-      return;
+    if (!session.position) return;
+    if (session.target === 'panel') {
+      if (isSheetMode) return;
+      const rect = clampPanelRect({ ...panelRect, left: session.position.x, top: session.position.y }, viewport);
+      const next = computeCollapsedOrbPosition(rect, viewport, activeOrbSize);
+      setPanelPos({ x: rect.left, y: rect.top });
+      setOrbPos(next);
+      if (storageKey) writeStoredOrbPosition(storageKey, next);
+    } else {
+      const next = clampOrbPosition(session.position, viewport, activeOrbSize);
+      setOrbPos(next);
+      if (storageKey) writeStoredOrbPosition(storageKey, next);
     }
-    if (!cancelled) openPanel();
   };
 
-  const handleOrbKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      openPanel();
-    }
+  const frameStyle: CSSProperties | undefined = isSheetMode ? undefined : {
+    left: panelOpen ? panelRect.left : orbPos.x,
+    top: panelOpen ? panelRect.top : orbPos.y,
+    width: panelOpen ? panelRect.width : activeOrbSize,
+    height: panelOpen ? panelRect.height : activeOrbSize,
+    borderRadius: panelOpen ? PANEL_RADIUS : activeOrbSize / 2,
   };
-
-  const panelRect: PanelRect = isSheetMode
-    ? { left: 0, top: 0, width: viewport.width, height: viewport.height }
-    : computeExpandedPanelRect(orbPos, viewport, {
-        width: panelWidth,
-        height: panelHeight,
-        orbSize: activeOrbSize,
-      });
-
-  const shellStyle: CSSProperties = isSheetMode
-    ? {
-        left: '0px',
-        top: '0px',
-        width: '100%',
-        height: '100%',
-        borderRadius: '0px',
-      }
-    : morphToPanel
-      ? {
-          left: `${panelRect.left}px`,
-          top: `${panelRect.top}px`,
-          width: `${panelRect.width}px`,
-          height: `${panelRect.height}px`,
-          borderRadius: `${PANEL_RADIUS}px`,
-        }
-      : {
-          left: `${orbPos.x}px`,
-          top: `${orbPos.y}px`,
-          width: `${activeOrbSize}px`,
-          height: `${activeOrbSize}px`,
-          borderRadius: `${activeOrbSize / 2}px`,
-        };
-
-  const orbStyle: CSSProperties = {
-    left: `${orbPos.x}px`,
-    top: `${orbPos.y}px`,
-    width: `${activeOrbSize}px`,
-    height: `${activeOrbSize}px`,
-  };
-
+  const orbStyle: CSSProperties | undefined = isSheetMode
+    ? { left: orbPos.x, top: orbPos.y, width: activeOrbSize, height: activeOrbSize }
+    : undefined;
   const rootClasses = [
     'koi-phone-root',
-    isSheetMode ? 'is-sheet-mode' : '',
-    reduceMotion ? 'st-reduce-motion' : '',
+    isSheetMode && 'is-sheet-mode',
+    reduceMotion && 'st-reduce-motion',
     className,
-  ]
-    .filter(Boolean)
-    .join(' ');
+  ].filter(Boolean).join(' ');
+  const frameClasses = [
+    'koi-phone-frame',
+    panelOpen && 'is-expanded',
+    dragging && 'is-dragging',
+    eyeCare && 'is-eye-care',
+  ].filter(Boolean).join(' ');
 
   return (
-    <div
-      ref={rootRef}
-      className={rootClasses}
-      data-phone-phase={phase}
-      onClick={event => event.stopPropagation()}
-    >
-      {phase === 'collapsed' ? (
+    <div className={rootClasses} onClick={event => event.stopPropagation()}>
+      <div ref={frameRef} className={frameClasses} style={frameStyle} data-phone-phase={phase}>
         <button
+          ref={orbRef}
           type="button"
-          className={`koi-phone-orb ${dragging ? 'is-dragging' : ''}`}
+          className="koi-phone-orb"
           style={orbStyle}
           aria-label={ariaLabel}
-          aria-expanded={false}
+          aria-expanded={panelOpen}
+          aria-hidden={panelOpen}
+          tabIndex={panelOpen ? -1 : undefined}
           data-testid="floating-phone-orb"
           data-tutorial-target="phone-orb"
-          onPointerDown={handleOrbPointerDown}
-          onPointerMove={handleOrbPointerMove}
-          onPointerUp={event => finishDrag(event, false)}
-          onPointerCancel={event => finishDrag(event, true)}
-          onKeyDown={handleOrbKeyDown}
+          onPointerDown={event => handlePointerDown(event, 'orb')}
+          onPointerMove={handlePointerMove}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
+          onLostPointerCapture={finishDrag}
+          onClick={event => {
+            if (!isExpanded && (event.detail === 0 || !suppressOrbClick.current)) setExpandedState(true);
+          }}
         >
           <span className="koi-phone-orb__ring" aria-hidden />
           <span className="koi-phone-orb__core" aria-hidden>
@@ -457,16 +395,24 @@ export default function FloatingPhoneOrb({
             </span>
           )}
         </button>
-      ) : (
         <section
-          className={`koi-phone-shell is-${phase} ${morphToPanel ? 'is-open-geo' : 'is-orb-geo'}`}
-          style={shellStyle}
+          ref={panelRef}
+          className="koi-phone-panel"
           role="dialog"
           aria-label="悬浮手机面板"
+          aria-hidden={!panelOpen}
+          inert={!panelOpen}
           data-testid="floating-phone-panel"
         >
-          <div className={`koi-phone-shell__inner ${morphToPanel && phase !== 'collapsing' ? 'is-visible' : ''}`}>
-            <header className="koi-phone-bar">
+          <div className="koi-phone-panel__inner">
+            <header
+              className="koi-phone-bar"
+              onPointerDown={event => handlePointerDown(event, 'panel')}
+              onPointerMove={handlePointerMove}
+              onPointerUp={finishDrag}
+              onPointerCancel={finishDrag}
+              onLostPointerCapture={finishDrag}
+            >
               <span className="koi-phone-bar__time">{clockText}</span>
               <span className="koi-phone-bar__island" aria-hidden>
                 <span className="koi-phone-bar__cam" />
@@ -478,12 +424,17 @@ export default function FloatingPhoneOrb({
                   <i />
                 </span>
                 <button
+                  ref={minimizeRef}
                   type="button"
                   className="koi-phone-bar__min"
                   aria-label="最小化悬浮手机"
                   title="最小化"
                   data-testid="floating-phone-minimize"
-                  onClick={minimizePanel}
+                  onPointerDown={event => event.stopPropagation()}
+                  onClick={event => {
+                    event.stopPropagation();
+                    minimizePanel();
+                  }}
                 >
                   —
                 </button>
@@ -491,7 +442,7 @@ export default function FloatingPhoneOrb({
             </header>
 
             <div className="koi-phone-content">
-              {children != null ? (
+              {phase !== 'collapsed' && (children != null ? (
                 <PhoneClockContext value={clockText}>{children}</PhoneClockContext>
               ) : (
                 <div className="koi-phone-placeholder">
@@ -499,11 +450,11 @@ export default function FloatingPhoneOrb({
                   <h3>自定义内容插槽</h3>
                   <p>当前未传入自定义内容。你可以通过 <code>children</code> 传入任意 React 组件或手机应用界面。</p>
                 </div>
-              )}
+              ))}
             </div>
           </div>
         </section>
-      )}
+      </div>
     </div>
   );
 }

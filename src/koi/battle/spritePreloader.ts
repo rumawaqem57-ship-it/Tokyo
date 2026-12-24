@@ -4,6 +4,8 @@ import { CARD_ART_URLS, heroCardArtUrls } from './cardAssets';
 import { ENEMY_ASSETS } from './enemyAssets';
 import { LOCATION_IMAGES } from '../playback/locationImages';
 import { TITLE_BG } from '../titleAssets';
+import { LAYERED_RIGS, layeredRigFor, rigPartUrl, type LayeredRigId } from '../components/live2dRigs';
+import { isLiteMode } from '../liteMode';
 
 export const SPRITE_MIRRORS = ['https://cdn.jsdelivr.net/', 'https://fastly.jsdelivr.net/', 'https://testingcf.jsdelivr.net/'];
 const MIRROR_DELAYS = [0, 1200, 2600];
@@ -14,34 +16,48 @@ const inflightCache = new Map<string, Promise<HTMLImageElement>>();
 let backgroundScheduled = false;
 let initialWarmScheduled = false;
 
-function spriteKey(url: string): string {
-  const origin = SPRITE_MIRRORS.find(mirror => url.startsWith(mirror));
-  return origin ? url.slice(origin.length) : url;
+function mirrorOrigin(url: string) {
+  return SPRITE_MIRRORS.find(mirror => url.startsWith(mirror));
 }
 
-export function getCachedSprite(url: string): HTMLImageElement | null {
-  const img = decodedCache.get(spriteKey(url));
+export function spriteCacheKey(url: string, useCors: boolean): string {
+  const origin = mirrorOrigin(url);
+  return (useCors ? 'cors:' : 'plain:') + (origin ? 'jsdelivr:' + url.slice(origin.length) : url);
+}
+
+function decodedSprite(url: string, useCors: boolean) {
+  const img = decodedCache.get(spriteCacheKey(url, useCors));
   return img?.complete && img.naturalWidth > 0 ? img : null;
 }
 
+export function getCachedSprite(url: string, options?: { cors?: boolean }): HTMLImageElement | null {
+  const useCors = options?.cors ?? Boolean(mirrorOrigin(url));
+  return decodedSprite(url, useCors) ?? (useCors ? null : decodedSprite(url, true));
+}
+
 export function getPreferredSpriteUrl(url: string): string {
-  const cached = getCachedSprite(url);
+  const cached = decodedSprite(url, true) ?? decodedSprite(url, false);
   if (cached?.currentSrc || cached?.src) return cached.currentSrc || cached.src;
-  const origin = SPRITE_MIRRORS.find(mirror => url.startsWith(mirror));
+  const origin = mirrorOrigin(url);
   return origin ? preferredOrigin + url.slice(origin.length) : url;
 }
 
 export function loadSpriteImage(url: string, options?: { cors?: boolean }): Promise<HTMLImageElement> {
-  const cached = getCachedSprite(url);
+  const origin = mirrorOrigin(url);
+  const useCors = options?.cors ?? Boolean(origin);
+  const cached = getCachedSprite(url, { cors: useCors });
   if (cached) return Promise.resolve(cached);
 
-  const key = spriteKey(url);
+  const key = spriteCacheKey(url, useCors);
   const inflight = inflightCache.get(key);
   if (inflight) return inflight;
+  if (!useCors) {
+    const corsRequest = inflightCache.get(spriteCacheKey(url, true));
+    if (corsRequest) return corsRequest.catch(() => loadSpriteImage(url, { cors: false }));
+  }
 
-  const isJsDelivr = SPRITE_MIRRORS.some(origin => url.startsWith(origin));
-  const useCors = options?.cors ?? isJsDelivr;
-  const origins = isJsDelivr
+  const assetPath = origin ? url.slice(origin.length) : url;
+  const origins = origin
     ? [preferredOrigin, ...SPRITE_MIRRORS.filter(origin => origin !== preferredOrigin)]
     : [null];
   const request = new Promise<HTMLImageElement>((resolve, reject) => {
@@ -82,7 +98,7 @@ export function loadSpriteImage(url: string, options?: { cors?: boolean }): Prom
       img.onerror = () => {
         if (++failures === origins.length && !winner && !settled) finish();
       };
-      img.src = origin ? origin + key : url;
+      img.src = origin ? origin + assetPath : url;
     };
 
     timers.push(window.setTimeout(() => finish(), 9000));
@@ -112,6 +128,16 @@ export function warmBattleSprites(activeParty: readonly HeroId[], activeEnemyId?
     void loadSpriteImage(url).catch(() => {});
   }
 
+  if (!isLiteMode()) {
+    for (const id of activeParty) {
+      const rigId = layeredRigFor(HEROINES[id].slug, 'back');
+      if (!rigId) continue;
+      for (const part of LAYERED_RIGS[rigId].parts) {
+        void loadSpriteImage(rigPartUrl(rigId, part), { cors: true }).catch(() => {});
+      }
+    }
+  }
+
   if (backgroundScheduled) return;
   backgroundScheduled = true;
   const warmAll = () => {
@@ -119,7 +145,7 @@ export function warmBattleSprites(activeParty: readonly HeroId[], activeEnemyId?
     const warmNext = async () => {
       let url: string | undefined;
       while ((url = urls.shift()) !== undefined) {
-        if (getCachedSprite(url) || inflightCache.has(spriteKey(url))) continue;
+        if (getCachedSprite(url) || inflightCache.has(spriteCacheKey(url, Boolean(mirrorOrigin(url))))) continue;
         await loadSpriteImage(url).catch(() => {});
       }
     };
@@ -141,25 +167,25 @@ export function warmInitialAssets(extraUrls: readonly string[] = []): void {
   initialWarmScheduled = true;
 
   const firstScene = LOCATION_IMAGES['暮川事务所/一楼事务所'];
-  const priorityUrls = [
-    TITLE_BG,
-    firstScene?.day,
-    firstScene?.night,
+  for (const url of [TITLE_BG, firstScene?.day, firstScene?.night]) {
+    if (url) void loadSpriteImage(url, { cors: false }).catch(() => {});
+  }
+  for (const url of [
     HEROINES.林栖.portrait,
     portraitFor(HEROINES.林栖, '害怕'),
     portraitFor(HEROINES.林栖, '惊讶'),
     HEROINES.谢霜序.portrait,
     portraitFor(HEROINES.谢霜序, '伤心'),
-  ].filter((u): u is string => Boolean(u));
-
-  for (const url of priorityUrls) {
-    void loadSpriteImage(url, { cors: false }).catch(() => {});
+  ]) {
+    void loadSpriteImage(url).catch(() => {});
   }
 
-  const secondaryUrls = [
+  const secondaryPortraits = [
     HEROINES.温绫.portrait,
     HEROINES.姜眠.portrait,
     HEROINES.江晚照.portrait,
+  ];
+  const secondaryScenesAndAvatars = [
     ...Object.values(HEROINES).map(h => h.avatar),
     LOCATION_IMAGES['商店街/街道']?.day,
     LOCATION_IMAGES['商店街/城西旧花店']?.day,
@@ -168,12 +194,23 @@ export function warmInitialAssets(extraUrls: readonly string[] = []): void {
   ].filter((u): u is string => Boolean(u));
 
   const warmSecondary = () => {
-    const queue = [...secondaryUrls];
+    const firstRigs: readonly LayeredRigId[] = ['linqi-front', 'xieshuangxu-front'];
+    const otherRigs = Object.values(HEROINES).flatMap(hero => {
+      const rigId = layeredRigFor(hero.slug, 'front');
+      return rigId && !firstRigs.includes(rigId) ? [rigId] : [];
+    });
+    const layerUrls = (isLiteMode() ? [] : [...firstRigs, ...otherRigs]).flatMap(rigId =>
+      LAYERED_RIGS[rigId].parts.map(part => ({ url: rigPartUrl(rigId, part), cors: true })),
+    );
+    const queue = [
+      ...layerUrls,
+      ...secondaryPortraits.map(url => ({ url, cors: undefined })),
+      ...secondaryScenesAndAvatars.map(url => ({ url, cors: false })),
+    ];
     const worker = async () => {
-      let next: string | undefined;
+      let next: (typeof queue)[number] | undefined;
       while ((next = queue.shift()) !== undefined) {
-        if (getCachedSprite(next)) continue;
-        await loadSpriteImage(next, { cors: false }).catch(() => {});
+        await loadSpriteImage(next.url, { cors: next.cors }).catch(() => {});
       }
     };
     for (let i = 0; i < 2; i += 1) void worker();

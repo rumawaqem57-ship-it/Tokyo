@@ -1,0 +1,82 @@
+{
+  "id": "jiangwanzhao-front",
+  "mode": "vn-front",
+  "canvas": [
+    832,
+    1216
+  ],
+  "parts": [
+    {
+      "id": "back_hair",
+      "file": "back_hair.webp",
+      "zIndex": 0,
+      "group": "hair",
+      "bounds": [
+        61,
+        249,
+        771,
+        898
+      ],
+      "pivot": [
+        0.65,
+        0.28
+      ],
+      "meshCols": 14,
+      "meshRows": 18
+    },
+    {
+      "id": "body",
+      "file": "body.webp",
+      "zIndex": 1,
+      "group": "body",
+      "bounds": [
+        6,
+        18,
+        700,
+        1198
+      ],
+      "pivot": [
+        0.5,
+        0.96
+      ],
+      "meshCols": 16,
+      "meshRows": 26
+    },
+    {
+      "id": "eyes_closed",
+      "file": "eyes_closed.webp",
+      "zIndex": 2,
+      "group": "blink",
+      "bounds": [
+        276,
+        204,
+        226,
+        108
+      ],
+      "pivot": [
+        0.47,
+        0.21
+      ],
+      "meshCols": 6,
+      "meshRows": 4
+    },
+    {
+      "id": "mouth_open",
+      "file": "mouth_open.webp",
+      "zIndex": 3,
+      "group": "mouth",
+      "bounds": [
+        354,
+        318,
+        90,
+        62
+      ],
+      "pivot": [
+        0.48,
+        0.28
+      ],
+      "meshCols": 4,
+      "meshRows": 4
+    }
+  ]
+}

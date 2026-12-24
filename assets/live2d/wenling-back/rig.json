@@ -1,0 +1,82 @@
+{
+  "id": "wenling-back",
+  "mode": "battle-back",
+  "canvas": [
+    1024,
+    1024
+  ],
+  "parts": [
+    {
+      "id": "hairpin_web",
+      "file": "hairpin_web.webp",
+      "zIndex": 0,
+      "group": "accessory",
+      "bounds": [
+        270,
+        20,
+        170,
+        303
+      ],
+      "pivot": [
+        0.42,
+        0.16
+      ],
+      "meshCols": 6,
+      "meshRows": 6
+    },
+    {
+      "id": "body",
+      "file": "body.webp",
+      "zIndex": 1,
+      "group": "body",
+      "bounds": [
+        0,
+        21,
+        1024,
+        1003
+      ],
+      "pivot": [
+        0.54,
+        0.96
+      ],
+      "meshCols": 14,
+      "meshRows": 22
+    },
+    {
+      "id": "eye_closed",
+      "file": "eye_closed.webp",
+      "zIndex": 2,
+      "group": "blink",
+      "bounds": [
+        551,
+        175,
+        107,
+        101
+      ],
+      "pivot": [
+        0.59,
+        0.22
+      ],
+      "meshCols": 4,
+      "meshRows": 4
+    },
+    {
+      "id": "hair_flow",
+      "file": "hair_flow.webp",
+      "zIndex": 3,
+      "group": "hair",
+      "bounds": [
+        85,
+        26,
+        466,
+        730
+      ],
+      "pivot": [
+        0.45,
+        0.24
+      ],
+      "meshCols": 16,
+      "meshRows": 16
+    }
+  ]
+}

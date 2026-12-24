@@ -1,0 +1,100 @@
+{
+  "id": "jiangwanzhao-back",
+  "mode": "battle-back",
+  "canvas": [
+    1024,
+    1024
+  ],
+  "parts": [
+    {
+      "id": "hair_flow",
+      "file": "hair_flow.webp",
+      "zIndex": 0,
+      "group": "hair",
+      "bounds": [
+        0,
+        198,
+        400,
+        512
+      ],
+      "pivot": [
+        0.44,
+        0.24
+      ],
+      "meshCols": 16,
+      "meshRows": 16
+    },
+    {
+      "id": "body",
+      "file": "body.webp",
+      "zIndex": 1,
+      "group": "body",
+      "bounds": [
+        0,
+        11,
+        1024,
+        1013
+      ],
+      "pivot": [
+        0.56,
+        0.96
+      ],
+      "meshCols": 14,
+      "meshRows": 22
+    },
+    {
+      "id": "eye_closed",
+      "file": "eye_closed.webp",
+      "zIndex": 2,
+      "group": "blink",
+      "bounds": [
+        567,
+        167,
+        96,
+        79
+      ],
+      "pivot": [
+        0.61,
+        0.2
+      ],
+      "meshCols": 4,
+      "meshRows": 4
+    },
+    {
+      "id": "hairpin_tassel",
+      "file": "hairpin_tassel.webp",
+      "zIndex": 3,
+      "group": "accessory",
+      "bounds": [
+        311,
+        79,
+        209,
+        214
+      ],
+      "pivot": [
+        0.46,
+        0.14
+      ],
+      "meshCols": 6,
+      "meshRows": 6
+    },
+    {
+      "id": "weapon_blade",
+      "file": "weapon_blade.webp",
+      "zIndex": 4,
+      "group": "weapon",
+      "bounds": [
+        47,
+        537,
+        977,
+        487
+      ],
+      "pivot": [
+        0.8,
+        0.66
+      ],
+      "meshCols": 12,
+      "meshRows": 10
+    }
+  ]
+}

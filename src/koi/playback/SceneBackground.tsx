@@ -26,7 +26,7 @@ export default function SceneBackground({ location, playerName, deferPreload }: 
 
   const [active, setActive] = useState<{ src: string; key: string } | null>(() => {
     if (!targetUrl) return null;
-    const cached = getCachedSprite(targetUrl);
+    const cached = getCachedSprite(targetUrl, { cors: false });
     return cached ? { src: cached.currentSrc || cached.src, key: `${location?.path ?? 'default'}-${phase}` } : null;
   });
   const [prevSrc, setPrevSrc] = useState<string | null>(null);
@@ -40,7 +40,7 @@ export default function SceneBackground({ location, playerName, deferPreload }: 
       return;
     }
 
-    const cached = getCachedSprite(targetUrl);
+    const cached = getCachedSprite(targetUrl, { cors: false });
     if (cached) {
       const resolved = cached.currentSrc || cached.src;
       setShowHint(false);
@@ -85,7 +85,7 @@ export default function SceneBackground({ location, playerName, deferPreload }: 
   useEffect(() => {
     if (deferPreload) return;
     const sibling = phase === '夜' ? images.day : images.night;
-    if (sibling && !getCachedSprite(sibling)) {
+    if (sibling && !getCachedSprite(sibling, { cors: false })) {
       void loadSpriteImage(sibling, { cors: false }).catch(() => {});
     }
   }, [images.day, images.night, phase, deferPreload]);

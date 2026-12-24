@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { portraitFor, type CharacterMeta, type HeroId } from './characters';
+import { canonicalHero, portraitFor, resolveExpressionKey, type CharacterMeta, type HeroId } from './characters';
 import { getCachedSprite, loadSpriteImage, warmInitialAssets } from '../battle/spritePreloader';
 import type { HeroineState } from '../game/mvuState';
 import { COMBAT_RULES as RULES } from '../battle/combat-engine.generated.mjs';
-import Live2DSprite from '../components/Live2DSprite';
+import Live2DSprite, { type Live2DSpriteProps } from '../components/Live2DSprite';
+import LayeredLive2DSprite from '../components/LayeredLive2DSprite';
+import { layeredRigFor } from '../components/live2dRigs';
 
 export interface CastMember {
   meta: CharacterMeta;
@@ -14,6 +16,7 @@ export interface CastMember {
 
 interface Props {
   cast: CastMember[];
+  speakingName?: string;
   battleParty?: Readonly<Partial<Record<HeroId, HeroineState>>>;
 }
 
@@ -23,26 +26,32 @@ export function Portrait({
   trueForm = false,
   active = true,
   live2d = false,
+  speaking = false,
 }: {
   meta: CharacterMeta;
   emotion?: string;
   trueForm?: boolean;
   active?: boolean;
   live2d?: boolean;
+  speaking?: boolean;
 }) {
   const targetSrc = portraitFor(meta, emotion, { trueForm });
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(() => {
     if (live2d) return targetSrc;
-    const cached = getCachedSprite(targetSrc);
+    const cached = getCachedSprite(targetSrc, { cors: false });
     return cached ? (cached.currentSrc || cached.src) : null;
   });
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>(() => {
     if (live2d) return 'loading';
-    return getCachedSprite(targetSrc) ? 'ready' : 'loading';
+    return getCachedSprite(targetSrc, { cors: false }) ? 'ready' : 'loading';
   });
   const [showSpinner, setShowSpinner] = useState(false);
   const [retrySeq, setRetrySeq] = useState(0);
   const prevHeroRef = useRef(meta.name);
+  const [focus, setFocus] = useState({ active, enters: 0 });
+  if (active !== focus.active) {
+    setFocus({ active, enters: focus.enters + Number(active) });
+  }
 
   useEffect(() => {
     warmInitialAssets();
@@ -51,13 +60,14 @@ export function Portrait({
   useEffect(() => {
     if (live2d) {
       setResolvedSrc(targetSrc);
+      setState(prev => prev === 'failed' ? 'loading' : prev);
       return;
     }
 
     const changedHero = prevHeroRef.current !== meta.name;
     prevHeroRef.current = meta.name;
 
-    const cached = getCachedSprite(targetSrc);
+    const cached = getCachedSprite(targetSrc, { cors: false });
     if (cached) {
       setResolvedSrc(cached.currentSrc || cached.src);
       setState('ready');
@@ -111,6 +121,22 @@ export function Portrait({
     };
   }, [targetSrc, meta.name, meta.portrait, live2d, retrySeq]);
 
+  const spriteSrc = resolvedSrc ?? targetSrc;
+  const frontRigId = !trueForm && resolveExpressionKey(emotion) === 'default'
+    ? layeredRigFor(meta.slug, 'front')
+    : undefined;
+  const spriteProps = {
+    alt: meta.name,
+    mode: 'vn-front',
+    active,
+    impulseKey: `${meta.name}:${emotion ?? 'default'}:${focus.enters}`,
+    featherBottom: 0,
+    alignX: 0.5,
+    scale: 1,
+    onReady: () => setState('ready'),
+    onError: () => setState('failed'),
+  } satisfies Omit<Live2DSpriteProps, 'src'>;
+
   return (
     <div className="koi-portrait" data-state={state} style={{ '--portrait-accent': meta.color } as CSSProperties}>
       {state === 'loading' && showSpinner && (
@@ -135,18 +161,9 @@ export function Portrait({
       )}
       {state !== 'failed' && (
         live2d ? (
-          <Live2DSprite
-            src={resolvedSrc ?? targetSrc}
-            alt={meta.name}
-            mode="vn-front"
-            active={active}
-            impulseKey={`${meta.name}:${emotion ?? 'default'}:${active ? 1 : 0}`}
-            featherBottom={0}
-            alignX={0.5}
-            scale={1}
-            onReady={() => setState('ready')}
-            onError={() => setState('failed')}
-          />
+          frontRigId
+            ? <LayeredLive2DSprite rigId={frontRigId} fallbackSrc={spriteSrc} speaking={speaking} {...spriteProps} />
+            : <Live2DSprite src={spriteSrc} {...spriteProps} />
         ) : (
           resolvedSrc && (
             <img
@@ -188,7 +205,8 @@ function PartnerStatus({ name, state }: { name: string; state: HeroineState }) {
   );
 }
 
-export default function CharacterStage({ cast, battleParty }: Props) {
+export default function CharacterStage({ cast, battleParty, speakingName }: Props) {
+  const speakingHero = speakingName ? canonicalHero(speakingName) : undefined;
   return (
     <div className="koi-stage" data-combat={Boolean(battleParty)} aria-hidden={cast.length === 0}>
       {cast.map(member => {
@@ -200,7 +218,14 @@ export default function CharacterStage({ cast, battleParty }: Props) {
             style={{ '--partner-accent': member.meta.color } as CSSProperties}
           >
             <div className="koi-char__body">
-              <Portrait meta={member.meta} emotion={member.emotion} trueForm={Boolean(partner)} active={member.active} live2d={false} />
+              <Portrait
+                meta={member.meta}
+                emotion={member.emotion}
+                trueForm={Boolean(partner)}
+                active={member.active}
+                live2d={!partner}
+                speaking={speakingHero === member.meta.name}
+              />
             </div>
             {partner && (
               <div className="koi-char__hud">

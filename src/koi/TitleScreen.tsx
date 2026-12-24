@@ -41,7 +41,7 @@ export default function TitleScreen({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [bgSrc, setBgSrc] = useState<string | null>(() => {
-    const cached = getCachedSprite(TITLE_BG);
+    const cached = getCachedSprite(TITLE_BG, { cors: false });
     return cached ? (cached.currentSrc || cached.src) : null;
   });
 

@@ -1,0 +1,64 @@
+{
+  "id": "jiangmian-back",
+  "mode": "battle-back",
+  "canvas": [
+    1024,
+    1024
+  ],
+  "parts": [
+    {
+      "id": "body",
+      "file": "body.webp",
+      "zIndex": 0,
+      "group": "body",
+      "bounds": [
+        0,
+        0,
+        1020,
+        1024
+      ],
+      "pivot": [
+        0.6,
+        0.96
+      ],
+      "meshCols": 14,
+      "meshRows": 22
+    },
+    {
+      "id": "eye_closed",
+      "file": "eye_closed.webp",
+      "zIndex": 1,
+      "group": "blink",
+      "bounds": [
+        632,
+        221,
+        161,
+        98
+      ],
+      "pivot": [
+        0.69,
+        0.27
+      ],
+      "meshCols": 4,
+      "meshRows": 4
+    },
+    {
+      "id": "tails_flow",
+      "file": "tails_flow.webp",
+      "zIndex": 2,
+      "group": "hair",
+      "bounds": [
+        3,
+        10,
+        527,
+        880
+      ],
+      "pivot": [
+        0.48,
+        0.78
+      ],
+      "meshCols": 16,
+      "meshRows": 16
+    }
+  ]
+}

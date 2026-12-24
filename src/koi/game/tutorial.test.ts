@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
+import { DEFAULT_STAT_DATA } from './mvuState.ts';
+import { deriveCaseView, REGISTER_CASE_BY_ID } from './registerCases.ts';
 import {
   claimVeteran, completeTutorial, getTutorialSteps, KOI_TUTORIAL_CHAT_KEY, KOI_TUTORIAL_STORAGE_KEY,
   readTutorialState, shouldShowExperienceGate, writeTutorialState,
@@ -83,11 +85,23 @@ test('三种演练模式选出正确步骤，每一步都有标题、正文和�
   }
 });
 
-test('残卷演练只启封花店卷，线索依次为零、一、三、三', () => {
+test('残卷四步依次在左右页演练 0%、50%、100%、100%，满百预选解执超度', () => {
   const steps = getTutorialSteps('register');
-  for (const step of steps) {
-    assert.deepEqual(Object.keys(step.registerPreview!.progress), ['flower']);
-    assert.equal(step.registerPreview!.progress.flower?.solvedVariantId, undefined);
+  assert.deepEqual(steps.map(step => step.id), ['reg-unlock', 'reg-clues', 'reg-plaques', 'reg-chant']);
+  assert.deepEqual(steps.map(step => step.registerPreview), [
+    { intelPercent: 0, tab: 'exam' },
+    { intelPercent: 50, tab: 'exam' },
+    { intelPercent: 100, tab: 'chant', preselectBranch: 'absolve' },
+    { intelPercent: 100, tab: 'chant', preselectBranch: 'absolve' },
+  ]);
+  for (const { registerPreview } of steps) {
+    assert.ok(registerPreview);
+    const view = deriveCaseView(REGISTER_CASE_BY_ID.flower, DEFAULT_STAT_DATA, registerPreview, false);
+    assert.equal(view.isRevealed, registerPreview.intelPercent === 100);
+    assert.equal(view.isUnlocked, false);
   }
-  assert.deepEqual(steps.map(step => Object.keys(step.registerPreview!.progress.flower!.inspected).length), [0, 1, 3, 3]);
+});
+
+test('教程章节保留暮川原版节名', () => {
+  assert.deepEqual([...new Set(getTutorialSteps('full').map(step => step.actLabel))], ['初识暮川', '残卷篇', '战斗篇']);
 });

@@ -1024,7 +1024,7 @@ const ROLE_SEALS = {
 } satisfies Record<ReturnType<typeof cardRole>, string>;
 
 function CardArtwork({ url, emblem }: { url: string; emblem: CardEmblem | null }) {
-  const [src, setSrc] = useState(() => getCachedSprite(url)?.src);
+  const [src, setSrc] = useState(() => getCachedSprite(url, { cors: false })?.src);
 
   useEffect(() => {
     if (!url) return;

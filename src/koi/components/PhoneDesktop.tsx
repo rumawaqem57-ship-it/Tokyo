@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
 import {
   analyzePartyTactics,
   buildAcceptCommissionPrompt,
@@ -25,6 +25,8 @@ import {
   requestPhoneAiReply,
   savePhoneApiConfig,
   saveScopedPhoneData,
+  syncAllContactsToWorldbook,
+  syncContactToWorldbook,
   syncPhoneDigestToHost,
   type PhoneHostChannel,
 } from '../game/phoneBridge';
@@ -34,13 +36,21 @@ import {
   appendUserMessage,
   buildCarryToStoryPrompt,
   buildPhoneMemoryDigest,
+  DEFAULT_PHONE_SYSTEM_PROMPT,
   filterContacts,
+  formatContactWorldbookEntry,
   formatNowTime,
+  getContactWorldbookEntryName,
   getTotalUnreadCount,
   markContactRead,
   publishMomentPost,
+  resolvePhoneSystemPrompt,
+  setContactWorldbookEnabled,
+  setCustomPhonePrompt,
   setMapBookmark,
   toggleMomentLike,
+  updateContactProfile,
+  type ChatMessage,
   type PhoneApiConfig,
   type PhoneContact,
   type PhoneDataState,
@@ -53,6 +63,7 @@ import PhoneMapApp from './PhoneMapApp';
 
 export interface PhoneDesktopProps {
   data: PhoneDataState;
+  dataRef?: RefObject<PhoneDataState>;
   statData: StatData;
   scenePath?: string;
   apiConfig: PhoneApiConfig;
@@ -62,6 +73,8 @@ export interface PhoneDesktopProps {
   digestMethod: 'injectPrompts' | 'extensionPrompt' | 'none';
   onChange: (next: PhoneDataState) => void;
   onApiConfigChange: (next: PhoneApiConfig) => void;
+  eyeCare?: boolean;
+  onEyeCareChange?: (enabled: boolean) => void;
   onResetPosition?: () => void;
   onResetData?: () => void;
   onMinimize?: () => void;
@@ -84,6 +97,8 @@ export interface PhoneDesktopProps {
     setBoardRetry: (next: CommissionRetryState | null) => void;
   };
 }
+
+const PHONE_EYE_CARE_KEY = 'koi_phone_eye_care_v1';
 
 const BOARD_FILTERS: readonly { id: CommissionFilter; label: string }[] = [
   { id: 'all', label: '全部' },
@@ -133,11 +148,14 @@ function DesktopClock() {
 }
 
 const ChatMessages = memo(function ChatMessages({ contact, playerName }: { contact: PhoneContact; playerName: string }) {
+  const [initialMessageIds] = useState(() => new Set(contact.messages.map(message => message.id)));
   return contact.messages.map(message => (
     <div key={message.id} className={`koi-ph-msg is-${message.sender}`}>
       {message.sender === 'contact' && <ContactAvatar contact={contact} size="sm" />}
       <div className="koi-ph-msg__col">
-        <div className="koi-ph-msg__bubble">{resolvePlayerMacro(message.text, playerName)}</div>
+        <div className={`koi-ph-msg__bubble${initialMessageIds.has(message.id) ? '' : ' koi-ph-msg-enter'}`}>
+          {resolvePlayerMacro(message.text, playerName)}
+        </div>
         <span className="koi-ph-msg__time">{message.time}</span>
       </div>
     </div>
@@ -147,10 +165,11 @@ const ChatMessages = memo(function ChatMessages({ contact, playerName }: { conta
 /**
  * 模拟手机桌面 + 手机原生「委托栏」App + 「夜讯」聊天/朋友圈/设置 App
  * - 委托栏已完全迁入手机端：支持分类筛选、搜索、弱点覆盖与双人协力预演、1-3 人出战编队、接单同步与一键演练开战
- * - 夜讯专注 5 位常驻女主，实时同步 MVU 好感/契约/侵蚀/在场状态，并支持双通道真实 AI 回复与 depth=1 防失忆备忘注入
+ * - 夜讯保留常驻女主的 MVU 状态，并支持自定义联系人、独立世界书条目与双通道 AI 回复
  */
 export function PhoneDesktop({
   data,
+  dataRef: sharedDataRef,
   statData: rawStatData,
   scenePath,
   apiConfig,
@@ -158,8 +177,10 @@ export function PhoneDesktop({
   generating,
   completedIds,
   digestMethod,
-  onChange,
+  onChange: persistData,
   onApiConfigChange,
+  eyeCare = false,
+  onEyeCareChange,
   onResetPosition,
   onResetData,
   onMinimize,
@@ -179,9 +200,13 @@ export function PhoneDesktop({
   const [activeContactId, setActiveContactId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [chatDraft, setChatDraft] = useState('');
-  const [replyPendingId, setReplyPendingId] = useState<string | null>(null);
+  const [pendingReplies, setPendingReplies] = useState<ReadonlyMap<string, ChatMessage>>(() => new Map());
   const [replyError, setReplyError] = useState<{ contactId: string; message: string } | null>(null);
   const [lastChannel, setLastChannel] = useState<PhoneHostChannel | null>(null);
+  const [entryDrawerOpen, setEntryDrawerOpen] = useState(false);
+  const [editRole, setEditRole] = useState('');
+  const [editSignature, setEditSignature] = useState('');
+  const [editPersona, setEditPersona] = useState('');
 
   // 委托栏 App 状态（若外层 FloatingPhoneWidget 托管，则在手机折叠重开后依然完整保留）
   const [boardFilter, setBoardFilter] = useState<CommissionFilter>('all');
@@ -204,14 +229,22 @@ export function PhoneDesktop({
   const [commentPostId, setCommentPostId] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState('');
   const [digestPreviewOpen, setDigestPreviewOpen] = useState(false);
+  const [promptEditorOpen, setPromptEditorOpen] = useState(false);
+  const [promptDraft, setPromptDraft] = useState(() => resolvePhoneSystemPrompt(data.customPhonePrompt));
   const [apiFormOpen, setApiFormOpen] = useState(false);
   const [notice, setNotice] = useState('');
 
   const chatListRef = useRef<HTMLDivElement>(null);
-  const dataRef = useRef(data);
-  dataRef.current = data;
+  const localDataRef = useRef(data);
+  localDataRef.current = data;
+  const dataRef = sharedDataRef ?? localDataRef;
   const statRef = useRef(statData);
   statRef.current = statData;
+
+  const onChange = (next: PhoneDataState) => {
+    if (!sharedDataRef) localDataRef.current = next;
+    persistData(next);
+  };
 
   const flashNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -248,23 +281,38 @@ export function PhoneDesktop({
 
   // 夜讯派生数据
   const unreadTotal = useMemo(() => getTotalUnreadCount(data), [data]);
+  const enabledCount = data.contacts.filter(contact => contact.worldbookEnabled).length;
   const filteredContacts = useMemo(() => filterContacts(data.contacts, searchQuery), [data.contacts, searchQuery]);
   const activeContact = useMemo(
     () => (activeContactId ? data.contacts.find(c => c.id === activeContactId) ?? null : null),
     [activeContactId, data.contacts],
   );
+  const activeContactKey = activeContact?.id;
+  const activeHero = activeContact ? statData.女主[activeContact.heroId] : null;
   const presentSet = useMemo(() => new Set(statData.战局.在场搭档), [statData.战局.在场搭档]);
-  const capabilities = useMemo(() => inspectPhoneCapabilities(apiConfig), [apiConfig]);
+  const activeContactIsPresent = activeContact ? presentSet.has(activeContact.heroId) : false;
+  const chatRole = activeHero?.当前状态 || activeContact?.role;
+  const pendingMessage = activeContact ? pendingReplies.get(activeContact.id) : undefined;
+  const replyPending = Boolean(pendingMessage && activeContact?.messages.includes(pendingMessage));
+  const capabilities = inspectPhoneCapabilities(apiConfig);
   const digestPreview = useMemo(
     () => buildPhoneMemoryDigest(data, statData, { playerName }),
     [data, playerName, statData],
   );
 
   useEffect(() => {
-    if (activeContact && chatListRef.current) {
+    const contact = dataRef.current.contacts.find(item => item.id === activeContactKey);
+    setEntryDrawerOpen(false);
+    setEditRole(contact?.role ?? '');
+    setEditSignature(contact?.signature ?? '');
+    setEditPersona(contact?.persona ?? '');
+  }, [activeContactKey, dataRef]);
+
+  useEffect(() => {
+    if (chatListRef.current) {
       chatListRef.current.scrollTop = chatListRef.current.scrollHeight;
     }
-  }, [activeContact?.id, activeContact?.messages.length, replyPendingId]);
+  }, [activeContactKey, activeContact?.messages.length, replyPending]);
 
   const openChatApp = (initialTab: PhoneTab = 'contacts') => {
     setRoute('chat-app');
@@ -292,14 +340,21 @@ export function PhoneDesktop({
     setActiveContactId(contact.id);
     setReplyError(null);
     if (contact.unread > 0) {
-      onChange(markContactRead(data, contact.id));
+      onChange(markContactRead(dataRef.current, contact.id));
     }
   };
 
   const triggerAiReply = async (contactId: string, stateWithUserMsg: PhoneDataState) => {
     const contact = stateWithUserMsg.contacts.find(c => c.id === contactId);
-    if (!contact) return;
-    setReplyPendingId(contactId);
+    const requestMessage = contact?.messages.at(-1);
+    if (!contact || !requestMessage) return;
+
+    const requestScope = getChatScopeId();
+    // 联系人删除、重置或切换存档后，旧回复不能落到复用同一编号的新会话。
+    const canApplyReply = () => requestScope === getChatScopeId()
+      && dataRef.current.contacts.some(item => item.id === contactId && item.messages.includes(requestMessage));
+
+    setPendingReplies(prev => new Map(prev).set(contactId, requestMessage));
     setReplyError(null);
     try {
       const { reply, channel } = await requestPhoneAiReply({
@@ -307,30 +362,81 @@ export function PhoneDesktop({
         statData: statRef.current,
         apiConfig,
         playerName,
+        customPhonePrompt: dataRef.current.customPhonePrompt,
       });
+      if (!canApplyReply()) return;
       setLastChannel(channel);
       const updated = appendContactReply(dataRef.current, contactId, reply);
       onChange(updated);
+      const repliedContact = updated.contacts.find(item => item.id === contactId);
+      if (repliedContact) {
+        void syncContactToWorldbook(repliedContact, { playerName, preserveExistingPersona: true });
+      }
     } catch (err) {
+      if (!canApplyReply()) return;
       const msg = err instanceof Error ? err.message : '回复生成失败，请重试';
       setReplyError({ contactId, message: msg });
     } finally {
-      setReplyPendingId(prev => (prev === contactId ? null : prev));
+      setPendingReplies(prev => {
+        if (prev.get(contactId) !== requestMessage) return prev;
+        const next = new Map(prev);
+        next.delete(contactId);
+        return next;
+      });
     }
   };
 
   const submitChat = (event: FormEvent) => {
     event.preventDefault();
-    if (!activeContact || !chatDraft.trim() || replyPendingId === activeContact.id) return;
-    const nextState = appendUserMessage(data, activeContact.id, chatDraft);
+    if (!activeContact || !chatDraft.trim() || replyPending) return;
+    const nextState = appendUserMessage(dataRef.current, activeContact.id, chatDraft);
+    const updatedContact = nextState.contacts.find(item => item.id === activeContact.id);
+    if (!updatedContact) return;
     onChange(nextState);
+    void syncContactToWorldbook(updatedContact, { playerName, preserveExistingPersona: true });
     setChatDraft('');
     void triggerAiReply(activeContact.id, nextState);
   };
 
   const retryReply = () => {
-    if (!activeContact || replyPendingId === activeContact.id) return;
+    if (!activeContact || replyPending) return;
     void triggerAiReply(activeContact.id, dataRef.current);
+  };
+
+  const toggleContactWorldbook = (checked: boolean) => {
+    if (!activeContact) return;
+    const next = setContactWorldbookEnabled(dataRef.current, activeContact.id, checked);
+    const updatedContact = next.contacts.find(item => item.id === activeContact.id);
+    if (!updatedContact) return;
+    onChange(next);
+    void syncContactToWorldbook(updatedContact, { playerName, preserveExistingPersona: true });
+    flashNotice(checked ? '已启用主线可见' : '已设为仅私聊');
+  };
+
+  const submitContactProfile = (event: FormEvent) => {
+    event.preventDefault();
+    if (!activeContact) return;
+    const next = updateContactProfile(dataRef.current, activeContact.id, {
+      role: editRole,
+      signature: editSignature,
+      persona: editPersona,
+    });
+    const updatedContact = next.contacts.find(item => item.id === activeContact.id);
+    if (!updatedContact) return;
+    onChange(next);
+    void syncContactToWorldbook(updatedContact, { playerName, preserveExistingPersona: false });
+    flashNotice('已更新人设并同步条目');
+  };
+
+  const syncAllContactEntries = async () => {
+    const res = await syncAllContactsToWorldbook(dataRef.current, { playerName, preserveExistingPersona: true });
+    if (res.synced) {
+      flashNotice(`已同步 ${res.count} 条联系人世界书条目`);
+    } else {
+      flashNotice(capabilities.hasWorldbook
+        ? '世界书同步失败，联系人资料已保存在本地'
+        : '当前无酒馆世界书宿主，已在本地按同格式保存');
+    }
   };
 
   const toggleHeroInParty = (item: CommissionItem, heroId: HeroId) => {
@@ -365,7 +471,7 @@ export function PhoneDesktop({
   return (
     <div className="koi-ph-screen">
       {route === 'desktop' && (
-        <div className="koi-ph-desktop" data-testid="phone-desktop">
+        <div key="home" className="koi-ph-desktop koi-ph-anim-home" data-testid="phone-desktop">
           <div className="koi-ph-wallpaper-card">
             <span className="koi-ph-wallpaper-card__tag">MUCHUAN OS // {connected ? 'HOST LINK' : 'LOCAL DEMO'}</span>
             <DesktopClock />
@@ -498,25 +604,27 @@ export function PhoneDesktop({
       )}
 
       {route === 'map-app' && (
-        <PhoneMapApp
-          statData={statData}
-          scenePath={scenePath}
-          bookmark={data.mapBookmark ?? null}
-          connected={connected}
-          generating={generating}
-          playerName={playerName}
-          onBack={() => setRoute('desktop')}
-          onBookmarkChange={next => onChange(setMapBookmark(data, next))}
-          onTravel={prompt => onCarryToStory?.(prompt)}
-          onOpenCommission={id => openBoardApp(id)}
-          onOpenContact={openContactByHero}
-          onMinimize={onMinimize}
-          onNotice={flashNotice}
-        />
+        <div key={route} className="koi-ph-app koi-ph-anim-app">
+          <PhoneMapApp
+            statData={statData}
+            scenePath={scenePath}
+            bookmark={data.mapBookmark ?? null}
+            connected={connected}
+            generating={generating}
+            playerName={playerName}
+            onBack={() => setRoute('desktop')}
+            onBookmarkChange={next => onChange(setMapBookmark(data, next))}
+            onTravel={prompt => onCarryToStory?.(prompt)}
+            onOpenCommission={id => openBoardApp(id)}
+            onOpenContact={openContactByHero}
+            onMinimize={onMinimize}
+            onNotice={flashNotice}
+          />
+        </div>
       )}
 
       {route === 'board-app' && (
-        <div className="koi-ph-app" data-testid="phone-board-app">
+        <div key={route} className="koi-ph-app koi-ph-anim-app" data-testid="phone-board-app">
           {selectedCommission && selectedTactics ? (
             <div className="koi-ph-bd-detail" data-testid="phone-board-detail">
               <header className="koi-ph-nav">
@@ -829,9 +937,9 @@ export function PhoneDesktop({
       )}
 
       {route === 'chat-app' && (
-        <div className="koi-ph-app" data-testid="phone-chat-app">
+        <div key={route} className="koi-ph-app" data-testid="phone-chat-app">
           {activeContact ? (
-            <div className="koi-ph-chat" data-testid="phone-chat-room">
+            <div key={activeContactId} className="koi-ph-chat koi-ph-anim-app" data-testid="phone-chat-room">
               <header className="koi-ph-nav">
                 <button type="button" className="koi-ph-nav__back" onClick={() => setActiveContactId(null)}>
                   ‹ 返回
@@ -839,32 +947,108 @@ export function PhoneDesktop({
                 <div className="koi-ph-nav__center">
                   <strong>{activeContact.name}</strong>
                   <span>
-                    {presentSet.has(activeContact.heroId) ? '在场同行' : statData.女主[activeContact.heroId].契约阶段}
-                    {' · 好感 '}
-                    {statData.女主[activeContact.heroId].好感度}
+                    {activeHero
+                      ? `${activeContactIsPresent ? '在场同行' : activeHero.契约阶段} · 好感 ${activeHero.好感度}`
+                      : activeContact.role}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  className="koi-ph-nav__pill"
-                  title="把本段私聊带入主线剧情"
-                  data-testid="phone-carry-story-btn"
-                  onClick={() => {
-                    onCarryToStory?.(buildCarryToStoryPrompt(activeContact, playerName));
-                    if (connected) onMinimize?.();
-                  }}
-                >
-                  带入主线
-                </button>
+                <div className="koi-ph-nav__actions">
+                  <button
+                    type="button"
+                    className="koi-ph-nav__pill"
+                    aria-expanded={entryDrawerOpen}
+                    data-testid="phone-contact-entry-btn"
+                    onClick={() => setEntryDrawerOpen(open => !open)}
+                  >
+                    条目
+                  </button>
+                  <button
+                    type="button"
+                    className="koi-ph-nav__pill"
+                    title="把本段私聊带入主线剧情"
+                    data-testid="phone-carry-story-btn"
+                    onClick={() => {
+                      onCarryToStory?.(buildCarryToStoryPrompt(activeContact, playerName));
+                      if (connected) onMinimize?.();
+                    }}
+                  >
+                    带入主线
+                  </button>
+                </div>
               </header>
 
+              {entryDrawerOpen && (
+                <section className="koi-ph-entry-drawer" aria-label="联系人条目" data-testid="phone-contact-entry-panel">
+                  <label className="koi-ph-set-row koi-ph-contact-toggle">
+                    <div>
+                      <strong>让当前主线知道（启用世界书条目）</strong>
+                      <span>
+                        {activeContact.worldbookEnabled
+                          ? `已启用（${getContactWorldbookEntryName(activeContact)}），主线角色可见人设与私聊`
+                          : '已停用（仅存不激活），当前卡主线不可见，但与TA私聊时仍会注入'}
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={activeContact.worldbookEnabled}
+                      data-testid="phone-contact-wb-toggle"
+                      onChange={e => toggleContactWorldbook(e.target.checked)}
+                    />
+                  </label>
+                  <form onSubmit={submitContactProfile}>
+                    <label className="koi-ph-field">
+                      <span>备注</span>
+                      <input
+                        type="text"
+                        value={editRole}
+                        data-testid="phone-edit-role"
+                        onChange={e => setEditRole(e.target.value)}
+                      />
+                    </label>
+                    <label className="koi-ph-field">
+                      <span>签名（可选）</span>
+                      <input
+                        type="text"
+                        value={editSignature}
+                        data-testid="phone-edit-signature"
+                        onChange={e => setEditSignature(e.target.value)}
+                      />
+                    </label>
+                    <label className="koi-ph-field">
+                      <span>{'<人设>'}</span>
+                      <textarea
+                        rows={3}
+                        value={editPersona}
+                        data-testid="phone-edit-persona"
+                        onChange={e => setEditPersona(e.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      className="koi-ph-editor-submit"
+                      data-testid="phone-save-persona-btn"
+                    >
+                      保存人设并同步条目
+                    </button>
+                  </form>
+                  <details className="koi-ph-entry-preview">
+                    <summary data-testid="phone-entry-preview-toggle">{'查看世界书条目原文（<人设> / <聊天>）'}</summary>
+                    <pre className="koi-ph-digest-box" data-testid="phone-entry-preview-box">
+                      {formatContactWorldbookEntry(activeContact, playerName)}
+                    </pre>
+                  </details>
+                </section>
+              )}
+
               <div ref={chatListRef} className="koi-ph-chat__msgs">
-                <div className="koi-ph-chat__role-pill">
-                  {statData.女主[activeContact.heroId].当前状态 || activeContact.role}
-                  {lastChannel && ` · ${CHANNEL_LABEL[lastChannel]}`}
-                </div>
+                {(chatRole || lastChannel) && (
+                  <div className="koi-ph-chat__role-pill">
+                    {chatRole}
+                    {lastChannel && `${chatRole ? ' · ' : ''}${CHANNEL_LABEL[lastChannel]}`}
+                  </div>
+                )}
                 <ChatMessages contact={activeContact} playerName={playerName} />
-                {replyPendingId === activeContact.id && (
+                {replyPending && (
                   <div className="koi-ph-msg is-contact">
                     <ContactAvatar contact={activeContact} size="sm" />
                     <div className="koi-ph-msg__col">
@@ -891,10 +1075,10 @@ export function PhoneDesktop({
                 />
                 <button
                   type="submit"
-                  disabled={!chatDraft.trim() || replyPendingId === activeContact.id}
+                  disabled={!chatDraft.trim() || replyPending}
                   data-testid="phone-chat-send"
                 >
-                  {replyPendingId === activeContact.id ? '…' : '发送'}
+                  {replyPending ? '…' : '发送'}
                 </button>
               </form>
             </div>
@@ -915,7 +1099,7 @@ export function PhoneDesktop({
                   </strong>
                   <span>
                     {tab === 'contacts'
-                      ? `${data.contacts.length} 位搭档 · MVU 同步`
+                      ? `${data.contacts.length} 位联系人 · ${enabledCount} 主线可见`
                       : tab === 'moments'
                         ? '暮川动态'
                         : '同步与终端'}
@@ -937,7 +1121,7 @@ export function PhoneDesktop({
                 )}
               </header>
 
-              <div className="koi-ph-body">
+              <div key={tab} className="koi-ph-body koi-ph-anim-app">
                 {tab === 'contacts' && (
                   <div className="koi-ph-contacts" data-testid="phone-tab-contacts">
                     <div className="koi-ph-search">
@@ -971,6 +1155,9 @@ export function PhoneDesktop({
                                   <div className="koi-ph-contact-row__name">
                                     <strong>{contact.name}</strong>
                                     {isHere && <em className="koi-ph-here-pill">在场</em>}
+                                    {contact.worldbookEnabled
+                                      ? <em className="koi-ph-wb-pill is-on">主线可见</em>
+                                      : <em className="koi-ph-wb-pill is-off">仅私聊</em>}
                                   </div>
                                   <span>{last?.time ?? ''}</span>
                                 </div>
@@ -1085,15 +1272,25 @@ export function PhoneDesktop({
                 {tab === 'settings' && (
                   <div className="koi-ph-settings" data-testid="phone-tab-settings">
                     <div className="koi-ph-set-group">
-                      <span className="koi-ph-set-group__title">防失忆与主线互通</span>
+                      <span className="koi-ph-set-group__title">世界书与主线互通</span>
+                      <div className="koi-ph-set-row koi-ph-wb-status">
+                        <div>
+                          <strong>联系人世界书条目（{capabilities.hasWorldbook ? '已连接酒馆世界书' : '本地预览模式'}）</strong>
+                          <span>{`已启用主线同步 ${enabledCount}/${data.contacts.length} 位 · 每联系人独立 <人设>/<聊天> 条目`}</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="koi-ph-set-btn"
+                        data-testid="phone-sync-all-wb-btn"
+                        onClick={() => { void syncAllContactEntries(); }}
+                      >
+                        立即同步全部联系人条目
+                      </button>
                       <label className="koi-ph-set-row">
                         <div>
                           <strong>向主线同步私信备忘</strong>
-                          <span>
-                            {digestMethod !== 'none'
-                              ? '已通过深度 1 系统提示注入主线'
-                              : '酒馆内自动注入 depth=1 防失忆备忘'}
-                          </span>
+                          <span>世界书可用时仅同步地图意向；无世界书时同步已启用的私聊</span>
                         </div>
                         <input
                           type="checkbox"
@@ -1114,6 +1311,51 @@ export function PhoneDesktop({
                         <pre className="koi-ph-digest-box">
                           {digestPreview || '发一条私聊消息后，系统会自动提炼防失忆备忘并按当前会话隔离保存。'}
                         </pre>
+                      )}
+                    </div>
+
+                    <div className="koi-ph-set-group" data-testid="phone-custom-prompt-section">
+                      <button
+                        type="button"
+                        className="koi-ph-set-btn"
+                        aria-expanded={promptEditorOpen}
+                        data-testid="phone-custom-prompt-btn"
+                        onClick={() => {
+                          if (!promptEditorOpen) setPromptDraft(resolvePhoneSystemPrompt(dataRef.current.customPhonePrompt));
+                          setPromptEditorOpen(!promptEditorOpen);
+                        }}
+                      >
+                        <span>小手机专用提示词</span>
+                        <em>{data.customPhonePrompt ? '已自定义' : '内置默认'}</em>
+                      </button>
+                      {promptEditorOpen && (
+                        <div className="koi-ph-prompt-editor">
+                          <textarea
+                            rows={6}
+                            value={promptDraft}
+                            aria-label="小手机专用提示词"
+                            data-testid="phone-custom-prompt-input"
+                            onChange={e => {
+                              const value = e.target.value;
+                              setPromptDraft(value);
+                              onChange(setCustomPhonePrompt(dataRef.current, value));
+                            }}
+                          />
+                          <p>{'发消息时自动注入：A.该联系人 <人设>/<聊天> 条目（未启用也会注入） + B.此提示词 + C.当前卡最近 10 条历史。'}</p>
+                          <div className="koi-ph-prompt-editor__actions">
+                            <button
+                              type="button"
+                              className="koi-ph-nav__pill"
+                              data-testid="phone-reset-prompt-btn"
+                              onClick={() => {
+                                setPromptDraft(DEFAULT_PHONE_SYSTEM_PROMPT);
+                                onChange(setCustomPhonePrompt(dataRef.current, DEFAULT_PHONE_SYSTEM_PROMPT));
+                              }}
+                            >
+                              恢复默认提示词
+                            </button>
+                          </div>
+                        </div>
                       )}
                     </div>
 
@@ -1181,6 +1423,15 @@ export function PhoneDesktop({
                     <div className="koi-ph-set-group">
                       <span className="koi-ph-set-group__title">交互与存储</span>
                       <label className="koi-ph-set-row">
+                        <strong>护眼暖光</strong>
+                        <input
+                          type="checkbox"
+                          checked={eyeCare}
+                          data-testid="phone-eye-care-toggle"
+                          onChange={e => onEyeCareChange?.(e.target.checked)}
+                        />
+                      </label>
+                      <label className="koi-ph-set-row">
                         <div>
                           <strong>减弱展开/收起动效</strong>
                           <span>开启后挂载 st-reduce-motion，瞬间切换</span>
@@ -1208,7 +1459,8 @@ export function PhoneDesktop({
                         className="koi-ph-set-btn is-danger"
                         onClick={() => {
                           onResetData?.();
-                          flashNotice('已重置当前会话聊天记录');
+                          setPromptDraft(DEFAULT_PHONE_SYSTEM_PROMPT);
+                          flashNotice('已重置当前会话手机记录');
                         }}
                       >
                         <span>重置当前会话手机记录</span>
@@ -1291,7 +1543,7 @@ export function PhoneDesktop({
 }
 
 export interface FloatingPhoneWidgetProps
-  extends Omit<FloatingPhoneOrbProps, 'children' | 'badgeCount' | 'reduceMotion' | 'onResetHandler' | 'onMinimizeHandler'> {
+  extends Omit<FloatingPhoneOrbProps, 'children' | 'badgeCount' | 'eyeCare' | 'reduceMotion' | 'onResetHandler' | 'onMinimizeHandler'> {
   playerName?: string;
   statData?: StatData;
   scenePath?: string;
@@ -1314,7 +1566,7 @@ export interface FloatingPhoneWidgetProps
  * 托管按会话隔离的聊天变量存储、depth=1 防失忆备忘注入、独立副 API 配置与手机内委托栏。
  */
 export default function FloatingPhoneWidget({
-  playerName,
+  playerName: rawPlayerName = '守境者',
   statData = DEFAULT_STAT_DATA,
   scenePath,
   connected = false,
@@ -1326,9 +1578,19 @@ export default function FloatingPhoneWidget({
   onCarryToStory,
   ...orbProps
 }: FloatingPhoneWidgetProps) {
+  const playerName = sanitizePlayerName(rawPlayerName) || '守境者';
   const scopeId = getChatScopeId();
   const [data, setData] = useState<PhoneDataState>(() => loadScopedPhoneData(scopeId).state);
+  const dataRef = useRef(data);
+  const loadedScopeRef = useRef(scopeId);
   const [apiConfig, setApiConfig] = useState<PhoneApiConfig>(() => loadPhoneApiConfig());
+  const [eyeCare, setEyeCare] = useState(() => {
+    try {
+      return window.localStorage.getItem(PHONE_EYE_CARE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [digestMethod, setDigestMethod] = useState<'injectPrompts' | 'extensionPrompt' | 'none'>('none');
   const [selectedBoardId, setSelectedBoardId] = useState<string | null>(null);
   const [partyById, setPartyById] = useState<Record<string, HeroId[]>>({});
@@ -1336,20 +1598,30 @@ export default function FloatingPhoneWidget({
   const resetPosRef = useRef<() => void>(() => {});
   const minimizeRef = useRef<() => void>(() => {});
 
-  // 切换酒馆聊天存档时自动切换到对应作用域记录，防止串档失忆与跨聊天误重试
+  // 先加载当前存档，再同步属于该存档的联系人条目。
   useEffect(() => {
-    setData(loadScopedPhoneData(scopeId).state);
-    setBoardRetry(null);
-  }, [scopeId]);
+    if (loadedScopeRef.current !== scopeId) {
+      loadedScopeRef.current = scopeId;
+      dataRef.current = loadScopedPhoneData(scopeId).state;
+      setData(dataRef.current);
+      setBoardRetry(null);
+    }
+    if (inspectPhoneCapabilities().hasWorldbook) {
+      void syncAllContactsToWorldbook(dataRef.current, { playerName, preserveExistingPersona: true });
+    }
+  }, [scopeId, playerName]);
 
   // 每次聊天记录或主线状态更新时自动刷新 depth=1 防失忆备忘
   useEffect(() => {
+    if (data !== dataRef.current || getChatScopeId() !== scopeId) return;
     const res = syncPhoneDigestToHost(data, statData, { playerName });
     setDigestMethod(res.method);
-  }, [data, playerName, statData]);
+  }, [data, playerName, scopeId, statData]);
 
   const updateData = useCallback(
     (next: PhoneDataState) => {
+      if (loadedScopeRef.current !== scopeId || getChatScopeId() !== scopeId) return;
+      dataRef.current = next;
       setData(next);
       saveScopedPhoneData(next, scopeId);
     },
@@ -1361,15 +1633,28 @@ export default function FloatingPhoneWidget({
     savePhoneApiConfig(next);
   }, []);
 
+  const updateEyeCare = useCallback((enabled: boolean) => {
+    setEyeCare(enabled);
+    try {
+      window.localStorage.setItem(PHONE_EYE_CARE_KEY, String(enabled));
+    } catch {
+      // The toggle still works for this mount when storage is unavailable.
+    }
+  }, []);
+
   const handleResetData = useCallback(() => {
+    if (loadedScopeRef.current !== scopeId || getChatScopeId() !== scopeId) return;
     const fresh = clearScopedPhoneData(scopeId);
+    dataRef.current = fresh;
     setData(fresh);
-  }, [scopeId]);
+    void syncAllContactsToWorldbook(fresh, { playerName, preserveExistingPersona: false });
+  }, [scopeId, playerName]);
 
   return (
     <FloatingPhoneOrb
       {...orbProps}
       badgeCount={getTotalUnreadCount(data)}
+      eyeCare={eyeCare}
       reduceMotion={data.reduceMotion}
       onResetHandler={fn => {
         resetPosRef.current = fn;
@@ -1378,34 +1663,40 @@ export default function FloatingPhoneWidget({
         minimizeRef.current = fn;
       }}
     >
-      <PhoneDesktop
-        data={data}
-        statData={statData}
-        scenePath={scenePath}
-        apiConfig={apiConfig}
-        connected={connected}
-        generating={generating}
-        completedIds={completedIds}
-        digestMethod={digestMethod}
-        onChange={updateData}
-        onApiConfigChange={updateApiConfig}
-        onResetPosition={() => resetPosRef.current()}
-        onResetData={handleResetData}
-        onMinimize={() => minimizeRef.current()}
-        onDispatchCommission={onDispatchCommission}
-        onDemoCommission={onDemoCommission}
-        onOpenRegister={onOpenRegister}
-        onCarryToStory={onCarryToStory}
-        playerName={playerName}
-        boardSelection={{
-          selectedBoardId,
-          setSelectedBoardId,
-          partyById,
-          setPartyById,
-          boardRetry,
-          setBoardRetry,
-        }}
-      />
+      {loadedScopeRef.current === scopeId && (
+        <PhoneDesktop
+          key={scopeId}
+          data={data}
+          dataRef={dataRef}
+          statData={statData}
+          scenePath={scenePath}
+          apiConfig={apiConfig}
+          connected={connected}
+          generating={generating}
+          completedIds={completedIds}
+          digestMethod={digestMethod}
+          onChange={updateData}
+          onApiConfigChange={updateApiConfig}
+          eyeCare={eyeCare}
+          onEyeCareChange={updateEyeCare}
+          onResetPosition={() => resetPosRef.current()}
+          onResetData={handleResetData}
+          onMinimize={() => minimizeRef.current()}
+          onDispatchCommission={onDispatchCommission}
+          onDemoCommission={onDemoCommission}
+          onOpenRegister={onOpenRegister}
+          onCarryToStory={onCarryToStory}
+          playerName={playerName}
+          boardSelection={{
+            selectedBoardId,
+            setSelectedBoardId,
+            partyById,
+            setPartyById,
+            boardRetry,
+            setBoardRetry,
+          }}
+        />
+      )}
     </FloatingPhoneOrb>
   );
 }

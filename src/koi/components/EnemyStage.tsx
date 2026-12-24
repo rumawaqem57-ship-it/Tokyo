@@ -5,7 +5,7 @@ import { ENEMY_ASSETS, resolveEnemyVisual } from '../battle/enemyAssets';
 import { identifyEnemy, splitCombatIntent } from '../battle/skillDeck';
 import { getCachedSprite } from '../battle/spritePreloader';
 import type { StatData } from '../game/mvuState';
-import Live2DSprite from './Live2DSprite';
+import Live2DSprite, { type Live2DSpriteProps } from './Live2DSprite';
 
 interface Props {
   enemy: string;
@@ -146,9 +146,15 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
           {lock && <b>规则锁</b>}
           {!lock && lockStatus === '已勘破' && <b>已破锁</b>}
         </div>
-        <div className="koi-enemy__float">
+        <div className="koi-enemy__float" style={visual.id === 'platform' ? { animationName: 'none' } : undefined}>
           <div className="koi-enemy__recoil">
-            <EnemyPortrait visual={visual} impulseKey={impulseKey} />
+            <EnemyPortrait
+              visual={visual}
+              impulseKey={impulseKey}
+              hitKey={impulseKey}
+              aiming={targeted}
+              enemyFx={visual.id ?? 'none'}
+            />
           </div>
         </div>
       </div>
@@ -188,7 +194,10 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
   );
 }
 
-function EnemyPortrait({ visual, impulseKey }: { visual: ReturnType<typeof resolveEnemyVisual>; impulseKey?: number }) {
+function EnemyPortrait({ visual, impulseKey, aiming, hitKey, enemyFx }: {
+  visual: ReturnType<typeof resolveEnemyVisual>;
+  impulseKey?: number;
+} & Pick<Live2DSpriteProps, 'aiming' | 'hitKey' | 'enemyFx'>) {
   const [attempt, setAttempt] = useState({ primary: visual.src, index: 0 });
   const [ready, setReady] = useState(() => Boolean(getCachedSprite(visual.src)));
   const index = attempt.primary === visual.src ? attempt.index : 0;
@@ -210,6 +219,9 @@ function EnemyPortrait({ visual, impulseKey }: { visual: ReturnType<typeof resol
           mode="vn-front"
           active
           impulseKey={`enemy:${visual.id ?? 'unknown'}:${impulseKey ?? 0}`}
+          aiming={aiming}
+          hitKey={hitKey}
+          enemyFx={enemyFx}
           featherBottom={0}
           alignX={0.5}
           scale={1}

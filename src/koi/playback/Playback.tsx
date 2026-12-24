@@ -32,9 +32,9 @@ import { claimVeteran, completeTutorial, getTutorialSteps, shouldShowExperienceG
 import ChapterPanel from '../components/ChapterPanel';
 import { getChatScopeId } from '../game/phoneBridge';
 import {
-  loadRegisterProgress, markCaseDiscovered, markCaseSolved, markExamInspected, markWrongChant,
+  advanceLocalIntel, loadRegisterProgress, markCaseDiscovered, markCaseSolved,
   REGISTER_CASE_BY_ID, resolveActiveRegisterContext, saveRegisterProgress,
-  type ChantEvaluationResult, type ExamKey, type RegisterCaseId, type RegisterProgressStore,
+  type RegisterCaseId, type RegisterProgressStore, type ResolutionBranchId, type UnlockResult,
 } from '../game/registerCases';
 import SavePanel, { type SavePanelMode } from '../components/SavePanel';
 import OpeningSequence from '../components/OpeningSequence';
@@ -63,6 +63,27 @@ function createTutorialBattle(): BattleState {
 }
 
 const SPEED_ORDER: TextSpeed[] = ['instant', 'slow', 'normal', 'fast'];
+function breakDemoRegisterLock(battle: BattleState, branchId?: ResolutionBranchId): BattleState {
+  return {
+    ...battle,
+    ruleLockActive: false,
+    ...(battle.enemyId === 'flower' && branchId === 'absolve' ? { flowerMist: false, withered: true } : {}),
+  };
+}
+
+function makeRegisterDemoBattle(
+  enemyId: EnemyId,
+  party: readonly HeroId[] | undefined,
+  scenePath: string,
+  progress: RegisterProgressStore,
+): BattleState {
+  const battle = makeDemoBattle(DEFAULT_STAT_DATA, undefined, enemyId, party);
+  if (!battle.ruleLockActive || !Object.hasOwn(REGISTER_CASE_BY_ID, enemyId)) return battle;
+  const context = resolveActiveRegisterContext(demoStatData(DEFAULT_STAT_DATA, battle), { scenePath, enemyId });
+  const saved = progress[context.caseId];
+  return saved?.solvedVariantId === context.variantId ? breakDemoRegisterLock(battle, saved.solvedBranchId) : battle;
+}
+
 function demoEnemy(id: EnemyId) {
   return { enemyName: ENEMY_PROFILES[id].shortName, weakness: ENEMIES[id].weaknesses.join(' / '), highThreat: id === 'high' };
 }
@@ -320,12 +341,12 @@ export default function Playback({
   const demoRegProgress = demoCommission.enemyId && Object.hasOwn(REGISTER_CASE_BY_ID, demoCommission.enemyId)
     ? registerProgress[demoCommission.enemyId as RegisterCaseId]
     : undefined;
-  const demoExamCount = demoRegProgress ? Object.values(demoRegProgress.inspected).filter(Boolean).length : 0;
+  const demoIntelPercent = demoRegProgress?.intelPercent ?? 0;
   const demoLockStatus = !demoCommission.ruleLockNeeded
     ? '无需破锁' as const
     : (demoCompleted || Boolean(demoRegProgress?.solvedVariantId))
       ? '已勘破' as const
-      : demoExamCount > 0
+      : demoIntelPercent > 0
         ? '线索收集中' as const
         : '未勘破' as const;
   const quest = {
@@ -334,7 +355,9 @@ export default function Playback({
     怪异阶级: demoCompleted ? '已讨伐' as const : demoCommission.tier,
     规则锁状态: demoLockStatus,
     核心规则与弱点: demoCommission.tabooTip + ' 弱点：' + demoCommission.weaknesses.join('、'),
-    进度: demoCompleted ? '讨伐完成' : demoLockStatus === '已勘破' ? '三考已定名，规则锁已勘破' : '已受托，待出发',
+    进度: demoCompleted ? '讨伐完成'
+      : demoLockStatus === '已勘破' ? '真名已定，规则锁已勘破'
+      : demoIntelPercent > 0 ? `本地演练 · 查明度 ${demoIntelPercent}%` : '已受托，待出发',
   };
   const baseStatData = engine.available ? renderedHost.mvu.statData :
     demoBattle ? demoStatData(DEFAULT_STAT_DATA, demoBattle) : DEFAULT_STAT_DATA;
@@ -647,7 +670,7 @@ export default function Playback({
       setDemoBattleLocation(encounter ? {
         path: encounter.item.locationPath, displayName: encounter.item.locationLabel, phase: encounter.item.phase,
       } : DEMO_LOCATION);
-      setDemoBattle(makeDemoBattle(DEFAULT_STAT_DATA, undefined, enemyId, encounter?.party));
+      setDemoBattle(makeRegisterDemoBattle(enemyId, encounter?.party, encounter?.item.locationPath ?? DEMO_LOCATION.path, registerProgress));
       setDemoRun(id => id + 1);
       setResult(null);
     }
@@ -661,7 +684,7 @@ export default function Playback({
     };
     targetBattle.current = battle;
     startBattleTransition(kind, battle, encounter?.party);
-  }, [engine.available, opening, startBattleTransition]);
+  }, [engine.available, opening, registerProgress, startBattleTransition]);
 
   function unlockRegisterForCommission(item: CommissionItem) {
     if (!item.enemyId || !Object.hasOwn(REGISTER_CASE_BY_ID, item.enemyId)) return;
@@ -721,90 +744,50 @@ export default function Playback({
     showToast('已带入主线剧情');
   }
 
-  async function handleRegisterInspect(caseId: RegisterCaseId, examKey: ExamKey, prompt: string): Promise<boolean> {
-    if (engine.available) {
-      if (engine.isGenerating) {
-        showToast('请等待当前楼层生成完成');
-        return false;
-      }
-      const res = await engine.send(prompt);
-      if (!res.ok) {
-        showToast(res.error || '勘验指令发送失败');
-        return false;
-      }
-    }
+  function handleAdvanceLocalIntel(caseId: RegisterCaseId) {
+    if (engine.available || tutorialActive || registerScopeRef.current !== registerScope) return;
     setRegisterProgress(prev => {
-      const next = markExamInspected(prev, caseId, examKey);
-      saveRegisterProgress(next, registerScope);
+      const next = advanceLocalIntel(prev, caseId);
+      if (next !== prev) saveRegisterProgress(next, registerScope);
       return next;
     });
-    showToast(engine.available ? '勘验线索已录卷并同步酒馆' : '勘验线索已显字录卷（本地演练）');
-    return true;
   }
 
-  async function handleRegisterChant(evalResult: ChantEvaluationResult): Promise<boolean> {
-    const caseId: RegisterCaseId = evalResult.variant.id === 'high-ape' || evalResult.variant.id === 'high-miasma'
-      ? 'high'
-      : evalResult.variant.id;
+  async function handleRegisterChant(caseId: RegisterCaseId, result: UnlockResult): Promise<boolean> {
     if (engine.available) {
       if (engine.isGenerating) {
         showToast('请等待当前楼层生成完成');
         return false;
       }
-      const res = await engine.send(evalResult.prompt);
+      const res = await engine.send(result.prompt);
       if (!res.ok) {
         showToast(res.error || '唱名指令发送失败');
         return false;
       }
     }
-    if (evalResult.correct) {
-      setRegisterProgress(prev => {
-        const next = markCaseSolved(prev, caseId, evalResult.variant.id, evalResult.branch.id);
-        saveRegisterProgress(next, registerScope);
-        return next;
-      });
-      if (!engine.available) {
-        setDemoBattle(prev => {
-          if (!prev || prev.enemyId !== caseId) return prev;
-          const next: BattleState = {
-            ...prev,
-            ruleLockActive: false,
-            ...(caseId === 'flower' && evalResult.branch.id === 'absolve' ? { flowerMist: false, withered: true } : {}),
-          };
-          return next;
-        });
-        if (renderedCombat) showEnemyImpact(['唱名破锁 · 真名已定']);
-      }
-      showToast(`唱名破锁成功！真名「${evalResult.variant.trueName}」已定`);
+
+    // A response for a previous chat must never update the currently displayed register.
+    const sameScope = registerScopeRef.current === registerScope;
+    if (!sameScope) {
+      const saved = loadRegisterProgress(registerScope);
+      const next = markCaseSolved(saved, caseId, result.variant.id, result.branch.id);
+      if (next !== saved) saveRegisterProgress(next, registerScope);
       return true;
     }
 
     setRegisterProgress(prev => {
-      const next = markWrongChant(prev, caseId, evalResult.wrongName);
-      saveRegisterProgress(next, registerScope);
+      const next = markCaseSolved(prev, caseId, result.variant.id, result.branch.id);
+      if (next !== prev) saveRegisterProgress(next, registerScope);
       return next;
     });
     if (!engine.available) {
-      const { damage, erosion, extraHero, extraErosion, restoreShield, name } = evalResult.backlash;
       setDemoBattle(prev => {
         if (!prev || prev.enemyId !== caseId) return prev;
-        const hp = Math.max(0, prev.hp - damage);
-        const erosionByHero = { ...prev.erosionByHero };
-        for (const heroId of prev.party) {
-          const extra = extraHero === heroId && extraErosion ? extraErosion : 0;
-          erosionByHero[heroId] = Math.min(COMBAT_RULES.criticalErosion, (erosionByHero[heroId] ?? 0) + erosion + extra);
-        }
-        return {
-          ...prev,
-          hp,
-          status: hp <= 0 ? 'lost' : prev.status,
-          enemyShield: restoreShield ? prev.enemyMaxShield : prev.enemyShield,
-          erosionByHero,
-        };
+        return breakDemoRegisterLock(prev, result.branch.id);
       });
-      if (renderedCombat) triggerPlayerHit(damage, name, 'enemy');
+      if (renderedCombat) showEnemyImpact(['唱名破锁 · 真名已定']);
     }
-    showToast(`妄呼错名！触发【${evalResult.backlash.name}】`);
+    showToast(`唱名破锁成功！真名「${result.variant.trueName}」已定`);
     return true;
   }
 
@@ -833,7 +816,12 @@ export default function Playback({
       demoEncounter.current = null;
       setDemoBattleLocation(DEMO_LOCATION);
     }
-    setDemoBattle(makeDemoBattle(DEFAULT_STAT_DATA, undefined, id, demoEncounter.current ? demoBattle?.party : undefined));
+    setDemoBattle(makeRegisterDemoBattle(
+      id,
+      demoEncounter.current ? demoBattle?.party : undefined,
+      demoEncounter.current ? demoBattleLocation.path : DEMO_LOCATION.path,
+      registerProgress,
+    ));
     setDemoRun(run => run + 1);
     setResult(null);
     setCombatAim(null);
@@ -1201,6 +1189,7 @@ export default function Playback({
           <div className="koi-battle-stage__scene">
             <BattleForeground party={stageParty} active={stageHero} state={stageBattle} statData={stageStats}
               impulseKey={stageImpact?.id} attacking={Boolean(stageImpact?.card && stageImpact.card.heroId === stageHero)}
+              aiming={Boolean(stageAim?.targeted || stageAim?.preview)}
               playerHit={stagePlayerHit} onSelect={setSelectedHero} />
             <EnemyStage enemy={stageBattle?.enemyId ?? renderedBattle.enemyName} statData={stageStats} state={stageBattle}
               weakness={inTutorialCombat ? demoEnemy('flower').weakness : renderedBattle.weakness}
@@ -1212,7 +1201,12 @@ export default function Playback({
             {stagePlayerHit && <PlayerHitOverlay key={stagePlayerHit.id} hit={stagePlayerHit} backdrop={impactBackdrop.current} />}
           </div>
         </div>
-      ) : <CharacterStage cast={cast} />}
+      ) : <CharacterStage
+        cast={cast}
+        speakingName={typing && current?.type === 'dialog' && !opening && !inTransition && !tutorialActive
+          ? current.speaker
+          : undefined}
+      />}
 
       {!current && !sceneCombat && <div className="koi-loading">等待楼层内容…</div>}
       {showChoices && <ChoiceBar options={options} onPick={pickOption} />}
@@ -1496,8 +1490,8 @@ export default function Playback({
           inCombat={false}
           connected={false}
           generating={false}
-          progress={tutorialPreview.progress}
-          onInspect={() => false}
+          progress={{}}
+          onAdvanceLocalIntel={() => {}}
           onChant={() => false}
           onClose={() => {}}
         />
@@ -1515,7 +1509,7 @@ export default function Playback({
           connected={engine.available}
           generating={engine.isGenerating}
           progress={registerProgress}
-          onInspect={handleRegisterInspect}
+          onAdvanceLocalIntel={handleAdvanceLocalIntel}
           onChant={handleRegisterChant}
           onClose={() => setRegisterModal(null)}
         />

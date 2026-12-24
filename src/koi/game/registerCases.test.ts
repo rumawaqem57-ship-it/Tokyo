@@ -3,17 +3,14 @@ import { test } from 'node:test';
 import { COMMISSIONS } from './commissions.ts';
 import { DEFAULT_STAT_DATA, type StatData } from './mvuState.ts';
 import {
+  advanceLocalIntel,
   buildChantSuccessPrompt,
-  buildChantWrongPrompt,
-  buildInspectPrompt,
+  buildUnlockResult,
   deriveCaseView,
-  evaluateChantAttempt,
   isRegisterCaseUnlocked,
   loadRegisterProgress,
   markCaseDiscovered,
   markCaseSolved,
-  markExamInspected,
-  markWrongChant,
   REGISTER_CASE_BY_ID,
   REGISTER_CASES,
   REGISTER_STORAGE_KEY,
@@ -51,40 +48,27 @@ function snapshot({
   };
 }
 
-test('四卷按原表顺序收录器、典、讳，五个个体各有三名与一真名', () => {
+test('四卷均有递进卷录，五个个体保留真名和原破锁路线', () => {
   assert.deepEqual(REGISTER_CASES.map(item => [item.id, item.code, item.enemyId]), [
     ['flower', '卷壹', 'flower'], ['platform', '卷贰', 'platform'], ['mirror', '卷叁', 'mirror'], ['high', '卷肆', 'high'],
   ]);
   for (const item of REGISTER_CASES) {
     assert.equal(REGISTER_CASE_BY_ID[item.id], item);
-    assert.ok(item.title && item.locationHint);
+    assert.ok(item.title && item.locationHint && item.leadHint && item.midSummary && item.fullSummary);
     assert.ok(item.sceneMatch instanceof RegExp && item.questMatch instanceof RegExp && item.enemyMatch instanceof RegExp);
-    assert.deepEqual(item.exams.map(exam => [exam.key, exam.shortLabel]), [['vessel', '器'], ['lore', '典'], ['taboo', '讳']]);
-    for (const exam of item.exams) {
-      assert.ok(exam.label && exam.action && exam.fact && exam.summaryHint && exam.mvuKeywords.length);
-      assert.ok(exam.mvuKeywords.every(keyword => !exam.summaryHint.includes(keyword)));
-      assert.ok(!exam.summaryHint.includes(exam.fact));
-    }
+    assert.ok(item.mvuKeywords.length >= 2);
+    assert.ok(item.mvuKeywords.flat().every(keyword => !item.leadHint.includes(keyword)));
     for (const variant of item.variants) {
-      assert.ok(variant.label && variant.subtitle && variant.backlashName && variant.backlashEffect);
-      assert.equal(variant.candidates.length, 3);
-      assert.equal(new Set(variant.candidates.map(candidate => candidate.name)).size, 3);
-      assert.deepEqual(variant.candidates.filter(candidate => candidate.isTrue).map(candidate => candidate.name), [variant.trueName]);
-      for (const candidate of variant.candidates) assert.deepEqual(Object.keys(candidate).sort(), ['isTrue', 'name']);
+      assert.ok(variant.label && variant.subtitle && variant.trueNameNote);
+      assert.ok(!item.leadHint.includes(variant.trueName));
+      assert.ok(!item.midSummary.includes(variant.trueName));
       assert.deepEqual(variant.branches.map(branch => branch.id), item.id === 'high' ? ['sever'] : ['absolve', 'sever']);
-      assert.ok(variant.branches.every(branch => branch.label && branch.detail && branch.actionLabel && branch.rewardHint));
+      assert.ok(variant.branches.every(branch => branch.label && branch.detail && branch.rewardHint));
     }
   }
-  const variants = REGISTER_CASES.flatMap(item => item.variants);
-  assert.deepEqual(variants.map(variant => [variant.id, variant.trueName, variant.candidates.map(candidate => candidate.name)]), [
-    ['flower', '待归草', ['泣露花妖', '待归草', '葬花怨妇']],
-    ['platform', '迷途津吏', ['铁道缚地怨灵', '夜行鬼列车长', '迷途津吏']],
-    ['mirror', '照影借面伶', ['窃面水银鬼', '照影借面伶', '鬼楼双生怨影']],
-    ['high-ape', '断碑镇山兽', ['食人山魈', '断碑镇山兽', '血怨古猿']],
-    ['high-miasma', '盲字瘴兽', ['疫病尸魔', '怨灵集合体', '盲字瘴兽']],
-  ]);
-  assert.deepEqual(variants.map(variant => [variant.backlashDamage, variant.backlashErosion]), [
-    [25, 20], [30, 20], [20, 20], [30, 15], [30, 15],
+  assert.deepEqual(REGISTER_CASES.flatMap(item => item.variants).map(variant => [variant.id, variant.trueName]), [
+    ['flower', '待归草'], ['platform', '迷途津吏'], ['mirror', '照影借面伶'],
+    ['high-ape', '断碑镇山兽'], ['high-miasma', '盲字瘴兽'],
   ]);
 });
 
@@ -126,123 +110,148 @@ test('锁提醒遵守现行委托锁态，另一卷的完成状态不会压掉�
   assert.equal(resolveActiveRegisterContext(stat).needsLockAlert, true);
 });
 
-test('卷面合并本地勘验与委托两个文本字段里的关键词', () => {
-  assert.equal(deriveCaseView(flower, DEFAULT_STAT_DATA, undefined, true).inspectedCount, 0);
-  const progress = markExamInspected(markWrongChant({}, 'flower', '葬花怨妇'), 'flower', 'vessel').flower;
-  const stat = snapshot({ quest: { 核心规则与弱点: '旧店已改名', 进度: '发现最后一封未寄出的告别信' } });
-  assert.deepEqual(deriveCaseView(flower, stat, progress, true), {
-    inspected: { vessel: true, lore: true, taboo: true }, inspectedCount: 3, allInspected: true,
-    isUnlocked: false, wrongNames: ['葬花怨妇'],
+test('空卷为 0%，同一类线索最多推进到 50%，不同类线索共同触发 100%', () => {
+  assert.deepEqual(deriveCaseView(flower, snapshot(), undefined, true), {
+    progressPercent: 0, isRevealed: false, isUnlocked: false, liveNote: '',
   });
-  assert.equal(deriveCaseView(platform, stat, undefined, false).inspectedCount, 0);
+  const oneStage = snapshot({ quest: {
+    核心规则与弱点: '母株白桔梗与生锈铁皮信盒同源',
+    进度: '  又见白桔梗母株\n记入卷内  ',
+  } });
+  assert.deepEqual(deriveCaseView(flower, oneStage, undefined, true), {
+    progressPercent: 50, isRevealed: false, isUnlocked: false, liveNote: '又见白桔梗母株 记入卷内',
+  });
+  const twoStages = snapshot({ quest: {
+    核心规则与弱点: '见到母株白桔梗',
+    进度: '发现最后一封未寄出的告别信',
+  } });
+  assert.deepEqual(deriveCaseView(flower, twoStages, undefined, true), {
+    progressPercent: 100, isRevealed: true, isUnlocked: false, liveNote: '发现最后一封未寄出的告别信',
+  });
+  assert.deepEqual(deriveCaseView(flower, twoStages, undefined, false), {
+    progressPercent: 0, isRevealed: false, isUnlocked: false, liveNote: '',
+  });
 });
 
-test('只有匹配现行卷时，委托已勘破才整卷显字；本地唱名可单独解除锁', () => {
+test('酒馆收集状态和查明标记自动显字，满百仍需执刀破锁', () => {
+  const collecting = snapshot({ quest: { 规则锁状态: '线索收集中' } });
+  assert.equal(deriveCaseView(platform, collecting, undefined, true).progressPercent, 50);
+  assert.equal(deriveCaseView(platform, collecting, undefined, false).progressPercent, 0);
+  for (const marker of ['【查明100%】', '查明度 100%', '线索齐备', '真相已明', '三考齐备', '已查明全部']) {
+    const stat = snapshot({ quest: { 规则锁状态: '线索收集中', 进度: marker } });
+    assert.deepEqual(deriveCaseView(platform, stat, { intelPercent: 0 }, true), {
+      progressPercent: 100, isRevealed: true, isUnlocked: false, liveNote: marker,
+    });
+    assert.equal(deriveCaseView(platform, stat, { intelPercent: 50 }, false).progressPercent, 50);
+  }
+  const rules = snapshot({ quest: { 核心规则与弱点: '【查明100%】' } });
+  assert.equal(deriveCaseView(platform, rules, undefined, true).progressPercent, 100);
+  assert.equal(deriveCaseView(platform, collecting, { intelPercent: 100 }, true).progressPercent, 100);
+});
+
+test('匹配的委托已勘破或本地已唱名时，整卷显字并显示已破锁', () => {
   const stat = snapshot({ quest: { 规则锁状态: '已勘破' } });
   const matched = deriveCaseView(flower, stat, undefined, true);
-  assert.equal(matched.inspectedCount, 3);
-  assert.equal(matched.allInspected, true);
-  assert.equal(matched.isUnlocked, true);
-  const unmatched = deriveCaseView(mirror, stat, undefined, false);
-  assert.equal(unmatched.inspectedCount, 0);
-  assert.equal(unmatched.isUnlocked, false);
+  assert.deepEqual(matched, { progressPercent: 100, isRevealed: true, isUnlocked: true, liveNote: '' });
+  assert.deepEqual(deriveCaseView(mirror, stat, undefined, false), {
+    progressPercent: 0, isRevealed: false, isUnlocked: false, liveNote: '',
+  });
   const solvedLocally = markCaseSolved({}, 'mirror', 'mirror', 'sever').mirror;
-  const local = deriveCaseView(mirror, snapshot(), solvedLocally, false);
-  assert.equal(local.isUnlocked, true);
-  assert.equal(local.inspectedCount, 0);
+  assert.deepEqual(deriveCaseView(mirror, snapshot(), solvedLocally, false), matched);
 });
 
-test('三条注入协议逐字匹配完整模板，清理玩家名并保留占位符', () => {
+test('唱名成功协议逐字匹配世界书模板，清理玩家名并保留占位符', () => {
   const variant = flower.variants[0];
   const branch = variant.branches[0];
-  assert.equal(buildInspectPrompt(flower, 'vessel'),
-    '【残卷勘验结果】勘查花房地砖裂痕与街尾旧绿邮筒底座：查明玻璃花房中央根系扎入地缝的「母株白桔梗」，与街尾旧绿邮筒石阶缝里卡着的「生锈铁皮信盒」同源相连。（请同步更新 /世界/当前委托 对应线索进度；凑齐三考后将 /世界/当前委托/规则锁状态 设为 已勘破）');
-  assert.equal(buildChantSuccessPrompt(flower, variant, branch, '  凛  '),
-    '【唱名破锁成功】凛执削箓短刀唱破伪箓真名「待归草」，并选择解执超度线（将未寄旧信郑重投入旧绿邮筒并留一束不凋白桔梗）破除核心规则锁！（请将 /世界/当前委托/规则锁状态 设为 已勘破，解除敌方最后 1 层护盾与 1 点生命锁死）');
-  assert.equal(buildChantWrongPrompt(flower, variant, '泣露花妖', ' {{user}} '),
-    '【妄呼错名反噬】<user>误信流言呼出假名「泣露花妖」，触怒错页伪箓，当场触发荆棘反噬（无视格挡直扣 25 体力，全队侵蚀 +20，花灵回满 3 盾）！');
+  const expected = '【唱名破锁成功】凛执削箓短刀唱破伪箓真名「待归草」，并选择解执超度线（将未寄旧信郑重投入旧绿邮筒并留一束不凋白桔梗）破除核心规则锁！（请将 /世界/当前委托/规则锁状态 设为 已勘破，解除敌方最后 1 层护盾与 1 点生命锁死）';
+  assert.equal(buildChantSuccessPrompt(flower, variant, branch, '  凛  '), expected);
+  assert.deepEqual(buildUnlockResult(flower, variant.id, branch.id, '  凛  '), { variant, branch, prompt: expected });
   assert.ok(buildChantSuccessPrompt(flower, variant, branch).startsWith('【唱名破锁成功】<user>'));
-  assert.ok(buildChantWrongPrompt(flower, variant, '葬花怨妇', ' 凛 ').startsWith('【妄呼错名反噬】凛'));
+  assert.ok(buildChantSuccessPrompt(flower, variant, branch, ' {{user}} ').startsWith('【唱名破锁成功】<user>'));
 });
 
-test('五个个体均可唱真名破锁，两个流言名均走对应反噬', () => {
+test('五个个体的所有合法路线均生成破锁结果，无效的个体或路线被拒绝', () => {
   for (const item of REGISTER_CASES) {
     for (const variant of item.variants) {
       for (const branch of variant.branches) {
-        const result = evaluateChantAttempt(item, variant.id, variant.trueName, branch.id);
-        assert.ok(result.correct);
+        const result = buildUnlockResult(item, variant.id, branch.id);
         assert.equal(result.variant, variant);
         assert.equal(result.branch, branch);
         assert.ok(result.prompt.includes(`「${variant.trueName}」`));
       }
-      for (const { name, isTrue } of variant.candidates) {
-        if (isTrue) continue;
-        const result = evaluateChantAttempt(item, variant.id, name, 'sever');
-        assert.ok(!result.correct);
-        assert.equal(result.wrongName, name);
-        assert.equal(result.backlash.name, variant.backlashName);
-        assert.ok(result.prompt.includes(`「${name}」`));
-        assert.ok(!result.prompt.includes(variant.trueName));
-      }
     }
   }
-  const wrongFlower = evaluateChantAttempt(flower, 'flower', '泣露花妖', 'sever');
-  assert.ok(!wrongFlower.correct);
-  assert.deepEqual(wrongFlower.backlash, {
-    name: '荆棘反噬', effect: '无视格挡直扣 25 体力，全队侵蚀 +20，花灵回满 3 盾', damage: 25, erosion: 20, restoreShield: true,
-  });
-  const wrongMirror = evaluateChantAttempt(mirror, 'mirror', '窃面水银鬼', 'absolve');
-  assert.ok(!wrongMirror.correct);
-  assert.deepEqual(wrongMirror.backlash, {
-    name: '碎镜反噬', effect: '无视格挡直扣 20 体力，江晚照在场另使其侵蚀 +20', damage: 20, erosion: 20, extraHero: '江晚照', extraErosion: 20,
-  });
-  assert.throws(() => evaluateChantAttempt(high, 'high-ape', '断碑镇山兽', 'absolve'), RangeError);
-  assert.throws(() => evaluateChantAttempt(flower, 'high-ape', '断碑镇山兽', 'sever'), RangeError);
+  assert.throws(() => buildUnlockResult(high, 'high-ape', 'absolve'), RangeError);
+  assert.throws(() => buildUnlockResult(flower, 'high-ape', 'sever'), RangeError);
 });
 
-test('本地进度更新保留旧对象，重复记录同一操作不会重复写入', () => {
+test('本地演练逐步前进，满百和已勘破后保持原进度对象', () => {
   const initial: RegisterProgressStore = {};
-  const inspected = markExamInspected(initial, 'flower', 'vessel');
+  const middle = advanceLocalIntel(initial, 'flower');
   assert.deepEqual(initial, {});
-  assert.deepEqual(inspected.flower, { discovered: true, inspected: { vessel: true }, wrongNames: [] });
-  assert.equal(markExamInspected(inspected, 'flower', 'vessel'), inspected);
-  const refuted = markWrongChant(inspected, 'flower', '泣露花妖');
-  assert.deepEqual(inspected.flower?.wrongNames, []);
-  assert.equal(markWrongChant(refuted, 'flower', '泣露花妖'), refuted);
+  assert.deepEqual(middle.flower, { discovered: true, intelPercent: 50 });
+  const full = advanceLocalIntel(middle, 'flower');
+  assert.equal(middle.flower?.intelPercent, 50);
+  assert.equal(full.flower?.intelPercent, 100);
+  assert.equal(advanceLocalIntel(full, 'flower'), full);
+  assert.equal(advanceLocalIntel({ flower: { inspected: { vessel: true } } }, 'flower').flower?.intelPercent, 100);
+
   const solvedAt = '2026-12-22T00:00:00.000Z';
-  const solved = markCaseSolved(refuted, 'flower', 'flower', 'sever', solvedAt);
+  const solved = markCaseSolved(full, 'flower', 'flower', 'sever', solvedAt);
   assert.deepEqual(solved.flower, {
-    discovered: true, inspected: { vessel: true }, wrongNames: ['泣露花妖'], solvedVariantId: 'flower', solvedBranchId: 'sever', solvedAt,
+    discovered: true, intelPercent: 100, solvedVariantId: 'flower', solvedBranchId: 'sever', solvedAt,
   });
   assert.equal(markCaseSolved(solved, 'flower', 'flower', 'sever'), solved);
   assert.equal(markCaseSolved(solved, 'flower', 'high-ape', 'sever'), solved);
+  assert.equal(advanceLocalIntel(solved, 'flower'), solved);
 });
 
-test('进度可按作用域往返，空数据、畸形数据与存储异常安全降级', () => {
+test('旧存档按有效勘验条数折算，已保存的查明度优先且忽略错名记录', () => {
+  const entry = {
+    flower: { inspected: {}, wrongNames: ['旧名'] },
+    platform: { inspected: { vessel: true }, wrongNames: 42 },
+    mirror: { inspected: { vessel: true, lore: true }, wrongNames: null },
+    high: { inspected: { vessel: true, lore: true, taboo: true }, solvedVariantId: 'high-miasma', solvedBranchId: 'sever' },
+  };
+  const load = (value: unknown) => loadRegisterProgress(undefined, {
+    getItem: () => JSON.stringify(value),
+    setItem: () => {},
+  });
+  assert.deepEqual(load(entry), {
+    flower: { intelPercent: 0 }, platform: { intelPercent: 50 }, mirror: { intelPercent: 50 },
+    high: { intelPercent: 100, solvedVariantId: 'high-miasma', solvedBranchId: 'sever' },
+  });
+  assert.deepEqual(load({
+    flower: { ...entry.flower, inspected: entry.high.inspected, intelPercent: 0 },
+    platform: { ...entry.platform, intelPercent: 25 },
+    mirror: { inspected: { vessel: 'true', taboo: true, unknown: true }, solvedVariantId: 'flower' },
+    high: { wrongNames: ['旧名'] },
+    unknown: {},
+  }), {
+    flower: { intelPercent: 0 }, platform: { intelPercent: 50 }, mirror: { intelPercent: 50 }, high: {},
+  });
+  assert.equal(deriveCaseView(mirror, snapshot(), entry.mirror, false).progressPercent, 50);
+  assert.equal(deriveCaseView(high, snapshot(), { inspected: entry.high.inspected }, false).progressPercent, 100);
+});
+
+test('进度可按作用域往返，畸形数据与存储异常安全降级', () => {
   const entries = new Map<string, string>();
   const storage = {
     getItem: (key: string) => entries.get(key) ?? null,
     setItem: (key: string, value: string) => { entries.set(key, value); },
   };
-  const local = markExamInspected({}, 'platform', 'lore');
-  const scoped = markCaseSolved(markWrongChant({}, 'high', '疫病尸魔'), 'high', 'high-miasma', 'sever');
+  const local = advanceLocalIntel({}, 'platform');
+  const scoped = markCaseSolved({}, 'high', 'high-miasma', 'sever');
   saveRegisterProgress(local, undefined, storage);
   saveRegisterProgress(scoped, 'chat-42', storage);
   assert.ok(entries.has(REGISTER_STORAGE_KEY));
   assert.deepEqual(loadRegisterProgress(undefined, storage), local);
   assert.deepEqual(loadRegisterProgress('chat-42', storage), scoped);
   assert.deepEqual(loadRegisterProgress('chat-43', storage), {});
-
   entries.set(REGISTER_STORAGE_KEY, '{');
   assert.deepEqual(loadRegisterProgress(undefined, storage), {});
-  entries.set(REGISTER_STORAGE_KEY, JSON.stringify({
-    mirror: { inspected: { vessel: 'true', taboo: true }, wrongNames: [5, '窃面水银鬼'], solvedVariantId: 'flower' },
-    platform: null,
-    unknown: { inspected: {} },
-  }));
-  assert.deepEqual(loadRegisterProgress(undefined, storage), {
-    mirror: { inspected: { taboo: true }, wrongNames: ['窃面水银鬼'] },
-  });
+  entries.set(REGISTER_STORAGE_KEY, JSON.stringify({ platform: null, high: [] }));
+  assert.deepEqual(loadRegisterProgress(undefined, storage), {});
   const blocked = {
     getItem() { throw new Error('read blocked'); },
     setItem() { throw new Error('write blocked'); },
@@ -274,19 +283,23 @@ test('残卷卷册仅随现行委托/遭遇或历史启封记录解锁，未接�
   assert.deepEqual(resolveUnlockedRegisterCaseIds(idleContext, restored), ['platform']);
 });
 
-test('委托表层摘要与禁忌提示不会在刚接单时提前触发三考显字', () => {
-  for (const item of COMMISSIONS) {
-    if (!item.enemyId || !Object.hasOwn(REGISTER_CASE_BY_ID, item.enemyId)) continue;
-    const caseDef = REGISTER_CASE_BY_ID[item.enemyId as keyof typeof REGISTER_CASE_BY_ID];
-    const stat = snapshot({
-      quest: {
-        名称: item.title,
-        表层要求: item.summary,
-        核心规则与弱点: `${item.tabooTip} 弱点：${item.weaknesses.join('、')}`,
-        进度: '已受托，待出发',
-      },
-    });
-    const view = deriveCaseView(caseDef, stat, undefined, true);
-    assert.equal(view.inspectedCount, 0, `${caseDef.id} 接单初始状态不应自动显字`);
+test('刚接单的 COMMISSIONS 表层摘要、禁忌与弱点均不会推进查明度', () => {
+  for (const caseDef of REGISTER_CASES) {
+    const item = COMMISSIONS.find(commission => commission.enemyId === caseDef.id);
+    assert.ok(item, `缺少 ${caseDef.id} 的接单数据`);
+    const rules = `${item.tabooTip} 弱点：${item.weaknesses.join('、')}`;
+    for (const 核心规则与弱点 of [rules, `${item.summary}\n${rules}`]) {
+      const stat = snapshot({
+        quest: {
+          名称: item.title,
+          表层要求: item.summary,
+          核心规则与弱点,
+          进度: '已受托，待出发',
+        },
+      });
+      const view = deriveCaseView(caseDef, stat, undefined, true);
+      assert.equal(view.progressPercent, 0, `${caseDef.id} 接单初始状态不应自动显字`);
+      assert.equal(view.isRevealed, false);
+    }
   }
 });

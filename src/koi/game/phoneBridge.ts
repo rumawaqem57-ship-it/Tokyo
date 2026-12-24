@@ -6,9 +6,15 @@ import {
   buildPhoneSystemPrompt,
   createDefaultPhoneData,
   DEFAULT_PHONE_API_CONFIG,
+  extractPersonaTagBlock,
+  formatContactChatLog,
+  formatContactWorldbookEntry,
+  formatMapBookmarkIntent,
+  getContactWorldbookEntryName,
   normalizePhoneData,
   PHONE_API_STORAGE_KEY,
   PHONE_CHAT_VAR_KEY,
+  PHONE_CONTACT_ENTRY_PREFIX,
   PHONE_DIGEST_PROMPT_ID,
   pickDemoReply,
   resetPhoneData,
@@ -27,6 +33,7 @@ export interface PhoneHostCapabilities {
   hasDigestInject: boolean;
   hasHostGenerate: boolean;
   hasCustomApi: boolean;
+  hasWorldbook: boolean;
 }
 
 type PromptMessage = { role: 'system' | 'assistant' | 'user'; content: string };
@@ -49,6 +56,31 @@ function getChatVariableApis() {
     replace: getTavernFn<WriteChatVariables>('replaceVariables'),
     upsert: getTavernFn<WriteChatVariables>('insertOrAssignVariables'),
   };
+}
+
+interface WorldbookEntryLike {
+  name: string;
+  enabled?: boolean;
+  content?: string;
+  [key: string]: unknown;
+}
+
+type ChatWorldbookName = (chatName?: string) => Promise<string | null> | string | null;
+type WorldbookUpdater = (entries: WorldbookEntryLike[]) => WorldbookEntryLike[];
+
+// Tavern Helper worldbook shapes: _reference/yaoguai2/@types/function/worldbook.d.ts.
+function getWorldbookApis() {
+  return {
+    getOrCreate: getTavernFn<ChatWorldbookName>('getOrCreateChatWorldbook'),
+    getName: getTavernFn<ChatWorldbookName>('getChatWorldbookName'),
+    read: getTavernFn<(name: string) => Promise<WorldbookEntryLike[]> | WorldbookEntryLike[]>('getWorldbook'),
+    update: getTavernFn<(name: string, updater: WorldbookUpdater) => unknown>('updateWorldbookWith'),
+  };
+}
+
+async function resolveChatWorldbookName(apis: ReturnType<typeof getWorldbookApis>, create: boolean) {
+  if (!create && apis.getName) return apis.getName('current');
+  return (await apis.getOrCreate?.('current')) ?? (await apis.getName?.('current')) ?? null;
 }
 
 interface DigestPrompt {
@@ -130,12 +162,14 @@ function hasCustomApi(config: PhoneApiConfig): boolean {
 export function inspectPhoneCapabilities(apiConfig?: PhoneApiConfig): PhoneHostCapabilities {
   const { read, replace, upsert } = getChatVariableApis();
   const { inject, uninject, extension } = getDigestApis();
+  const worldbook = getWorldbookApis();
   return {
     scopeId: getChatScopeId(),
     hasChatVars: Boolean(read && (upsert || replace)),
     hasDigestInject: Boolean((inject && uninject) || extension),
     hasHostGenerate: Boolean(getContextMethod('generateRaw') || getTavernFn('generateRaw')),
     hasCustomApi: hasCustomApi(apiConfig ?? loadPhoneApiConfig()),
+    hasWorldbook: Boolean((worldbook.getOrCreate || worldbook.getName) && worldbook.read && worldbook.update),
   };
 }
 
@@ -237,6 +271,169 @@ export function clearScopedPhoneData(
   return resetPhoneData(key, storage);
 }
 
+type WorldbookSyncOptions = { playerName?: string; preserveExistingPersona?: boolean };
+let worldbookWriteChain = Promise.resolve();
+
+function queueWorldbookWrite(updater: WorldbookUpdater, create = true): Promise<string | undefined> {
+  const scope = getChatScopeId();
+  const pending = worldbookWriteChain.then(async () => {
+    try {
+      const apis = getWorldbookApis();
+      if (!apis.update || scope !== getChatScopeId()) return undefined;
+      const name = await resolveChatWorldbookName(apis, create);
+      if (!name || scope !== getChatScopeId()) return undefined;
+      await apis.update(name, updater);
+      return name;
+    } catch {
+      // A failed host write must not block later writes or local phone data.
+      return undefined;
+    }
+  });
+  worldbookWriteChain = pending.then(() => undefined);
+  return pending;
+}
+
+function buildContactEntry(
+  contact: PhoneContact, options?: WorldbookSyncOptions, existing?: WorldbookEntryLike,
+): WorldbookEntryLike {
+  const preservePersonaBlock = options?.preserveExistingPersona && typeof existing?.content === 'string'
+    ? extractPersonaTagBlock(existing.content)
+    : null;
+  return {
+    ...existing,
+    name: getContactWorldbookEntryName(contact),
+    enabled: contact.worldbookEnabled,
+    content: formatContactWorldbookEntry(contact, options?.playerName, { preservePersonaBlock }),
+    strategy: { type: 'constant', keys: [], keys_secondary: { logic: 'and_any', keys: [] }, scan_depth: 'same_as_global' },
+    position: { type: 'at_depth', depth: 1, role: 'system', order: 210 },
+    probability: 100,
+    recursion: { prevent_incoming: true, prevent_outgoing: true, delay_until: null },
+  };
+}
+
+function upsertContactEntries(
+  entries: WorldbookEntryLike[], contacts: readonly PhoneContact[], options?: WorldbookSyncOptions, removeStale = false,
+): WorldbookEntryLike[] {
+  const pending = new Map(contacts.map(contact => [getContactWorldbookEntryName(contact), contact]));
+  const updated = entries.flatMap(entry => {
+    const contact = pending.get(entry.name);
+    if (contact) {
+      pending.delete(entry.name);
+      return [buildContactEntry(contact, options, entry)];
+    }
+    return removeStale && entry.name.startsWith(PHONE_CONTACT_ENTRY_PREFIX) ? [] : [entry];
+  });
+  for (const contact of pending.values()) updated.push(buildContactEntry(contact, options));
+  return updated;
+}
+
+export async function syncContactToWorldbook(
+  contact: PhoneContact, options?: WorldbookSyncOptions,
+): Promise<{ synced: boolean; entryName: string; worldbookName?: string }> {
+  const entryName = getContactWorldbookEntryName(contact);
+  const worldbookName = await queueWorldbookWrite(entries => upsertContactEntries(entries, [contact], options));
+  return worldbookName ? { synced: true, entryName, worldbookName } : { synced: false, entryName };
+}
+
+export async function syncAllContactsToWorldbook(
+  state: PhoneDataState, options?: WorldbookSyncOptions,
+): Promise<{ synced: boolean; count: number; worldbookName?: string }> {
+  const worldbookName = await queueWorldbookWrite(entries => upsertContactEntries(entries, state.contacts, options, true));
+  return worldbookName ? { synced: true, count: state.contacts.length, worldbookName } : { synced: false, count: 0 };
+}
+
+export async function deleteContactFromWorldbook(contactId: string): Promise<{ deleted: boolean; entryName: string }> {
+  const entryName = getContactWorldbookEntryName(contactId);
+  let deleted = false;
+  const worldbookName = await queueWorldbookWrite(entries => {
+    const retained = entries.filter(entry => entry.name !== entryName);
+    deleted = retained.length !== entries.length;
+    return deleted ? retained : entries;
+  }, false);
+  return { deleted: Boolean(worldbookName) && deleted, entryName };
+}
+
+export async function readContactWorldbookEntry(
+  contact: PhoneContact, playerName?: string,
+): Promise<{ content: string; source: 'worldbook' | 'local' }> {
+  try {
+    const apis = getWorldbookApis();
+    const scope = getChatScopeId();
+    const name = apis.read ? await resolveChatWorldbookName(apis, false) : null;
+    if (name && apis.read && scope === getChatScopeId()) {
+      const entries = await apis.read(name);
+      const entry = Array.isArray(entries) && entries.find(item => item.name === getContactWorldbookEntryName(contact));
+      const content = entry && typeof entry.content === 'string' ? entry.content.trim() : '';
+      if (content && scope === getChatScopeId()) {
+        if (!content.includes('<聊天>')) {
+          const chat = formatContactChatLog(contact.messages, contact.name, playerName);
+          return { content: `${content}\n\n<聊天>\n${chat}\n</聊天>`.replaceAll('{{', '｛｛'), source: 'worldbook' };
+        }
+        const preservePersonaBlock = extractPersonaTagBlock(content);
+        if (preservePersonaBlock) {
+          return { content: formatContactWorldbookEntry(contact, playerName, { preservePersonaBlock }), source: 'worldbook' };
+        }
+      }
+    }
+  } catch {
+    // The local persona and current messages still work without a readable worldbook.
+  }
+  return { content: formatContactWorldbookEntry(contact, playerName), source: 'local' };
+}
+
+interface CharacterLoreData {
+  character_book?: { entries?: unknown };
+  extensions?: { character_book?: { entries?: unknown } };
+  data?: Omit<CharacterLoreData, 'data'>;
+}
+
+export function readCharacterLoreContext(bindName: string, maxChars = 1200): string {
+  const name = bindName.trim().toLowerCase();
+  const limit = Math.trunc(maxChars);
+  if (!name || !Number.isFinite(limit) || limit <= 0) return '';
+
+  const matchesName = (value: unknown): boolean => typeof value === 'string' && value.toLowerCase().includes(name);
+  const matchesKeys = (value: unknown): boolean => Array.isArray(value) ? value.some(matchesName) : matchesName(value);
+  const seen = new Set<string>();
+  let result = '';
+  const appendEntries = (entries: unknown) => {
+    if (!Array.isArray(entries) && !isSnapshot(entries)) return;
+    for (const [id, entry] of Object.entries(entries)) {
+      if (!isSnapshot(entry) || entry.enabled === false || entry.disable === true || entry.disabled === true) continue;
+      if (![entry.keys, entry.key].some(matchesKeys) && !matchesName(entry.comment)) continue;
+      if ([id, entry.name, entry.comment].some(value => {
+        if (typeof value !== 'string') return false;
+        const label = value.trim();
+        return label.startsWith(PHONE_CONTACT_ENTRY_PREFIX) || label === PHONE_DIGEST_PROMPT_ID;
+      })) continue;
+
+      const content = typeof entry.content === 'string' ? entry.content.trim() : '';
+      if (!content || content.startsWith('【夜讯私信备忘】') || seen.has(content)) continue;
+      seen.add(content);
+      result = `${result}${result ? '\n\n' : ''}${content}`.slice(0, limit);
+      if (result.length >= limit) return;
+    }
+  };
+
+  try {
+    const data = getTavernFn<(name: 'current') => CharacterLoreData | null>('getCharData')?.('current');
+    // The raw helper type places the book in data.character_book. Some hosts expose it in extensions.
+    appendEntries(data?.extensions?.character_book?.entries ?? data?.data?.character_book?.entries
+      ?? data?.character_book?.entries ?? data?.data?.extensions?.character_book?.entries);
+  } catch {
+    // The global book can still be available when the character helper fails.
+  }
+  if (result.length < limit) {
+    try {
+      const host = (window.parent ?? window) as Window & { world_info?: { entries?: unknown } };
+      appendEntries(host.world_info?.entries);
+    } catch {
+      // Browser previews and cross-origin parents may not expose world info.
+    }
+  }
+  return result.replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+}
+
 interface StoryFloor {
   is_hidden?: boolean;
   name?: string;
@@ -244,7 +441,7 @@ interface StoryFloor {
   message?: string;
 }
 
-export async function readRecentStoryContext(maxFloors = 6, maxChars = 1400): Promise<string> {
+export async function readRecentStoryContext(maxFloors = 10, maxChars = 3200): Promise<string> {
   const limit = Math.trunc(maxFloors);
   if (!(limit > 0) || !(maxChars > 0)) return '';
 
@@ -293,7 +490,12 @@ let lastDigestSync: { signature: string; method: DigestSyncMethod } | undefined;
 export function syncPhoneDigestToHost(
   state: PhoneDataState, statData?: StatData, options?: { playerName?: string; force?: boolean },
 ): { synced: boolean; digest: string; method: DigestSyncMethod | 'none' } {
-  const digest = state.syncDigestToStory ? buildPhoneMemoryDigest(state, statData, options) : '';
+  let digest = '';
+  if (state.syncDigestToStory) {
+    digest = inspectPhoneCapabilities().hasWorldbook
+      ? state.mapBookmark ? formatMapBookmarkIntent(state.mapBookmark) : ''
+      : buildPhoneMemoryDigest(state, statData, options);
+  }
   const signature = `${getChatScopeId()}|${digest}`;
   const { inject, uninject, extension } = getDigestApis();
 
@@ -404,9 +606,11 @@ export async function requestPhoneAiReply(params: {
   apiConfig: PhoneApiConfig;
   playerName?: string;
   recentStoryOverride?: string;
+  customPhonePrompt?: string;
+  contactEntryOverride?: string;
   fetchImpl?: typeof fetch;
 }): Promise<{ reply: string; channel: PhoneHostChannel }> {
-  const { contact, statData, playerName, recentStoryOverride, fetchImpl } = params;
+  const { contact, statData, playerName, recentStoryOverride, customPhonePrompt, contactEntryOverride, fetchImpl } = params;
   const config = normalizeApiConfig(params.apiConfig);
   const useApi = config.mode === 'api' || (config.mode === 'auto' && hasCustomApi(config));
   if (useApi && !hasCustomApi(config)) throw new Error(MISSING_API);
@@ -419,8 +623,14 @@ export async function requestPhoneAiReply(params: {
     return { reply: pickDemoReply(contact, statData, lastUserText), channel: 'demo' };
   }
 
-  const story = recentStoryOverride ?? await readRecentStoryContext();
-  const systemPrompt = buildPhoneSystemPrompt(contact, statData, story, playerName);
+  const scope = getChatScopeId();
+  const story = recentStoryOverride ?? await readRecentStoryContext(10, 3200);
+  if (scope !== getChatScopeId()) throw new Error('聊天已切换，请在当前聊天重试');
+  const contactEntryContent = contactEntryOverride ?? (await readContactWorldbookEntry(contact, playerName)).content;
+  if (scope !== getChatScopeId()) throw new Error('聊天已切换，请在当前聊天重试');
+  const systemPrompt = buildPhoneSystemPrompt(contact, statData, story, playerName, {
+    customPrompt: customPhonePrompt, contactEntryContent, characterLore: readCharacterLoreContext(contact.name),
+  });
   const history: PromptMessage[] = contact.messages.slice(-12).map(message => ({
     role: message.sender === 'self' ? 'user' : 'assistant',
     content: message.text.replaceAll('{{', '｛｛'),
