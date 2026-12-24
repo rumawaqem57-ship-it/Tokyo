@@ -128,8 +128,8 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   },
   {
     id: 'combat-hand', act: 'combat', actLabel: '战斗篇',
-    title: '直接出牌、6 格行动槽与迅速牌',
-    body: '点牌或向上拖牌就能排进 6 格行动槽出击。带「迅速」标签的牌不扣敌动倒计时；每轮有 1 次免费换牌，搭档的常驻秘技（每回合固定可用的保底技能）也随时待命。',
+    title: '拖牌出击、6 格行动槽与迅速牌',
+    body: '单点卡牌可切换查看与预览，向上拖出卡牌即可排进 6 格行动槽出击。带「迅速」标签的牌不扣敌动倒计时；每轮有 1 次免费换牌，搭档的常驻秘技（每回合固定可用的保底技能）也随时待命。',
     targetSelector: ['[data-tutorial-target="combat-hand"]', '[data-tutorial-target="combat-slots"]'],
     preferSide: 'top', enterCombat: true,
   },

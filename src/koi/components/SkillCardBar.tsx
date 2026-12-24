@@ -15,7 +15,6 @@ import { playSfx } from '../audio';
 import { HEROINES } from '../playback/characters';
 import { PassionPips } from './BattleForeground';
 import { COMBAT_IMPACT_MS, type CombatImpact } from './CombatVfxLayer';
-import TargetingArrow from './TargetingArrow';
 
 export interface TacticalResult {
   details: string;
@@ -55,7 +54,17 @@ interface Props {
 type HeroTuning = Exclude<Tuning, { type: 'catalyze' }>;
 type Popup = HeroTuning['type'] | 'emergency' | 'deck' | null;
 type Drag = { key: string; x: number; y: number; anchorX: number; anchorY: number; locked: boolean };
-type ThrownCard = { id: number; entry: HandEntry; fromX: number; fromY: number; toX: number; toY: number };
+type ThrownCard = {
+  id: number;
+  entry: HandEntry;
+  mode: 'discard' | 'exhaust';
+  fromX: number;
+  fromY: number;
+  midX: number;
+  midY: number;
+  toX: number;
+  toY: number;
+};
 type Press = { id: number; x: number; y: number; anchorX: number; anchorY: number; moved: boolean };
 type ScheduledSwap = { target: string; beforeSlot: number };
 type HandEntry = ReturnType<typeof previewHandCard> & { card: BattleCard; tuning: Tuning | null; used: boolean; locked: boolean };
@@ -146,9 +155,13 @@ function TacticalControls({
   const [focused, setFocused] = useState<string | null>(null);
   const [armedKey, setArmedKey] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const [shot, setShot] = useState<Drag | null>(null);
-  const [thrown, setThrown] = useState<ThrownCard | null>(null);
+  const [thrownCards, setThrownCards] = useState<ThrownCard[]>([]);
   const thrownSeq = useRef(0);
+  const thrownTimers = useRef<number[]>([]);
+  const seenUids = useRef<Set<string>>(new Set());
+  const prevStateRef = useRef<BattleState | null>(null);
+  const drawTimers = useRef<number[]>([]);
+  const [freshDrawOrder, setFreshDrawOrder] = useState<Readonly<Record<string, number>>>({});
   const [tip, setTip] = useState<GlossaryTip | null>(null);
   const glossaryId = useId();
   const press = useRef<Press | null>(null);
@@ -233,7 +246,7 @@ function TacticalControls({
     });
   }, [state, tuning, played, full, outcome, action, slotIndex]);
 
-  const aimedKey = drag?.key ?? hovered ?? focused;
+  const aimedKey = drag?.key ?? hovered ?? armedKey ?? focused;
   const aimedCard = acceptingCards && !swapMode ? hand.find(entry => cardKey(entry.card) === aimedKey && !entry.used) : undefined;
   const preview = useMemo(() => {
     if (!aimedCard || aimedCard.error) return null;
@@ -303,7 +316,6 @@ function TacticalControls({
     setFocused(null);
     setArmedKey(null);
     setProblem(null);
-    setShot(null);
     cancelDrag();
     onCardStrike([]);
   }
@@ -419,17 +431,12 @@ function TacticalControls({
     return () => window.removeEventListener('keydown', handleEscape);
   }, []);
 
-  useEffect(() => {
-    if (!shot) return;
-    const timer = window.setTimeout(() => setShot(null), 220);
-    return () => window.clearTimeout(timer);
-  }, [shot]);
-
-  useEffect(() => {
-    if (!thrown) return;
-    const timer = window.setTimeout(() => setThrown(null), 210);
-    return () => window.clearTimeout(timer);
-  }, [thrown]);
+  useEffect(() => () => {
+    for (const timer of thrownTimers.current) window.clearTimeout(timer);
+    thrownTimers.current = [];
+    for (const timer of drawTimers.current) window.clearTimeout(timer);
+    drawTimers.current = [];
+  }, []);
 
   useEffect(() => {
     if (!tip) return;
@@ -445,7 +452,7 @@ function TacticalControls({
     };
   }, [tip]);
 
-  function playCard(entry: HandEntry, button: HTMLButtonElement, origin?: Press) {
+  function playCard(entry: HandEntry, button: HTMLButtonElement, release?: { x: number; y: number }) {
     if (!acceptingCards || confirmLock.current) return;
     const next = [...played, entry.card];
     const nextAction = { ...action, slots: next, tuning: entry.tuning };
@@ -455,18 +462,30 @@ function TacticalControls({
       setProblem(candidate.error ?? '当前无法打出这张牌');
       return;
     }
-    const target = button.closest('.koi-play')?.querySelector('[data-enemy-drop] .koi-enemy__portrait')?.getBoundingClientRect();
-    if (target) {
-      const source = button.getBoundingClientRect();
-      const fromX = origin?.anchorX ?? source.left + source.width / 2;
-      const fromY = origin?.anchorY ?? source.top + 12;
-      const toX = target.left + target.width / 2;
-      const toY = target.top + target.height * .47;
-      setShot({ key: cardKey(entry.card), x: toX, y: toY, anchorX: fromX, anchorY: fromY, locked: true });
-      if (hit.enemyHpLoss > 0 || hit.projectedShieldBreak > 0) {
-        setThrown({ id: ++thrownSeq.current, entry, fromX, fromY, toX, toY });
-      }
-    }
+    const stageRect = button.closest('.koi-play')?.getBoundingClientRect();
+    const discardRect = button.closest('.koi-tactics')?.querySelector('.koi-tactics__label, .koi-tactics__left')?.getBoundingClientRect();
+    const sourceRect = button.getBoundingClientRect();
+    const fromX = release?.x ?? (sourceRect.left + sourceRect.width / 2);
+    const fromY = release?.y ?? (sourceRect.top + sourceRect.height / 2);
+    const midX = stageRect ? stageRect.left + stageRect.width * 0.5 : window.innerWidth * 0.5;
+    const midY = stageRect ? stageRect.top + stageRect.height * 0.42 : window.innerHeight * 0.42;
+    const toX = discardRect ? discardRect.left + discardRect.width * 0.5 : (stageRect ? stageRect.left + 84 : 84);
+    const toY = discardRect ? discardRect.top + discardRect.height * 0.5 : (stageRect ? stageRect.bottom - 42 : window.innerHeight - 42);
+    const mode: ThrownCard['mode'] = (
+      entry.card.exhaust
+      || entry.card.ethereal
+      || entry.card.corrupted
+      || entry.card.kind === 'ephemeral'
+      || entry.card.kind === 'tactic'
+      || entry.card.kind === 'ritual'
+    ) ? 'exhaust' : 'discard';
+    const thrownId = ++thrownSeq.current;
+    setThrownCards(prev => [...prev, { id: thrownId, entry, mode, fromX, fromY, midX, midY, toX, toY }]);
+    const timer = window.setTimeout(() => {
+      thrownTimers.current = thrownTimers.current.filter(id => id !== timer);
+      setThrownCards(prev => prev.filter(item => item.id !== thrownId));
+    }, 410);
+    thrownTimers.current.push(timer);
     setPlayed(next);
     setTuning(entry.tuning);
     setAutoCancelled(false);
@@ -528,6 +547,7 @@ function TacticalControls({
     if (!start.moved && (event.pointerType === 'touch' ? -dy < 16 || Math.abs(dx) * 1.4 > -dy : Math.hypot(dx, dy) < 8)) return;
     start.moved = true;
     suppressClick.current = true;
+    setArmedKey(null);
     setDrag({
       key: cardKey(entry.card), x: event.clientX, y: event.clientY,
       anchorX: start.anchorX, anchorY: start.anchorY, locked: lockedAt(event, start),
@@ -541,7 +561,7 @@ function TacticalControls({
     cancelDrag();
     if (moved) {
       suppressClick.current = true;
-      if (lockedAt(event, start)) playCard(entry, event.currentTarget, start);
+      if (lockedAt(event, start)) playCard(entry, event.currentTarget, { x: event.clientX, y: event.clientY });
     }
   }
 
@@ -558,6 +578,58 @@ function TacticalControls({
     );
     return [...owned].sort((a, b) => sortWeight(a.card) - sortWeight(b.card));
   }, [hand, displayedHero]);
+
+  useLayoutEffect(() => {
+    const prevState = prevStateRef.current;
+    const isFreshDeal = prevState !== state
+      && played.length === 0
+      && swaps.length === 0
+      && (prevState === null
+        || prevState.turn !== state.turn
+        || prevState.enemyId !== state.enemyId
+        || state.turn === 1);
+    if (isFreshDeal) seenUids.current.clear();
+    prevStateRef.current = state;
+
+    const added: string[] = [];
+    for (const entry of hand) {
+      const uid = entry.card.uid;
+      if (!seenUids.current.has(uid)) {
+        seenUids.current.add(uid);
+        added.push(uid);
+      }
+    }
+    if (added.length === 0) return;
+
+    const addedSet = new Set(added);
+    const ordered: Record<string, number> = {};
+    let idx = 0;
+    for (const entry of activeCards) {
+      const uid = entry.card.uid;
+      if (addedSet.has(uid)) {
+        ordered[uid] = idx++;
+      }
+    }
+    for (const uid of added) {
+      if (ordered[uid] === undefined) ordered[uid] = idx++;
+    }
+    setFreshDrawOrder(prev => ({ ...prev, ...ordered }));
+    const timer = window.setTimeout(() => {
+      drawTimers.current = drawTimers.current.filter(id => id !== timer);
+      setFreshDrawOrder(prev => {
+        const next = { ...prev };
+        let changed = false;
+        for (const uid of added) {
+          if (uid in next) {
+            delete next[uid];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 620);
+    drawTimers.current.push(timer);
+  }, [state, hand, activeCards, played.length, swaps.length]);
 
   const handStatsByHero = useMemo(() => {
     const count: Partial<Record<HeroId, number>> = {};
@@ -588,7 +660,13 @@ function TacticalControls({
     : (liveActionCount <= 1 ? '下张非迅速牌触发敌动' : `敌动倒计时 ${liveActionCount}/${state.enemyActionMax}`);
 
   return (
-    <div className="koi-tactics__body" style={{ '--active-hero-accent': displayedHeroMeta.color } as CSSProperties}>
+    <div className="koi-tactics__body" style={{ '--active-hero-accent': displayedHeroMeta.color } as CSSProperties}
+      onClick={event => {
+        if (armedKey && !(event.target as HTMLElement | null)?.closest('.koi-skill-slot')) {
+          setArmedKey(null);
+          setFocused(null);
+        }
+      }}>
       <div className="koi-tactics__left" data-tutorial-target="combat-resources">
         <div className="koi-tactics__energy">
           <div className="koi-tactics__orb" role="img" data-preview={aimedCost !== null}
@@ -787,7 +865,18 @@ function TacticalControls({
             const labelId = glossaryId + '-card-' + cardIdx;
             const swappable = swapMode && canSwapEntry(entry);
             const cardAccent = entry.card.heroId ? HEROINES[entry.card.heroId].color : '#eab308';
-            return <div key={key} className="koi-skill-slot" style={{ '--hero-accent': cardAccent } as CSSProperties}
+            const drawIdx = freshDrawOrder[entry.card.uid];
+            const isDrawIn = drawIdx !== undefined;
+            return <div key={key} className="koi-skill-slot"
+              data-draw-in={isDrawIn || undefined}
+              style={{
+                '--hero-accent': cardAccent,
+                ...(isDrawIn ? {
+                  '--draw-delay': `${Math.min(drawIdx, 6) * 46}ms`,
+                  '--draw-from-x': `${-150 - cardIdx * 116}px`,
+                  '--draw-from-y': '88px',
+                } : {}),
+              } as CSSProperties}
               onPointerEnter={event => {
                 if (event.pointerType === 'touch') return;
                 setHovered(key);
@@ -795,7 +884,8 @@ function TacticalControls({
               onPointerLeave={() => setHovered(value => value === key ? null : value)}>
               <button type="button" className="koi-skill__play" aria-labelledby={labelId + ' ' + labelId + '-cost'}
                 aria-describedby={labelId + '-lines'}
-                title={swapMode ? (swappable ? '点击免费换牌（洗回重抽）' : '此牌不可换出') : entry.error ?? (entry.used ? '本轮已出' : undefined)}
+                aria-pressed={!swapMode && armedKey === key}
+                title={swapMode ? (swappable ? '点击免费换牌（洗回重抽）' : '此牌不可换出') : entry.error ?? (entry.used ? '本轮已出' : '单点切牌预览，向上拖出释放')}
                 disabled={swapMode ? !swappable : (!acceptingCards || entry.used || entry.locked)}
                 aria-disabled={swapMode ? !swappable : (Boolean(entry.error) || entry.locked || undefined)}
                 onFocus={event => {
@@ -820,15 +910,19 @@ function TacticalControls({
                     suppressClick.current = false;
                     return;
                   }
-                  const needArm = event.detail !== 0 && typeof document !== 'undefined'
-                    && (document.documentElement.dataset.layout === 'sm' || document.documentElement.dataset.touch === 'true');
-                  if (needArm && armedKey !== key) {
-                    setArmedKey(key);
-                    setFocused(key);
-                    playSfx('click');
+                  if (event.detail === 0) {
+                    playCard(entry, event.currentTarget);
                     return;
                   }
-                  playCard(entry, event.currentTarget);
+                  if (armedKey === key) {
+                    setArmedKey(null);
+                    setFocused(null);
+                  } else {
+                    setArmedKey(key);
+                    setFocused(key);
+                    if (entry.card.heroId) onHeroFocus(entry.card.heroId);
+                  }
+                  playSfx('click');
                 }} />
               <div className="koi-skill" {...cardAttributes(entry)} data-used={entry.used}
                 data-locked={entry.locked || undefined} data-drag-source={drag?.key === key}
@@ -932,25 +1026,30 @@ function TacticalControls({
       )}
 
       {ghost && drag && acceptingCards && createPortal(
-        <>
-          <div className="koi-skill koi-skill--drag" aria-hidden {...cardAttributes(ghost)}
-            style={{ '--hero-accent': ghost.card.heroId ? HEROINES[ghost.card.heroId].color : '#eab308',
-              left: Math.max(70, Math.min(window.innerWidth - 70, drag.x)), top: Math.max(213, drag.y) } as CSSProperties}>
-            <CardFace entry={ghost} roleBadge={cardRole(ghost)} />
-          </div>
-          <TargetingArrow {...drag} />
-        </>, document.body,
-      )}
-      {shot && !drag && createPortal(<TargetingArrow {...shot} strike />, document.body)}
-      {thrown && createPortal(
-        <div key={thrown.id} className="koi-skill koi-skill--thrown" aria-hidden {...cardAttributes(thrown.entry)}
-          style={{
-            '--hero-accent': thrown.entry.card.heroId ? HEROINES[thrown.entry.card.heroId].color : '#eab308',
-            '--throw-from-x': `${thrown.fromX}px`, '--throw-from-y': `${thrown.fromY}px`,
-            '--throw-dx': `${thrown.toX - thrown.fromX}px`, '--throw-dy': `${thrown.toY - thrown.fromY}px`,
-          } as CSSProperties}>
-          <CardFace entry={thrown.entry} roleBadge={cardRole(thrown.entry)} />
+        <div className="koi-skill koi-skill--drag" aria-hidden {...cardAttributes(ghost)}
+          data-locked={drag.locked || undefined}
+          style={{ '--hero-accent': ghost.card.heroId ? HEROINES[ghost.card.heroId].color : '#eab308',
+            left: Math.max(66, Math.min(window.innerWidth - 66, drag.x)),
+            top: Math.max(96, Math.min(window.innerHeight - 96, drag.y)) } as CSSProperties}>
+          <CardFace entry={ghost} roleBadge={cardRole(ghost)} />
+          <span className="koi-skill__drag-hint">{drag.locked ? '松手释放' : '上拖释放'}</span>
         </div>, document.body,
+      )}
+      {thrownCards.length > 0 && createPortal(
+        <>
+          {thrownCards.map(item => (
+            <div key={item.id} className="koi-skill koi-skill--thrown" aria-hidden
+              data-throw-mode={item.mode} {...cardAttributes(item.entry)}
+              style={{
+                '--hero-accent': item.entry.card.heroId ? HEROINES[item.entry.card.heroId].color : '#eab308',
+                '--throw-from-x': `${item.fromX}px`, '--throw-from-y': `${item.fromY}px`,
+                '--sts-mid-dx': `${item.midX - item.fromX}px`, '--sts-mid-dy': `${item.midY - item.fromY}px`,
+                '--sts-end-dx': `${item.toX - item.fromX}px`, '--sts-end-dy': `${item.toY - item.fromY}px`,
+              } as CSSProperties}>
+              <CardFace entry={item.entry} roleBadge={cardRole(item.entry)} />
+            </div>
+          ))}
+        </>, document.body,
       )}
       {tip && tip.anchor.isConnected && createPortal(
         <GlossaryPopover id={glossaryId} tip={tip} />, document.body,

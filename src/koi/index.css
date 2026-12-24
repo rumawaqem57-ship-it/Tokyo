@@ -4426,6 +4426,7 @@ textarea:focus-visible,
   box-shadow: 0 2px 6px #07040ab8;
 }
 .koi-tactics__bottom-rail {
+  order: 4;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -4799,13 +4800,14 @@ textarea:focus-visible,
   grid-area: 1 / 1 / 2 / -1;
   position: relative;
   display: grid;
-  gap: 4px;
+  gap: 8px;
   min-width: 0;
   overflow: visible;
 }
 .koi-tactics__above-hand {
+  order: 3;
   position: relative;
-  z-index: 20;
+  z-index: 60;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4821,6 +4823,9 @@ textarea:focus-visible,
 
 /* 角色切牌轨：单角色聚焦手牌 + 双人协力引导 */
 .koi-hero-switcher {
+  order: 2;
+  position: relative;
+  z-index: 60;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -4937,6 +4942,7 @@ textarea:focus-visible,
 
 .koi-tactics__left { z-index: 44; }
 .koi-tactics__deck {
+  order: 1;
   --deck-gap: 6px;
   --card-width: clamp(128px, 12.2cqw, 154px);
   --deck-card-size: min(var(--card-width), calc((100% - (var(--deck-cards) - 1) * var(--deck-gap)) / var(--deck-cards)));
@@ -4995,7 +5001,7 @@ textarea:focus-visible,
 .koi-skill:is([data-rank="2"], [data-rank="ritual"])::after {
   background: linear-gradient(90deg, transparent, #f5cc74 46%, transparent);
 }
-.koi-skill[data-drag-source="true"] { opacity: .45; }
+.koi-skill[data-drag-source="true"] { opacity: .22; }
 .koi-skill[data-used="true"] { opacity: .56; filter: saturate(.45); }
 .koi-skill[data-locked="true"] { filter: saturate(.65); }
 .koi-skill-slot:has(:focus-visible) .koi-skill {
@@ -5192,23 +5198,38 @@ textarea:focus-visible,
   z-index: 202;
   width: 132px;
   pointer-events: none;
-  transform: translate(-50%, calc(-100% - 14px)) rotate(-2deg);
+  transform: translate(-50%, -50%) scale(1.02) rotate(-2deg);
+  transition: transform 120ms cubic-bezier(.22, 1, .36, 1), box-shadow 120ms ease;
   box-shadow: 0 10px 24px #0a0612e6, 0 0 0 1px #f3c87b;
   animation: none;
 }
-.koi-targeting-arrow {
-  position: fixed;
-  inset: 0;
-  z-index: 201;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  color: #ffe3a4;
-  filter: drop-shadow(0 0 4px #eac070);
+.koi-skill.koi-skill--drag[data-locked="true"] {
+  transform: translate(-50%, -50%) scale(1.08) rotate(0deg);
+  box-shadow: 0 16px 34px #0a0612f2, 0 0 0 2px #9ef3ff, 0 0 24px #63d9ffaa;
 }
-.koi-targeting-arrow[data-locked="true"] { color: #fff4d1; filter: drop-shadow(0 0 4px #ffc667) drop-shadow(0 0 8px #ed855a); }
-.koi-targeting-arrow[data-strike="true"] { animation: koi-target-release 220ms ease-out both; }
-@keyframes koi-target-release { 0%, 33% { opacity: 1; } 100% { opacity: 0; } }
+.koi-skill__drag-hint {
+  position: absolute;
+  top: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #f5c451aa;
+  background: rgb(20 15 26 / 90%);
+  color: #ffe4a3;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+.koi-skill.koi-skill--drag[data-locked="true"] .koi-skill__drag-hint {
+  background: #f5d000;
+  border-color: #fff2a6;
+  color: #14171f;
+}
 
 @container (min-width: 950px) and (max-width: 1119px) {
   .koi-tactics__tunings {
@@ -5241,7 +5262,7 @@ textarea:focus-visible,
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   @container (min-width: 721px) {
-    .koi-skill-slot { --sink: 42px; }
+    .koi-skill-slot { --sink: 32px; }
     .koi-skill-slot > .koi-skill {
       --covered: var(--sink);
       top: calc(-1 * var(--sink));
@@ -5261,11 +5282,11 @@ textarea:focus-visible,
         & > .koi-skill {
           --covered: 0px;
           clip-path: none;
-          transform: translateY(-30px) scale(1.22);
+          transform: translateY(-10px) scale(1.12);
           border-color: var(--card-rim);
           box-shadow: 0 0 20px color-mix(in srgb, var(--card-rim) 72%, transparent), 0 14px 28px #07050de6;
         }
-        & .koi-skill__play { inset: calc(-64px - 33%) -11% 0; width: auto; height: auto; }
+        & .koi-skill__play { inset: -34px -5% 0; width: auto; height: auto; }
         & .koi-skill__details { position: static; opacity: 1; }
         & .koi-skill__keyword { pointer-events: auto; }
         & .koi-skill__artwork { transform: scale(1.06); }
@@ -5290,6 +5311,7 @@ textarea:focus-visible,
     justify-content: flex-start;
     overflow-x: auto;
     overscroll-behavior-x: contain;
+    padding-top: 16px;
     padding-bottom: 4px;
   }
 }
@@ -5348,17 +5370,47 @@ textarea:focus-visible,
   left: var(--throw-from-x);
   top: var(--throw-from-y);
   z-index: 205;
-  width: 112px;
+  width: 132px;
   pointer-events: none;
   transform-origin: center center;
-  box-shadow: 0 0 22px color-mix(in srgb, var(--card-rim, #f5cc74) 85%, transparent);
-  animation: koi-card-throw 190ms cubic-bezier(.16, .84, .32, 1) forwards;
+  box-shadow: 0 0 26px color-mix(in srgb, var(--card-rim, #f5cc74) 85%, transparent), 0 18px 36px #07050de8;
+  animation: koi-sts-discard 380ms cubic-bezier(.22, 1, .36, 1) forwards;
 }
-@keyframes koi-card-throw {
-  0% { transform: translate(-50%, -50%) scale(1.04) rotate(-6deg); opacity: 1; }
-  58% { transform: translate(calc(-50% + var(--throw-dx) * .74), calc(-50% + var(--throw-dy) * .62 - 42px)) scale(.74) rotate(12deg); opacity: .98; }
-  90% { transform: translate(calc(-50% + var(--throw-dx)), calc(-50% + var(--throw-dy))) scale(.44) rotate(22deg); opacity: .9; filter: brightness(2.2); }
-  100% { transform: translate(calc(-50% + var(--throw-dx)), calc(-50% + var(--throw-dy))) scale(.18) rotate(26deg); opacity: 0; }
+.koi-skill.koi-skill--thrown[data-throw-mode="exhaust"] {
+  animation-name: koi-sts-exhaust;
+}
+@keyframes koi-sts-discard {
+  0% { transform: translate(-50%, -50%) scale(1.06) rotate(0deg); opacity: 1; filter: brightness(1.08); }
+  26% { transform: translate(calc(-50% + var(--sts-mid-dx)), calc(-50% + var(--sts-mid-dy))) scale(1.12) rotate(0deg); opacity: 1; filter: brightness(1.22); }
+  50% { transform: translate(calc(-50% + var(--sts-mid-dx)), calc(-50% + var(--sts-mid-dy))) scale(1.09) rotate(0deg); opacity: 1; filter: brightness(1.06); }
+  100% { transform: translate(calc(-50% + var(--sts-end-dx)), calc(-50% + var(--sts-end-dy))) scale(.18) rotate(-22deg); opacity: 0; filter: brightness(1.15); }
+}
+@keyframes koi-sts-exhaust {
+  0% { transform: translate(-50%, -50%) scale(1.06) rotate(0deg); opacity: 1; filter: brightness(1.1); }
+  28% { transform: translate(calc(-50% + var(--sts-mid-dx)), calc(-50% + var(--sts-mid-dy))) scale(1.14) rotate(0deg); opacity: 1; filter: brightness(1.28); }
+  54% { transform: translate(calc(-50% + var(--sts-mid-dx)), calc(-50% + var(--sts-mid-dy))) scale(1.12) rotate(0deg); opacity: 1; filter: brightness(1.42); }
+  100% { transform: translate(calc(-50% + var(--sts-mid-dx)), calc(-50% + var(--sts-mid-dy) - 28px)) scale(.84) rotate(0deg); opacity: 0; filter: brightness(2.2) blur(4px); }
+}
+.koi-skill-slot[data-draw-in="true"] {
+  animation: koi-sts-draw 320ms cubic-bezier(.16, 1, .3, 1) var(--draw-delay, 0ms) backwards;
+  will-change: transform, opacity;
+}
+@keyframes koi-sts-draw {
+  0% {
+    transform: translate(var(--draw-from-x, -260px), var(--draw-from-y, 88px)) scale(.26) rotate(-24deg);
+    opacity: 0;
+  }
+  22% {
+    opacity: 1;
+  }
+  78% {
+    transform: translate(0, -6px) scale(1.03) rotate(1.2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(0, 0) scale(1) rotate(0deg);
+    opacity: 1;
+  }
 }
 .koi-battle-stage[data-shake] {
   --hit-shift: 4px;
@@ -5690,8 +5742,9 @@ textarea:focus-visible,
   .koi-tactics__endturn::after { transition: none; }
   .koi-enemy__float, .koi-battle-hero__slide:has([data-ready="true"], .koi-battle-portrait__initial),
   .koi-battle-hero__aura, .koi-battle-hero img, .koi-portrait .koi-l2d__fallback, .koi-l2d__css-breathe,
-  .koi-skill, .koi-hero-switcher__tab[data-synergy="true"],
-  .koi-targeting-arrow[data-strike="true"] { animation: none; }
+  .koi-skill, .koi-hero-switcher__tab[data-synergy="true"] { animation: none; }
+  .koi-skill.koi-skill--thrown { animation: none; opacity: 0; }
+  .koi-skill-slot[data-draw-in="true"] { animation: none; }
   .koi-battle-stage[data-shake] :is(.koi-battle-stage__scene, .koi-enemy__recoil),
   .koi-battle-stage[data-lunge] .koi-battle-hero__lunge, .koi-vfx__readout { animation: none; }
   .koi-vfx__cutin, .koi-vfx__blackout, .koi-vfx__kanji-flash, .koi-vfx__player-vignette { display: none; }
@@ -8215,17 +8268,19 @@ html, body, #root { height: 100dvh; }
   z-index: 6;
 }
 .koi-skill[data-armed="true"]::after {
-  content: "再点打出";
+  content: "上拖释放";
   position: absolute;
-  top: 32px;
-  left: 50%;
+  inset: 28px auto auto 50%;
+  height: auto;
   transform: translateX(-50%);
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
-  background: #f5d000;
-  color: #14171f;
+  border: 1px solid #f5c451aa;
+  background: rgb(20 15 26 / 90%);
+  color: #ffe4a3;
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 800;
+  line-height: 1.3;
   white-space: nowrap;
   z-index: 20;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
@@ -8281,14 +8336,37 @@ html, body, #root { height: 100dvh; }
 :root[data-layout="md"] .koi-arc__item { width: auto; flex: none; }
 :root[data-layout="md"] .koi-combat-top { inset: 0 10px auto 10px; }
 :root[data-layout="md"] .koi-tactics__deck {
-  --deck-card-size: 132px;
+  --deck-card-size: min(132px, calc((100% - (var(--deck-cards, 5) - 1) * var(--deck-gap)) / var(--deck-cards, 5)));
   flex-wrap: nowrap;
-  justify-content: safe center;
-  overflow-x: auto;
-  overflow-y: hidden;
+  justify-content: center;
+  overflow: visible;
   padding-bottom: 4px;
 }
 :root[data-layout="md"] .koi-skill-slot { flex: 0 0 var(--deck-card-size); width: var(--deck-card-size); }
+:root[data-layout="md"] .koi-tactics__deck:has(> :nth-child(7)) {
+  --deck-card-size: 122px;
+  justify-content: flex-start;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-top: 20px;
+  padding-bottom: 6px;
+}
+:root[data-layout="md"] .koi-tactics__deck:has(> :nth-child(7)) .koi-skill-slot {
+  --sink: 0px;
+}
+:root[data-layout="md"] .koi-tactics__deck:has(> :nth-child(7)) .koi-skill-slot > .koi-skill {
+  top: 0;
+  margin-bottom: 0;
+  transform: none;
+  clip-path: none;
+}
+:root[data-layout="md"] .koi-tactics__deck:has(> :nth-child(7)) .koi-skill-slot .koi-skill__details {
+  position: static;
+  opacity: 1;
+}
+:root[data-layout="md"] .koi-tactics__deck:has(> :nth-child(7)):not([data-dragging="true"]) .koi-skill-slot:is(:hover, :has(:focus-visible, [aria-pressed="true"])) > .koi-skill {
+  transform: translateY(-10px) scale(1.04);
+}
 
 /* 小屏（sm：≤ 600px，手机竖屏 / 窄侧栏 / 手动手机框） */
 :root[data-layout="sm"] .koi-title__bg { background-position: 78% 18%; }
@@ -8614,7 +8692,7 @@ html, body, #root { height: 100dvh; }
 :root[data-short="true"] .koi-choices { bottom: 138px; max-height: 44dvh; overflow-y: auto; }
 :root[data-short="true"] .koi-battle-stage { min-height: 112px; }
 :root[data-short="true"] .koi-combat-top { display: none; }
-:root[data-short="true"] .koi-tactics__deck { --deck-card-size: 120px; padding-top: 4px; }
+:root[data-short="true"] .koi-tactics__deck { --deck-card-size: 120px; padding-top: 12px; }
 :root[data-short="true"] .koi-skill { aspect-ratio: auto; min-height: 92px; padding: 6px 7px; }
 :root[data-short="true"] .koi-skill__artwork { display: none; }
 :root[data-short="true"] .koi-mp-sheet {
