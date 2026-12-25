@@ -1,8 +1,14 @@
 import type { BattleCard, CardId, HeroId, RitualCardId } from './combat-engine.d.ts';
-import { pendingBattleArtUrl } from './cutinAssets.ts';
 
 const CARD_ART_CDN = 'https://cdn.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@f7a0fa1/assets/cards/';
 const SPECIAL_CARD_CDN = 'https://cdn.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@319d49a/assets/cards/';
+const VARIANT_CARD_CDN = 'https://cdn.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@f51b54b/assets/cards/';
+
+function variantCardArtUrl(cardId: string): string {
+  const host = typeof window === 'undefined' ? '' : window.location.hostname;
+  const root = host === 'localhost' || host === '127.0.0.1' ? '/assets/cards/' : VARIANT_CARD_CDN;
+  return `${root}${cardId}.webp`;
+}
 
 const CARD_IDS_BY_HERO = {
   林栖: ['warmTea', 'goldenWard', 'bellPrayer', 'wardBanner', 'fortuneRitual', 'fortuneLantern', 'teaDivination', 'luckySlip'],
@@ -59,7 +65,7 @@ export function resolveCardArtFallbackUrl(card: CardArtSource): string {
 
 export function resolveCardArtCandidates(card: CardArtSource): readonly string[] {
   const fallback = resolveCardArtFallbackUrl(card);
-  if (fallback) return [pendingBattleArtUrl('cards', card.cardId), fallback];
+  if (fallback) return [variantCardArtUrl(card.cardId), fallback];
   const url = resolveCardArtUrl(card);
   return url ? [url] : [];
 }
