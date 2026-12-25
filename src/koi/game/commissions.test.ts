@@ -22,8 +22,9 @@ function withQuest(quest: Partial<StatData['世界']['当前委托']>): StatData
 }
 
 test('六条常驻委托按编号排列，情报与战斗数据一致', () => {
-  assert.deepEqual(COMMISSIONS.map(item => item.id), ['flower', 'platform', 'mirror', 'street', 'high', 'hunter']);
-  for (const [index, item] of COMMISSIONS.entries()) {
+  const standardCommissions = COMMISSIONS.filter(item => item.enemyId);
+  assert.deepEqual(standardCommissions.map(item => item.id), ['flower', 'platform', 'mirror', 'street', 'high', 'hunter']);
+  for (const [index, item] of standardCommissions.entries()) {
     assert.ok(item.enemyId);
     const enemy = ENEMIES[item.enemyId];
     assert.equal(item.code, 'NO.0' + (index + 1));
@@ -33,11 +34,20 @@ test('六条常驻委托按编号排列，情报与战斗数据一致', () => {
     assert.deepEqual(item.recommendedParty.map(id => HEROES[id].weakness).sort(), [...enemy.weaknesses].sort());
     assert.ok(Math.abs(item.tiltDeg) <= 1.3);
   }
+  // 约会委托额外检查
+  const dateCommissions = COMMISSIONS.filter(item => item.category === 'date');
+  assert.equal(dateCommissions.length, 4);
+  for (const item of dateCommissions) {
+    assert.ok(item.code.startsWith('DATE.'));
+    assert.equal(item.ruleLockNeeded, false);
+    assert.deepEqual(item.weaknesses, []);
+    assert.ok(item.summary.length > 0);
+  }
 });
 
 test('统计结果覆盖全部分类，空列表全为零', () => {
-  assert.deepEqual(countCommissionsByCategory(COMMISSIONS), { all: 6, anomaly: 3, patrol: 2, urgent: 1 });
-  assert.deepEqual(countCommissionsByCategory([]), { all: 0, anomaly: 0, patrol: 0, urgent: 0 });
+  assert.deepEqual(countCommissionsByCategory(COMMISSIONS), { all: 10, anomaly: 3, patrol: 2, urgent: 1, date: 4 });
+  assert.deepEqual(countCommissionsByCategory([]), { all: 0, anomaly: 0, patrol: 0, urgent: 0, date: 0 });
 });
 
 test('筛选按字段匹配关键词，并组合分类和已结案状态', () => {
@@ -104,17 +114,18 @@ test('按案名或关键字标记现行委托，空案名保持六条常驻单',
     hunter: ['篡录会密件', '执剪猎手', '陆鸢夜袭', '灰烬密件'],
   };
   for (const item of COMMISSIONS) {
+    if (!item.enemyId) continue; // 约会委托无敌人实体，跳过
     assert.ok(item.enemyId);
     for (const name of [item.title, ...aliases[item.enemyId]]) {
       const result = resolveBoardCommissions(withQuest({ 名称: name }));
       assert.equal(result.activeId, item.id);
-      assert.equal(result.items.length, 6);
+      assert.equal(result.items.length, 10);
     }
   }
   for (const name of ['', '  ', ' 无 ']) {
     const result = resolveBoardCommissions(withQuest({ 名称: name }));
     assert.equal(result.activeId, null);
-    assert.equal(result.items.length, 6);
+    assert.equal(result.items.length, 10);
   }
 });
 

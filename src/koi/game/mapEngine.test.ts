@@ -128,7 +128,7 @@ test('搭档在场时随玩家进裂痕，其余女主从状态或常住点定�
 test('裂痕委托同时出现在主节点和表层入口，只有主线委托标记为活跃', () => {
   const { activeCommissionId, badges } = resolveMapCommissions(DEFAULT_STAT_DATA);
   assert.equal(activeCommissionId, 'flower');
-  assert.equal(badges.length, 6);
+  assert.equal(badges.length, 10);
   const active = badges.find(item => item.isLive);
   assert.deepEqual([active?.id, active?.layer, active?.nodeId, active?.surfaceLinkNodeId],
     ['flower', 'rift', 'rift-flower', 'street']);

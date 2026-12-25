@@ -3,7 +3,7 @@ import type { EnemyId } from '../battle/combat-engine.d.ts';
 import { HERO_IDS, type HeroId } from '../playback/characters.ts';
 import { normalizeThreatClass, type StatData } from './mvuState.ts';
 
-export const COMMISSION_CATEGORIES = { anomaly: '怪谈调查', patrol: '巡夜讨伐', urgent: '紧急预警' } as const;
+export const COMMISSION_CATEGORIES = { anomaly: '怪谈调查', patrol: '巡夜讨伐', urgent: '紧急预警', date: '约会邀约' } as const;
 export type CommissionCategory = keyof typeof COMMISSION_CATEGORIES;
 export type CommissionFilter = 'all' | CommissionCategory;
 
@@ -30,6 +30,92 @@ export interface CommissionItem {
 }
 
 type StandardCommission = Omit<CommissionItem, 'code' | 'tier' | 'phase' | 'enemyId' | 'weaknesses' | 'ruleLockNeeded'> & { id: EnemyId };
+
+/** 约会委托不占 EnemyId，用单独结构体 */
+interface DateCommission {
+  id: string;
+  title: string;
+  client: string;
+  locationPath: string;
+  locationLabel: string;
+  phase: '昼' | '夜';
+  rewardText: string;
+  summary: string;
+  events: readonly [string, string, string]; // 三个随机事件池
+  recommendedParty: readonly HeroId[];
+  tiltDeg: number;
+}
+
+const DATE_COMMISSIONS: readonly DateCommission[] = [
+  {
+    id: 'date_shuangxu',
+    title: '谢霜序的旧神社踩点邀约',
+    client: '谢霜序',
+    locationPath: '公园/旧神社',
+    locationLabel: '北郊 · 旧神社',
+    phase: '昼',
+    rewardText: '好感度 +15（已恋情 +10）',
+    summary: '谢霜序以「踩点搜证」为名发出私人邀约——她在找一条裂隙潮汐的规律，但真正的原因只有你知道。',
+    events: [
+      '踩点时她在鸟居下发现了你落在路边的一张委托登记条，故意不吭声，看你翻了半天才敢回来捡。她嘴上说「顺手捡的」，走路却比平时快了一点。',
+      '她在旧档案馆翻出一本缺页的地方志，非说是你案卷里缺的那本。两人对着泛黄的纸页坐了一下午，她忽然低声说了句「这里以前是座庙」。',
+      '她约你在雨天的茶馆见面，给你看了一张没有写地址的纸条——上面只有一个模糊的地名轮廓，她说「这是我还没找到的东西」。',
+    ],
+    recommendedParty: ['谢霜序'],
+    tiltDeg: -0.5,
+  },
+  {
+    id: 'date_wenyang',
+    title: '温绫的咖啡与拓片之约',
+    client: '温绫',
+    locationPath: '温绫的咖啡馆/吧台',
+    locationLabel: '织语咖啡馆 · 吧台',
+    phase: '昼',
+    rewardText: '好感度 +15（已恋情 +10）',
+    summary: '温绫以「书肆新到拓片需要鉴定」为名邀你到咖啡馆——她煮了新咖啡豆，顺便想听听你最近在查什么。',
+    events: [
+      '她请你品一杯刚烘好的浅烘豆，聊了一下午产地和处理法。散场时她把杯子推过来：「你尝出来的那个果酸调，我记下来了。」',
+      '书肆来了一批旧拓片，她借机教你怎么看纸背的墨迹走向。你无意中说出一个地名，她的手指顿了一下，没接话，只是笑了笑。',
+      '她带你去听地下乐队排练，散场时手里多了两张票根。她说：「下一场演出，你要是想来，我给你留前排。」',
+    ],
+    recommendedParty: ['温绫'],
+    tiltDeg: 0.3,
+  },
+  {
+    id: 'date_jiangmian',
+    title: '姜眠的夜市与贝斯之约',
+    client: '姜眠',
+    locationPath: '商店街/街道',
+    locationLabel: '商店街 · 夜市',
+    phase: '夜',
+    rewardText: '好感度 +15（已恋情 +10）',
+    summary: '姜眠说「监控拍到你翻墙进花园」要挟你请客——其实只是想找个借口让你陪她逛夜市、吃炸鱿鱼。',
+    events: [
+      '她非要带你去尝刚出锅的炸鱿鱼，边吃边讲乐队下一场演出的事。你说「你讲这些我听不懂」，她把筷子一放：「那你看着我讲。」',
+      '她说监控拍到你翻墙进花园，以此要挟你请客。你们一路吃到江边步道，她忽然说：「其实我翻墙进来过很多次，今天带你走正门。」',
+      '夜跑带你绕了三条巷子，最后在你常去的那家书店门口停下。她喘着气说：「跑完了。现在陪我进去坐一会儿，就当你欠我的。」',
+    ],
+    recommendedParty: ['姜眠'],
+    tiltDeg: 0.9,
+  },
+  {
+    id: 'date_jiangwanzhao',
+    title: '江晚照的档案馆之约',
+    client: '江晚照',
+    locationPath: '公园/步道',
+    locationLabel: '城南 · 旧档案馆外的步道',
+    phase: '昼',
+    rewardText: '好感度 +15（已恋情 +10）',
+    summary: '江晚照以「查一份 1970 年代地方志」为名约你在档案馆见面——她说那里有一批待销毁的旧志，或许对你有用。',
+    events: [
+      '她带你查一份 1970 年代的地方志，聊到一半忽然说起小时候的事——她说她小时候也住在老街，后来搬走了，再没回来过。',
+      '她说整理旧物时翻出一张照片，问你认不认得照片上的人。照片里是个年轻女人，站在暮川事务所门口，背景是你现在看到的那扇门。',
+      '雨天约在图书馆，各自看各自的书。散场时她说：「你看的是侦探小说，我看的是地方志。我们看的东西不一样，但坐在同一张桌子上。」',
+    ],
+    recommendedParty: ['江晚照'],
+    tiltDeg: -0.8,
+  },
+];
 
 const STANDARD_COMMISSIONS: readonly StandardCommission[] = [
   {
@@ -76,10 +162,27 @@ const STANDARD_COMMISSIONS: readonly StandardCommission[] = [
   },
 ];
 
-export const COMMISSIONS: readonly CommissionItem[] = STANDARD_COMMISSIONS.map((item, index) => ({
-  ...item, code: 'NO.0' + (index + 1), phase: '夜', enemyId: item.id, tier: normalizeThreatClass(ENEMY_PROFILES[item.id].tier),
-  weaknesses: ENEMIES[item.id].weaknesses, ruleLockNeeded: ENEMIES[item.id].ruleLock,
-}));
+export const COMMISSIONS: readonly CommissionItem[] = [
+  ...STANDARD_COMMISSIONS.map((item, index) => ({
+    ...item, code: 'NO.0' + (index + 1), phase: '夜' as const,
+    enemyId: item.id, tier: normalizeThreatClass(ENEMY_PROFILES[item.id].tier),
+    weaknesses: ENEMIES[item.id].weaknesses, ruleLockNeeded: ENEMIES[item.id].ruleLock,
+  })),
+  ...DATE_COMMISSIONS.map((item, index) => ({
+    ...item,
+    code: 'DATE.' + (index + 1),
+    category: 'date' as const,
+    tier: '未接触' as StatData['世界']['当前委托']['怪异阶级'],
+    drops: [] as readonly string[],
+    ruleLockNeeded: false,
+    tabooTip: '',
+    weaknesses: [] as readonly string[],
+    enemyId: undefined as EnemyId | undefined,
+    // 每次加载随机抽取三个约会事件之一展示给玩家
+    summary: item.events[Math.floor(Math.random() * item.events.length)],
+    isCustomLive: false as const,
+  })),
+];
 
 const NAME_HINTS: Record<EnemyId, RegExp> = {
   flower: /白桔梗|花店/, platform: /站台|23[:：]45/, mirror: /镜/,
@@ -87,7 +190,7 @@ const NAME_HINTS: Record<EnemyId, RegExp> = {
 };
 
 export function countCommissionsByCategory(items: readonly CommissionItem[]) {
-  const counts = { all: items.length, anomaly: 0, patrol: 0, urgent: 0 };
+  const counts = { all: items.length, anomaly: 0, patrol: 0, urgent: 0, date: 0 };
   for (const item of items) counts[item.category]++;
   return counts;
 }
