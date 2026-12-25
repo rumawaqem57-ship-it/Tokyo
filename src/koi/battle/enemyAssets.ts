@@ -23,7 +23,7 @@ export function resolveEnemyVisual(enemyNameOrId: string) {
   };
 }
 
-const ENEMY_MAIN_CDN = 'https://cdn.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@main/assets/enemies/';
+const ENEMY_MAIN_CDN = 'https://cdn.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@f51b54b/assets/enemies/';
 const enemyAssetRoot = typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname)
   ? '/assets/enemies/' : ENEMY_MAIN_CDN;
 

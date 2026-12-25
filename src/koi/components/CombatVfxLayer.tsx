@@ -1,8 +1,7 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { EPIPHANY_BY_CARD } from '../battle/combat-engine.generated.mjs';
 import type { CardEmblem, CardPreview, HeroId, RegularCardId } from '../battle/combat-engine.d.ts';
-import { resolveCutinUrl } from '../battle/cutinAssets';
 import { CombatPortrait } from './BattleForeground';
 import CombatVfxCanvas, { type VfxBurst } from './CombatVfxCanvas';
 
@@ -60,15 +59,6 @@ function cutinSubtitle(impact: CombatImpact): string | undefined {
   if (card?.willTriggerResonance?.mode === 'triple') return '星印共鸣';
 }
 
-function CutinPortrait({ heroId }: { heroId: HeroId }) {
-  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
-  return <div className="koi-vfx__cutin-art">
-    {status !== 'ready' && <CombatPortrait heroId={heroId} />}
-    {status !== 'failed' && <img src={resolveCutinUrl(heroId)} alt="" draggable={false}
-      data-ready={status === 'ready'} onLoad={() => setStatus('ready')} onError={() => setStatus('failed')} />}
-  </div>;
-}
-
 function splitDamagePops(total: number, hits: number): number[] {
   const count = Math.max(1, Math.min(5, hits));
   if (count === 1 || total <= 1) return [total];
@@ -119,11 +109,8 @@ export default function CombatVfxLayer({ impact, backdrop }: { impact: CombatImp
     <div className="koi-vfx__impact" data-heavy={heavy}>
       {(school || severity === 'break') && <CombatVfxCanvas burst={burst} />}
       {subtitle && heroId && <div className="koi-vfx__cutin" aria-hidden="true">
-        <CutinPortrait heroId={heroId} />
-        <div className="koi-vfx__cutin-caption">
-          <small>{subtitle}</small>
-          <strong>{awakening?.name ?? card?.name}</strong>
-        </div>
+        <div className="koi-vfx__cutin-art"><CombatPortrait heroId={heroId} /></div>
+        <strong>{awakening?.name ?? card?.name}</strong>
       </div>}
       <div className="koi-vfx__readout" role="status" data-weak={card?.isWeaknessHit} data-boosted={card?.damageDelta === 'boosted'}>
         {damagePops.length > 0 && (

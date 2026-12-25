@@ -1,7 +1,7 @@
 import { HEROINES, portraitFor, type HeroId } from '../playback/characters';
 import type { EnemyId } from './combat-engine.d.ts';
 import { CARD_ART_URLS, heroCardArtUrls } from './cardAssets';
-import { ENEMY_ASSETS } from './enemyAssets';
+import { ENEMY_ASSETS, STREET_VARIANT_ASSETS, VANGUARD_ASSETS } from './enemyAssets';
 import { LOCATION_IMAGES } from '../playback/locationImages';
 import { TITLE_BG } from '../titleAssets';
 import { LAYERED_RIGS, layeredRigFor, rigPartUrl, type LayeredRigId } from '../components/live2dRigs';
@@ -112,12 +112,22 @@ export function loadSpriteImage(url: string, options?: { cors?: boolean }): Prom
   return request;
 }
 
-function heroSpriteUrls({ backPortrait, attackPortrait, portrait }: (typeof HEROINES)[HeroId]) {
-  return [backPortrait, attackPortrait, portrait];
+function heroSpriteUrls({ backPortrait, attackPortrait, truePortrait, portrait }: (typeof HEROINES)[HeroId]) {
+  return [backPortrait, attackPortrait, truePortrait, portrait];
 }
 
 export function warmBattleSprites(activeParty: readonly HeroId[], activeEnemyId?: EnemyId | null): void {
   if (typeof Image === 'undefined') return;
+
+  const activeVanguard = activeEnemyId && activeEnemyId !== 'street'
+    ? VANGUARD_ASSETS[activeEnemyId]
+    : !activeEnemyId ? VANGUARD_ASSETS.flower : null;
+  if (activeVanguard) void loadSpriteImage(activeVanguard).catch(() => {});
+  if (activeEnemyId === 'street') {
+    for (const variant of STREET_VARIANT_ASSETS) {
+      void loadSpriteImage(variant.src).catch(() => {});
+    }
+  }
 
   for (const url of [
     ...activeParty.flatMap(id => heroSpriteUrls(HEROINES[id])),
@@ -141,7 +151,13 @@ export function warmBattleSprites(activeParty: readonly HeroId[], activeEnemyId?
   if (backgroundScheduled) return;
   backgroundScheduled = true;
   const warmAll = () => {
-    const urls = [...Object.values(HEROINES).flatMap(heroSpriteUrls), ...Object.values(ENEMY_ASSETS), ...CARD_ART_URLS];
+    const urls = [
+      ...Object.values(HEROINES).flatMap(heroSpriteUrls),
+      ...Object.values(ENEMY_ASSETS),
+      ...Object.values(VANGUARD_ASSETS),
+      ...STREET_VARIANT_ASSETS.map(v => v.src),
+      ...CARD_ART_URLS,
+    ];
     const warmNext = async () => {
       let url: string | undefined;
       while ((url = urls.shift()) !== undefined) {
