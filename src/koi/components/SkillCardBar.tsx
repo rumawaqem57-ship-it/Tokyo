@@ -1,12 +1,12 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  CARD_META, COMBAT_RULES as RULES, DEFAULT_FIXED_CARD_BY_HERO,
-  HEROES, KEYWORD_GLOSSARY, UNLOCK_CATALOG, swapHandCard,
+  BATTLE_FORMS, CARD_META, COMBAT_RULES as RULES, DEFAULT_FIXED_CARD_BY_HERO,
+  EPIPHANY_BY_CARD, HEROES, KEYWORD_GLOSSARY, UNLOCK_CATALOG, swapHandCard,
 } from '../battle/combat-engine.generated.mjs';
 import type {
   BattleAction, BattleCard, BattleState, CardEmblem, CardPreview, EnemyId, EpiphanyBranchId,
-  HeroId, HeroMap, Keyword, PendingEpiphany, RegularCardId, SlotIndex, Tuning, TurnPreview,
+  FormId, HeroId, HeroMap, Keyword, PendingEpiphany, RegularCardId, SlotIndex, Tuning, TurnPreview,
 } from '../battle/combat-engine.d.ts';
 import { resolveCardArtUrl } from '../battle/cardAssets';
 import { getCachedSprite, loadSpriteImage } from '../battle/spritePreloader';
@@ -46,6 +46,7 @@ interface Props {
     heroId: HeroId,
     nextDeck: readonly [RegularCardId, RegularCardId, RegularCardId, RegularCardId],
     nextFixed?: RegularCardId,
+    initialEpiphany?: { cardId: RegularCardId; branchId: EpiphanyBranchId } | null,
   ) => void;
   onChooseEpiphany?: (heroId: HeroId, cardId: RegularCardId, branchId: EpiphanyBranchId) => void;
   onOpenRegister?: (enemyId: EnemyId) => void;
@@ -225,6 +226,13 @@ function TacticalControls({
     [state, outcome, played.length],
   );
   const liveBlock = outcome.valid && played.length > 0 ? outcome.totalBlock : state.block;
+  const liveActiveForms = useMemo<readonly FormId[]>(() => {
+    const ids = new Set<FormId>(state.activeForms);
+    if (outcome.valid && played.length > 0) {
+      for (const formId of outcome.result?.activeForms ?? []) ids.add(formId);
+    }
+    return [...ids];
+  }, [state.activeForms, outcome, played.length]);
 
   const hand = useMemo<HandEntry[]>(() => {
     const pool = availableCards(state, { ...action, priorSlots: played });
@@ -359,15 +367,20 @@ function TacticalControls({
   const displayedHero: HeroId = activeHero && state.party.includes(activeHero) ? activeHero : state.party[0];
   const displayedHeroMeta = HEROINES[displayedHero];
 
-  // 配卡弹窗本地草稿状态（6 选 4 + 指定常驻秘技）
+  // 配卡弹窗本地草稿状态（6 选 4 + 指定常驻秘技 + 战前预装 1 枚流派灵光）
   const [deckDraft, setDeckDraft] = useState<RegularCardId[]>([]);
   const [fixedDraft, setFixedDraft] = useState<RegularCardId>(DEFAULT_FIXED_CARD_BY_HERO[displayedHero]);
+  const [imprintCardDraft, setImprintCardDraft] = useState<RegularCardId | null>(null);
+  const [imprintBranchDraft, setImprintBranchDraft] = useState<EpiphanyBranchId>('power');
 
   function openDeckPopup() {
     const curDeck = [...(state.deckByHero[displayedHero] ?? Object.keys(HEROES[displayedHero].cards).slice(0, 4))] as RegularCardId[];
     const curFixed = state.fixedCardByHero[displayedHero] ?? curDeck[0];
+    const existingImprintCard = curDeck.find(cardId => state.epiphanyByCard[cardId]);
     setDeckDraft(curDeck);
     setFixedDraft(curDeck.includes(curFixed) ? curFixed : curDeck[0]);
+    setImprintCardDraft(existingImprintCard ?? null);
+    setImprintBranchDraft(existingImprintCard ? state.epiphanyByCard[existingImprintCard] ?? 'power' : 'power');
     setPopup(popup === 'deck' ? null : 'deck');
   }
 
@@ -377,6 +390,7 @@ function TacticalControls({
         if (prev.length <= 1) return prev;
         const next = prev.filter(id => id !== cardId);
         if (fixedDraft === cardId) setFixedDraft(next[0]);
+        if (imprintCardDraft === cardId) setImprintCardDraft(null);
         return next;
       }
       if (prev.length >= 4) return prev;
@@ -389,7 +403,10 @@ function TacticalControls({
     if (!onDeckSwap || deckDraft.length !== 4) return;
     const tuple = deckDraft as [RegularCardId, RegularCardId, RegularCardId, RegularCardId];
     const nextFixed = tuple.includes(fixedDraft) ? fixedDraft : tuple[0];
-    onDeckSwap(displayedHero, tuple, nextFixed);
+    const nextImprint = imprintCardDraft && tuple.includes(imprintCardDraft)
+      ? { cardId: imprintCardDraft, branchId: imprintBranchDraft }
+      : null;
+    onDeckSwap(displayedHero, tuple, nextFixed, nextImprint);
     setPopup(null);
     playSfx('resonance');
   }
@@ -471,10 +488,13 @@ function TacticalControls({
     const midY = stageRect ? stageRect.top + stageRect.height * 0.42 : window.innerHeight * 0.42;
     const toX = discardRect ? discardRect.left + discardRect.width * 0.5 : (stageRect ? stageRect.left + 84 : 84);
     const toY = discardRect ? discardRect.top + discardRect.height * 0.5 : (stageRect ? stageRect.bottom - 42 : window.innerHeight - 42);
+    const isFormCard = entry.card.kind === 'normal'
+      && Boolean(entry.card.branchId && EPIPHANY_BY_CARD[entry.card.cardId]?.[entry.card.branchId]?.form);
     const mode: ThrownCard['mode'] = (
       entry.card.exhaust
       || entry.card.ethereal
       || entry.card.corrupted
+      || isFormCard
       || entry.card.kind === 'ephemeral'
       || entry.card.kind === 'tactic'
       || entry.card.kind === 'ritual'
@@ -770,6 +790,44 @@ function TacticalControls({
                     );
                   })}
                 </div>
+                <div className="koi-deck-builder__imprint">
+                  <div className="koi-deck-builder__imprint-head">
+                    <b>✦ 流派灵光印记（战前预装 1 枚）</b>
+                    <small>开局即生效，战中仍可再触发 1 次灵光</small>
+                  </div>
+                  <div className="koi-deck-builder__imprint-cards">
+                    <button type="button" className="koi-deck-builder__chip"
+                      aria-pressed={imprintCardDraft === null}
+                      onClick={() => { setImprintCardDraft(null); playSfx('click'); }}>
+                      随机领悟
+                    </button>
+                    {deckDraft.map(cardId => (
+                      <button type="button" key={cardId} className="koi-deck-builder__chip"
+                        aria-pressed={imprintCardDraft === cardId}
+                        onClick={() => { setImprintCardDraft(cardId); playSfx('click'); }}>
+                        {CARD_META[cardId].name}
+                      </button>
+                    ))}
+                  </div>
+                  {imprintCardDraft && (
+                    <div className="koi-deck-builder__imprint-branches">
+                      {BRANCH_ORDER.map(branchId => {
+                        const branch = EPIPHANY_BY_CARD[imprintCardDraft]?.[branchId];
+                        if (!branch) return null;
+                        return (
+                          <button type="button" key={branchId} className="koi-deck-builder__branch"
+                            data-branch={branchId} data-form={branch.form ? 'true' : undefined}
+                            aria-pressed={imprintBranchDraft === branchId}
+                            title={branch.description}
+                            onClick={() => { setImprintBranchDraft(branchId); playSfx('click'); }}>
+                            <span>{branch.form ? '✦ ' : ''}{branch.title}</span>
+                            <small>{branch.tag ?? BRANCH_SUBTITLE[branchId]}</small>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
                 <div className="koi-deck-builder__foot">
                   <button type="button" className="koi-deck-builder__apply" disabled={deckDraft.length !== 4} onClick={commitDeckDraft}>
                     应用构筑并重发手牌
@@ -807,6 +865,8 @@ function TacticalControls({
             const breakdown = (outcome.valid && played.length > 0 ? outcome.result?.breakdownByHero[heroId] : undefined) ?? state.breakdownByHero[heroId];
             const ritualDiscount = state.ritualDiscountByHero[heroId] ?? 0;
             const hasEpiphany = Boolean(state.epiphanyChosenByHero[heroId] || epiphanyChoices[heroId]);
+            const heroDeck = state.deckByHero[heroId] ?? [];
+            const preinstalledCount = heroDeck.filter(id => Boolean(state.epiphanyByCard[id])).length;
             const hasSpark = Boolean(handStatsByHero.spark[heroId]);
             const handCount = handStatsByHero.count[heroId] ?? 0;
             const ritualReady = passion >= RULES.maxPassion;
@@ -839,6 +899,7 @@ function TacticalControls({
                 {breakdown && <em className="koi-hero-switcher__strain">崩·剩{breakdown.remaining}</em>}
                 {ritualDiscount > 0 && <em className="koi-hero-switcher__awakened">仪−{ritualDiscount}</em>}
                 {!breakdown && hasSpark && !hasEpiphany && <em className="koi-hero-switcher__fusion">✦灵光</em>}
+                {preinstalledCount > 0 && !hasEpiphany && <em className="koi-hero-switcher__imprint">印×{preinstalledCount}</em>}
                 {hasEpiphany && <em className="koi-hero-switcher__awakened">已进化</em>}
                 {synergyReady && <em className="koi-hero-switcher__synergy">协力+{RULES.synergyMp}灵</em>}
               </button>
@@ -848,6 +909,20 @@ function TacticalControls({
             <span className="koi-hero-switcher__tactic-pill" title="已抽到的守境策令显示在手牌末尾，迅速不推敌动">
               策令 ×{handStatsByHero.tacticCount}
             </span>
+          )}
+          {liveActiveForms.length > 0 && (
+            <div className="koi-hero-switcher__forms" aria-label="已激活常驻形态">
+              {liveActiveForms.map(formId => {
+                const form = BATTLE_FORMS[formId];
+                return (
+                  <span key={formId} className="koi-form-chip"
+                    style={{ '--hero-accent': HEROINES[form.heroId].color } as CSSProperties}
+                    title={`${form.heroId} · ${form.name}：${form.description}`}>
+                    ✦ {form.shortLabel}
+                  </span>
+                );
+              })}
+            </div>
           )}
         </div>
         <div
@@ -999,23 +1074,27 @@ function TacticalControls({
                 const branch = activeEpiphany.branches[branchId];
                 const baseMeta = CARD_META[activeEpiphany.cardId];
                 const nextCost = Math.max(0, baseMeta.cost - (branch.costReduction ?? 0));
+                const isForm = Boolean(branch.form);
                 return (
                   <button
                     type="button"
                     key={branchId}
                     className="koi-epiphany-card"
                     data-branch={branchId}
+                    data-form={isForm || undefined}
                     onClick={() => pickEpiphanyBranch(branchId)}
                   >
                     <div className="koi-epiphany-card__top">
-                      <span className="koi-epiphany-card__tag">{BRANCH_SUBTITLE[branchId]}</span>
+                      <span className="koi-epiphany-card__tag">
+                        {isForm ? '✦ 形态·本场常驻' : (branch.tag ?? BRANCH_SUBTITLE[branchId])}
+                      </span>
                       <b className="koi-epiphany-card__cost">
                         {nextCost !== baseMeta.cost ? <>{baseMeta.cost}→<em>{nextCost}灵</em></> : `${nextCost}灵`}
                       </b>
                     </div>
-                    <strong>{branch.title}进化</strong>
+                    <strong>{branch.title}</strong>
                     <p>{branch.description}</p>
-                    <span className="koi-epiphany-card__cta">选择此进化 →</span>
+                    <span className="koi-epiphany-card__cta">{isForm ? '展开形态 →' : '选择此进化 →'}</span>
                   </button>
                 );
               })}
@@ -1149,6 +1228,10 @@ function CardFace({ entry: { card, preview, shortLines, locked }, roleBadge, lab
 }) {
   const isAwakened = Boolean(card.awakened || preview?.isAwakened);
   const branchId = card.branchId ?? preview?.branchId;
+  const branchInfo = card.kind === 'normal' && branchId ? EPIPHANY_BY_CARD[card.cardId]?.[branchId] : undefined;
+  const branchLabel = branchInfo?.form
+    ? `形态·${BATTLE_FORMS[branchInfo.form].shortLabel}`
+    : branchInfo?.title ?? (branchId ? BRANCH_BADGE[branchId] : undefined);
   const isSwift = Boolean(card.swift || preview?.swift);
   const rank = card.corrupted
     ? '妄执·耗尽'
@@ -1157,9 +1240,9 @@ function CardFace({ entry: { card, preview, shortLines, locked }, roleBadge, lab
       : card.kind === 'ritual'
         ? (card.cost < RULES.ritualCost ? '解封仪式' : '真名仪式')
         : card.fixed
-          ? (branchId ? `常驻·${BRANCH_BADGE[branchId]}` : '常驻秘技')
-          : branchId
-            ? BRANCH_BADGE[branchId]
+          ? (branchLabel ? `常驻·${branchLabel}` : '常驻秘技')
+          : branchLabel
+            ? branchLabel
             : card.kind === 'ephemeral'
               ? `临时×${card.copies}`
               : isAwakened ? '2★灵光' : '常规';

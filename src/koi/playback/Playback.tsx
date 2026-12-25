@@ -71,13 +71,44 @@ function breakDemoRegisterLock(battle: BattleState, branchId?: ResolutionBranchI
   };
 }
 
+const EPIPHANY_PRESET_KEY = 'koi_epiphany_presets_v1';
+type EpiphanyPresetMap = Partial<Record<HeroId, { cardId: RegularCardId; branchId: EpiphanyBranchId }>>;
+
+function loadEpiphanyPresets(): EpiphanyPresetMap {
+  try {
+    const raw = window.localStorage.getItem(EPIPHANY_PRESET_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed as EpiphanyPresetMap;
+  } catch {
+    return {};
+  }
+}
+
+function saveEpiphanyPresets(presets: EpiphanyPresetMap): void {
+  try {
+    window.localStorage.setItem(EPIPHANY_PRESET_KEY, JSON.stringify(presets));
+  } catch {
+    // 隐私模式或存储受限时静默忽略
+  }
+}
+
+function flattenEpiphanyPresets(presets: EpiphanyPresetMap): Partial<Record<RegularCardId, EpiphanyBranchId>> {
+  const flat: Partial<Record<RegularCardId, EpiphanyBranchId>> = {};
+  for (const entry of Object.values(presets)) {
+    if (entry?.cardId && entry?.branchId) flat[entry.cardId] = entry.branchId;
+  }
+  return flat;
+}
+
 function makeRegisterDemoBattle(
   enemyId: EnemyId,
   party: readonly HeroId[] | undefined,
   scenePath: string,
   progress: RegisterProgressStore,
 ): BattleState {
-  const battle = makeDemoBattle(DEFAULT_STAT_DATA, undefined, enemyId, party);
+  const battle = makeDemoBattle(DEFAULT_STAT_DATA, undefined, enemyId, party, flattenEpiphanyPresets(loadEpiphanyPresets()));
   if (!battle.ruleLockActive || !Object.hasOwn(REGISTER_CASE_BY_ID, enemyId)) return battle;
   const context = resolveActiveRegisterContext(demoStatData(DEFAULT_STAT_DATA, battle), { scenePath, enemyId });
   const saved = progress[context.caseId];
@@ -1224,7 +1255,11 @@ export default function Playback({
           onPreview={inTutorialCombat ? setTutorialAim : setCombatAim}
           onHeroFocus={inTutorialCombat ? setTutorialHero : setSelectedHero}
           onCardStrike={inTutorialCombat ? showTutorialImpact : showEnemyImpact}
-          onDeckSwap={!tutorialActive && !engine.available && demoBattle?.turn === 1 ? (heroId, nextDeck, nextFixed) => {
+          onDeckSwap={!tutorialActive && !engine.available && demoBattle?.turn === 1 ? (heroId, nextDeck, nextFixed, initialEpiphany) => {
+            const presets = loadEpiphanyPresets();
+            if (initialEpiphany) presets[heroId] = initialEpiphany;
+            else if (initialEpiphany === null) delete presets[heroId];
+            saveEpiphanyPresets(presets);
             setDemoBattle(prev => {
               if (!prev || prev.turn !== 1) return prev;
               const fixed = nextFixed && nextDeck.includes(nextFixed)
@@ -1232,10 +1267,21 @@ export default function Playback({
                 : prev.fixedCardByHero[heroId] && nextDeck.includes(prev.fixedCardByHero[heroId]!)
                   ? prev.fixedCardByHero[heroId]!
                   : nextDeck[0];
+              const initialEpiphanyByCard: Partial<Record<RegularCardId, EpiphanyBranchId>> = {};
+              for (const [cardId, branchId] of Object.entries(prev.epiphanyByCard)) {
+                const owner = prev.party.find(id => prev.deckByHero[id]?.includes(cardId as RegularCardId));
+                if (owner && owner !== heroId && branchId) {
+                  initialEpiphanyByCard[cardId as RegularCardId] = branchId;
+                }
+              }
+              if (initialEpiphany && nextDeck.includes(initialEpiphany.cardId)) {
+                initialEpiphanyByCard[initialEpiphany.cardId] = initialEpiphany.branchId;
+              }
               return createBattleState({
                 ...prev,
                 deckByHero: { ...prev.deckByHero, [heroId]: nextDeck },
                 fixedCardByHero: { ...prev.fixedCardByHero, [heroId]: fixed },
+                initialEpiphanyByCard,
               });
             });
           } : undefined}

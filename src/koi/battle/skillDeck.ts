@@ -1,5 +1,5 @@
 import {
-  AWAKENED_CARD_BY_HERO, CARD_META, COMBAT_RULES as R, ENEMIES, ENEMY_PROFILES, ENGRAVINGS, TACTIC_CARDS,
+  AWAKENED_CARD_BY_HERO, BATTLE_FORMS, CARD_META, COMBAT_RULES as R, ENEMIES, ENEMY_PROFILES, ENGRAVINGS, TACTIC_CARDS,
   createBattleState, formatCompactCombatTag, getAvailableCards, getEnemyIntent,
   previewCardEffect, previewTurnOutcome, resolveEnemyIdByName, restoreCompactDeck,
 } from './combat-engine.generated.mjs';
@@ -29,6 +29,7 @@ const LEGACY_TAG = /^(?:灵印 [破守秘]{1,2}|合星 .+?:\w+)$/;
 const ENEMY_ACTION_TAG = /^敌动 (\d)\/(\d)$/;
 const BREAKDOWN_TAG = /^崩溃 (.+?)\(剩([12])\)$/;
 const EPIPHANY_TAG = /^灵光 ([^:]+):(swift|power|guard)$/;
+const FORM_TAG = /^形态 (.+)$/;
 const DECK_TAG = /^牌序 ([\w-]{1,8192})$/;
 const TACTIC_TAG = /^策令 (.+)$/;
 
@@ -38,7 +39,7 @@ export function splitCombatIntent(value: string): { intent: string; tags: string
   const tags = value.slice(match.index + match[0].length).split(/[、，,；;｜|\n]+/)
     .map(tag => tag.trim()).filter(tag => {
       const heroine = HERO_COMBAT_TAG.exec(tag)?.[1];
-      return [COMBAT_TAG, LEGACY_TAG, ENEMY_ACTION_TAG, BREAKDOWN_TAG, EPIPHANY_TAG, DECK_TAG, TACTIC_TAG]
+      return [COMBAT_TAG, LEGACY_TAG, ENEMY_ACTION_TAG, BREAKDOWN_TAG, EPIPHANY_TAG, FORM_TAG, DECK_TAG, TACTIC_TAG]
         .some(pattern => pattern.test(tag)) || Boolean(heroine && canonicalHero(heroine));
     });
   return { intent: value.slice(0, match.index).replace(/[\s|｜;；]+$/, '').trim(),
@@ -88,9 +89,19 @@ export function applyCompactTags(state: BattleState, tags: readonly string[]): v
         (meta.cardId === epiphany[1] || meta.name === epiphany[1]) &&
         state.deckByHero[meta.heroId]?.includes(meta.cardId as RegularCardId));
       if (card?.heroId) {
-        state.epiphanyByCard[card.cardId as RegularCardId] = epiphany[2] as EpiphanyBranchId;
-        state.epiphanyChosenByHero[card.heroId] = true;
+        const cardId = card.cardId as RegularCardId;
+        const existing = state.deckByHero[card.heroId]?.filter(id => state.epiphanyByCard[id]);
+        if (state.epiphanyByCard[cardId] || (existing?.length ?? 0) < 2) {
+          state.epiphanyByCard[cardId] = epiphany[2] as EpiphanyBranchId;
+          state.epiphanyChosenByHero[card.heroId] = true;
+        }
       }
+      continue;
+    }
+    const formName = FORM_TAG.exec(tag)?.[1];
+    if (formName) {
+      const form = Object.values(BATTLE_FORMS).find(entry => entry.name === formName && state.party.includes(entry.heroId));
+      if (form && !state.activeForms.includes(form.id)) state.activeForms.push(form.id);
       continue;
     }
     const tactics = TACTIC_TAG.exec(tag);
@@ -290,6 +301,7 @@ export function previewHandCard(state: BattleState, card: BattleCard, options: C
 
 export function makeDemoBattle(
   data: StatData, ruleLockActive?: boolean, enemyId: EnemyId = 'flower', partyOverride?: readonly HeroId[],
+  initialEpiphanyByCard?: Partial<Record<RegularCardId, EpiphanyBranchId>>,
 ): BattleState {
   const party = [...(partyOverride?.length ? partyOverride : DEMO_PARTIES[enemyId])];
   return createBattleState({
@@ -298,6 +310,7 @@ export function makeDemoBattle(
     favorByHero: Object.fromEntries(party.map(id => [id, data.女主[id].好感度])),
     erosionByHero: Object.fromEntries(party.map(id => [id, data.女主[id].侵蚀度])),
     charmCount: data.守境者.战利品与灵材['守境旧护符']?.数量 ?? 0,
+    initialEpiphanyByCard,
   });
 }
 

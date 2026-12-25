@@ -292,53 +292,192 @@ export const EPIPHANY_BRANCHES = freezeTree({
 });
 
 // Each card has its own additive upgrades. The same branch applies to every copy.
-const EPIPHANY_EFFECTS = {
-  warmTea: [{ draw: 1, fortune: true }, { block: 6, teamCleanse: 2 }],
-  goldenWard: [{ attack: 8, shield: 1 }, { block: 8 }],
-  bellPrayer: [{ nextTeammateDiscount: 2, fortune: true }, { mp: 1, block: 5 }],
-  wardBanner: [{ attack: 10, shield: 1 }, { block: 14 }],
-  fortuneLantern: [{ attack: 9, shield: 1 }, { heal: 4, teamCleanse: 3 }],
-  teaDivination: [{ attack: 8, shield: 1 }, { block: 5, teamCleanse: 2 }],
-  frostTouch: [{ attack: 5, frost: 1 }, { block: 6, selfErosion: -2 }],
-  frostWard: [{ attack: 4, frost: 2 }, { block: 11 }],
-  frostSpike: [{ attack: 7, frost: 1 }, { block: 7, selfErosion: -3 }],
-  shatterLance: [{ attack: 8, shield: 1 }, { block: 10, selfErosion: -4 }],
-  frostMirror: [{ attack: 7, frost: 1 }, { block: 7, mp: 1 }],
-  rimeFlash: [{ attack: 5, conditionalFrost: 1 }, { block: 7, draw: 1 }],
-  darkThread: [{ attack: 4, thread: 1 }, { block: 6, selfErosion: -1 }],
-  silkCounter: [{ attack: 5, trap: 1 }, { block: 8, selfErosion: -2 }],
-  silkLure: [{ attack: 6, exposed: 1 }, { block: 10, draw: 1 }],
-  webConstrict: [{ attack: 10, shield: 1 }, { block: 10, selfErosion: -4 }],
-  shadowBind: [{ attack: 6, trap: 1 }, { block: 8, selfErosion: -2 }],
-  silkWeave: [{ trap: 1, discount: 1 }, { block: 7, mp: 1 }],
-  shadowStep: [{ attack: 5, extraHits: 1 }, { block: 7, selfErosion: -1 }],
-  twinClaw: [{ attack: 5, comboDamage: 2 }, { block: 8, selfErosion: -2 }],
-  disarm: [{ attack: 7, shield: 1 }, { block: 8, draw: 1 }],
-  phantomFlurry: [{ attack: 7, comboDamage: 3, extraHits: 1 }, { block: 13 }],
-  afterimageClaw: [{ attack: 8, extraHits: 1 }, { block: 8, selfErosion: -2 }],
-  nightPounce: [{ attack: 4, swapAttack: 4, extraHits: 1 }, { block: 6, draw: 1 }],
-  quellFlame: [{ nextAttack: 8 }, { block: 7, selfErosion: -4 }],
-  bloodBlade: [{ attack: 8, shield: 1 }, { block: 8, selfErosion: -5 }],
-  ogreMight: [{ attack: 7, shield: 1 }, { block: 8, selfErosion: -5 }],
-  heavyCleave: [{ attack: 12 }, { block: 13, selfErosion: -7 }],
-  bloodPactBlade: [{ attack: 9, shield: 1 }, { block: 8, selfErosion: -6 }],
-  cinderOath: [{ nextAttack: 8 }, { block: 7, selfErosion: -5 }],
-};
-const EFFECT_LABELS = {
-  attack: "伤害", shield: "削盾", draw: "抽牌", fortune: "赋福运", block: "格挡", heal: "回血", mp: "回灵",
-  teamCleanse: "全队降蚀", nextTeammateDiscount: "搭档减费", frost: "叠霜", selfErosion: "自蚀",
-  conditionalFrost: "有霜额外叠层", thread: "丝线", trap: "丝阵", exposed: "易伤轮数", discount: "下张减费",
-  extraHits: "段数", comboDamage: "每层连击伤", swapAttack: "换牌后加伤", nextAttack: "下次攻击加伤",
-};
-export const EPIPHANY_BY_CARD = freezeTree(Object.fromEntries(Object.entries(EPIPHANY_EFFECTS).map(([cardId, [power, guard]]) =>
-  [cardId, Object.fromEntries(Object.entries(EPIPHANY_BRANCHES).map(([id, branch]) => {
-    const effects = id === "power" ? power : id === "guard" ? {
-      ...guard, heal: (guard.heal ?? 0) + 3, teamCleanse: (guard.teamCleanse ?? 0) + 3,
-    } : {};
-    const description = branch.description ?? Object.entries(effects).map(([key, amount]) =>
-      amount === true ? EFFECT_LABELS[key] : `${EFFECT_LABELS[key]} ${amount > 0 ? "+" : ""}${amount}`).join("，");
-    return [id, { ...branch, description, effects }];
-  }))])));
+export const BATTLE_FORMS = freezeTree({
+  teaKettle: { id: "teaKettle", heroId: "林栖", name: "茶灶常沸", shortLabel: "零费连抽",
+    description: "打出0灵牌时抽1张并回1灵，每轮最多3次" },
+  wardAegis: { id: "wardAegis", heroId: "林栖", name: "金障回流", shortLabel: "留盾护阵",
+    description: "赋福运或打出格挡牌时多得5格挡，回合末保留一半格挡，上限18" },
+  iceMirror: { id: "iceMirror", heroId: "谢霜序", name: "青女冰镜", shortLabel: "挡伤反击",
+    description: "挡住敌伤时叠2霜并反击12伤，每挡2伤再加1伤，额外最多12伤" },
+  permafrost: { id: "permafrost", heroId: "谢霜序", name: "永冬余寒", shortLabel: "引爆留霜",
+    description: "引爆时保留一半寒霜，至少2层。每次触发冻结回3灵" },
+  silkNest: { id: "silkNest", heroId: "温绫", name: "喜母织巢", shortLabel: "留阵反击",
+    description: "每次丝阵反击多10伤并回2灵，回合末未触发的丝阵留1层" },
+  loomFlow: { id: "loomFlow", heroId: "温绫", name: "经纬换形", shortLabel: "换牌穿壳",
+    description: "免费换牌时本轮加1丝线，下张牌减2灵，另打8点穿壳伤" },
+  catStorm: { id: "catStorm", heroId: "姜眠", name: "夜猫残影", shortLabel: "生爪增伤",
+    description: "打出0灵牌或至少3段的攻击牌时生1张猫影爪，每轮最多2次。猫影爪基础伤害加3" },
+  shadowFollow: { id: "shadowFollow", heroId: "姜眠", name: "双尾影随", shortLabel: "搭档尾击",
+    description: "搭档攻击后姜眠追加8伤双段尾击，享受丝线和易伤，连击加1" },
+  abyssalBreak: { id: "abyssalBreak", heroId: "江晚照", name: "破釜崩解", shortLabel: "崩溃反斩",
+    description: "江晚照打出浊念妄执时加打24伤和1削盾，享受狂蚀和易伤。解封时额外回4灵" },
+  emberBastion: { id: "emberBastion", heroId: "江晚照", name: "镇恶铁壁", shortLabel: "降蚀蓄斩",
+    description: "江晚照降蚀时，降蚀量的80%转格挡，50%累加到下次攻击，均向下取整" },
+});
+
+function epiphany(title, tag, description, effects, options = {}) {
+  const form = options.form && BATTLE_FORMS[options.form];
+  return { title, tag, description: form ? `激活【${form.name}】：${form.description}。${description}` : description, effects, ...options };
+}
+
+function swiftEpiphany(title, tag, description, effects, form) {
+  return epiphany(title, tag, `费用减2灵并获得迅速。${description}`, effects,
+    { costReduction: 2, swift: true, ...(form && { form }) });
+}
+
+export const EPIPHANY_BY_CARD = freezeTree({
+  warmTea: {
+    swift: swiftEpiphany("热茶快奉", "速转引擎", "多生1张吉签。", { generate: { cardId: "luckySlip", count: 1 } }),
+    power: epiphany("茶灶常沸", "形态·常驻", "抽1张。", { draw: 1 }, { form: "teaKettle" }),
+    guard: epiphany("静室茶会", "护阵净蚀", "加8格挡，回5体，全队降4蚀。", { block: 8, heal: 5, teamCleanse: 4 }),
+  },
+  goldenWard: {
+    swift: swiftEpiphany("迅障破邪", "迅速护盾", "加4格挡。", { block: 4 }),
+    power: epiphany("福光反震", "爆伤破盾", "加8伤和1削盾，并赋福运。", { attack: 8, shield: 1, fortune: true }),
+    guard: epiphany("金障回流", "形态·常驻", "加6格挡。", { block: 6 }, { form: "wardAegis" }),
+  },
+  bellPrayer: {
+    swift: swiftEpiphany("连铃接力", "双牌减费", "下一位搭档的两张牌各多减2灵，并赋福运。", { teammateDiscounts: 2, nextTeammateDiscount: 2, fortune: true }),
+    power: epiphany("铃动协鸣", "赋能回灵", "多回3灵，下次攻击加10伤，并赋福运。", { mp: 3, nextAttack: 10, fortune: true }),
+    guard: epiphany("安宅净铃", "护阵续航", "加9格挡，回4体，全队降4蚀。", { block: 9, heal: 4, teamCleanse: 4 }),
+  },
+  wardBanner: {
+    swift: swiftEpiphany("金幡迅落", "迅速爆发", "", {}),
+    power: epiphany("镇宅盾爆", "护盾转伤", "按当前格挡的80%加伤，并加1削盾。", { blockToDamage: 0.8, shield: 1 }),
+    guard: epiphany("吉星护阵", "返签厚盾", "加14格挡，生1张吉签。", { block: 14, generate: { cardId: "luckySlip", count: 1 } }),
+  },
+  fortuneLantern: {
+    swift: swiftEpiphany("提灯疾走", "迅速生签", "生1张吉签。", { generate: { cardId: "luckySlip", count: 1 } }),
+    power: epiphany("灯火通明", "转攻破盾", "打11伤和1削盾，并赋福运。", { attack: 11, shield: 1, fortune: true }),
+    guard: epiphany("长明护宅", "护阵净蚀", "加7格挡，回5体，全队降4蚀。", { block: 7, heal: 5, teamCleanse: 4 }),
+  },
+  teaDivination: {
+    swift: swiftEpiphany("轻烟速占", "迅速换牌", "加1次免费换牌。", { swaps: 1 }),
+    power: epiphany("茶灶常沸", "形态·常驻", "多抽1张。", { draw: 1 }, { form: "teaKettle" }),
+    guard: epiphany("福签护身", "厚盾回体", "加7格挡，回4体，全队降3蚀。", { block: 7, heal: 4, teamCleanse: 3 }),
+  },
+  frostTouch: {
+    swift: swiftEpiphany("飞霜连点", "过牌控条", "敌方已有寒霜时抽1张。", { conditionalDraw: 1 }),
+    power: epiphany("寒髓透骨", "叠霜增伤", "加6伤，再叠2霜。", { attack: 6, frost: 2 }),
+    guard: epiphany("凝冰护腕", "护阵降蚀", "加8格挡，自降3蚀，全队降2蚀。", { block: 8, selfErosion: -3, teamCleanse: 2 }),
+  },
+  frostWard: {
+    swift: swiftEpiphany("凛风迅障", "迅速防线", "多叠1霜。", { frost: 1 }),
+    power: epiphany("寒风刺骨", "盾击叠霜", "按当前格挡的40%加伤，再叠2霜。", { blockToDamage: 0.4, frost: 2 }),
+    guard: epiphany("青女冰镜", "形态·常驻", "加6格挡。", { block: 6 }, { form: "iceMirror" }),
+  },
+  frostSpike: {
+    swift: swiftEpiphany("急冻连刺", "迅速多段", "增加1段攻击。", { extraHits: 1 }),
+    power: epiphany("永冬余寒", "形态·常驻", "多叠1霜。", { frost: 1 }, { form: "permafrost" }),
+    guard: epiphany("冰盾镇蚀", "护阵降蚀", "加10格挡，自身侵蚀少加4，全队降2蚀。", { block: 10, selfErosion: -4, teamCleanse: 2 }),
+  },
+  shatterLance: {
+    swift: swiftEpiphany("孤枪瞬刺", "迅速回转", "引爆时抽1张并回3灵。", { detonateDraw: 1, detonateMp: 3 }),
+    power: epiphany("冰陨连爆", "留霜易伤", "加6伤，攻击后赋易伤，引爆后保留一半寒霜。", { keepPartialFrost: true, exposeAfter: 1, attack: 6 }),
+    guard: epiphany("霜甲凝枪", "碎冰化盾", "加6格挡，自身侵蚀少加4，每引爆1霜再加4格挡。", { frostToBlock: 4, block: 6, selfErosion: -4 }),
+  },
+  frostMirror: {
+    swift: swiftEpiphany("镜闪疾反", "迅速留霜", "引爆后保留一半寒霜。", { keepPartialFrost: true }),
+    power: epiphany("碎镜霜爆", "双倍引爆", "加6伤，再叠2霜，冻结或破盾时双倍引爆。", { shatter: true, frost: 2, attack: 6 }),
+    guard: epiphany("青女冰镜", "形态·常驻", "加6格挡。", { block: 6 }, { form: "iceMirror" }),
+  },
+  rimeFlash: {
+    swift: swiftEpiphany("寒芒连闪", "迅速过牌", "敌方已有寒霜时回2灵并抽1张。", { frostRefund: 2, conditionalDraw: 1 }),
+    power: epiphany("霜刃多段", "多段清壳", "加5伤和1段攻击，敌方已有寒霜时再叠1霜。", { extraHits: 1, conditionalFrost: 1, attack: 5 }),
+    guard: epiphany("轻霜护身", "护阵抽牌", "加9格挡，抽1张，自降2蚀。", { block: 9, draw: 1, selfErosion: -2 }),
+  },
+  darkThread: {
+    swift: swiftEpiphany("经纬换形", "形态·常驻", "加1次免费换牌。", { swaps: 1 }, "loomFlow"),
+    power: epiphany("双丝穿甲", "叠丝破盾", "加5伤，多赋1丝线。", { attack: 5, thread: 1 }),
+    guard: epiphany("缀丝护袖", "护阵降蚀", "加8格挡，自身侵蚀少加2，全队降2蚀。", { block: 8, selfErosion: -2, teamCleanse: 2 }),
+  },
+  silkCounter: {
+    swift: swiftEpiphany("瞬布暗网", "迅速换牌", "加1次免费换牌。", { swaps: 1 }),
+    power: epiphany("毒刺反丝", "反制易伤", "加4伤，多布1丝阵并赋易伤。", { trap: 1, exposed: 1, attack: 4 }),
+    guard: epiphany("喜母织巢", "形态·常驻", "加6格挡。", { block: 6 }, { form: "silkNest" }),
+  },
+  silkLure: {
+    swift: swiftEpiphany("迅丝引绽", "迅速补丝", "抽1张，赋1丝线。", { draw: 1, thread: 1 }),
+    power: epiphany("万缕穿心", "双丝易伤", "加7伤，赋2丝线，易伤延长1轮。", { attack: 7, thread: 2, exposed: 1 }),
+    guard: epiphany("借势卸力", "护阵抽牌", "加11格挡，抽1张，全队降2蚀。", { block: 11, draw: 1, teamCleanse: 2 }),
+  },
+  webConstrict: {
+    swift: swiftEpiphany("疾丝收网", "迅速留阵", "收网后布回1丝阵并抽1张。", { keepSilkTrap: 1, draw: 1 }),
+    power: epiphany("天罗绝杀", "核爆收网", "每消耗1层丝缚多6伤，并加1削盾。", { silkBonusDamage: 6, shield: 1 }),
+    guard: epiphany("缚茧护身", "丝缚化盾", "加8格挡，每消耗1层丝缚再加6格挡并回3体。", { silkBlock: 6, silkHeal: 3, block: 8 }),
+  },
+  shadowBind: {
+    swift: swiftEpiphany("迅影缠丝", "迅速换牌", "加1次免费换牌并抽1张。", { swaps: 1, draw: 1 }),
+    power: epiphany("重网锁魂", "易伤增陷", "加6伤，多布1丝阵并赋易伤。", { trap: 1, exposed: 1, attack: 6 }),
+    guard: epiphany("喜母织巢", "形态·常驻", "加6格挡。", { block: 6 }, { form: "silkNest" }),
+  },
+  silkWeave: {
+    swift: swiftEpiphany("经纬换形", "形态·常驻", "加1次免费换牌。", { swaps: 1 }, "loomFlow"),
+    power: epiphany("织网设伏", "布阵减费", "多布1丝阵，下张牌再减2灵。", { trap: 1, discount: 2 }),
+    guard: epiphany("丝幕回灵", "护阵回灵", "加9格挡，回2灵，全队降2蚀。", { block: 9, mp: 2, teamCleanse: 2 }),
+  },
+  shadowStep: {
+    swift: swiftEpiphany("疾步生爪", "迅速生爪", "多生2张猫影爪。", { generate: { cardId: "catClaw", count: 2 } }),
+    power: epiphany("夜猫残影", "形态·常驻", "增加1段攻击。", { extraHits: 1 }, { form: "catStorm" }),
+    guard: epiphany("轻身避浊", "护阵降蚀", "加9格挡，自身侵蚀少加2，全队降2蚀。", { block: 9, selfErosion: -2, teamCleanse: 2 }),
+  },
+  twinClaw: {
+    swift: swiftEpiphany("迅影双爪", "迅速生爪", "生1张猫影爪。", { generate: { cardId: "catClaw", count: 1 } }),
+    power: epiphany("双尾影随", "形态·常驻", "加4伤。", { attack: 4 }, { form: "shadowFollow" }),
+    guard: epiphany("回爪护体", "护阵降蚀", "加10格挡，自身侵蚀少加3，全队降2蚀。", { block: 10, selfErosion: -3, teamCleanse: 2 }),
+  },
+  disarm: {
+    swift: swiftEpiphany("瞬步拆械", "迅速换牌", "加1次免费换牌并抽1张。", { swaps: 1, draw: 1 }),
+    power: epiphany("破械追斩", "破防回灵", "加7伤和1削盾，破防或击破器械时回4灵。", { breakMp: 4, attack: 7, shield: 1 }),
+    guard: epiphany("拆械护阵", "护阵抽牌", "加10格挡，抽1张，全队降2蚀。", { block: 10, draw: 1, teamCleanse: 2 }),
+  },
+  phantomFlurry: {
+    swift: swiftEpiphany("夜猫残影", "形态·常驻", "保留已有连击，本次仍加1层。", { keepCombo: true }, "catStorm"),
+    power: epiphany("千影终结", "连击核爆", "加5伤和2段攻击，每层连击再加4伤。", { comboDamage: 4, extraHits: 2, attack: 5 }),
+    guard: epiphany("影幕护身", "连击化盾", "加10格挡，全队降2蚀，每层连击再加2格挡。", { comboBlock: 2, block: 10, teamCleanse: 2 }),
+  },
+  afterimageClaw: {
+    swift: swiftEpiphany("连环残影", "迅速生爪", "生1张猫影爪。", { generate: { cardId: "catClaw", count: 1 } }),
+    power: epiphany("双尾影随", "形态·常驻", "加5伤。", { attack: 5 }, { form: "shadowFollow" }),
+    guard: epiphany("残影护身", "护阵降蚀", "加10格挡，自身侵蚀少加3，全队降2蚀。", { block: 10, selfErosion: -3, teamCleanse: 2 }),
+  },
+  nightPounce: {
+    swift: swiftEpiphany("夜影闪换", "迅速换牌", "多1次免费换牌。", { swaps: 1 }),
+    power: epiphany("换位奇袭", "奇袭多段", "加4伤和2段攻击，本轮换过牌时再多8伤。", { swapAttack: 8, extraHits: 2, attack: 4 }),
+    guard: epiphany("夜幕隐匿", "护阵抽牌", "加9格挡，抽1张，自降2蚀。", { block: 9, draw: 1, selfErosion: -2 }),
+  },
+  quellFlame: {
+    swift: swiftEpiphany("瞬息吞焰", "迅速退蚀", "抽1张。", { draw: 1 }),
+    power: epiphany("吞焰化刃", "降蚀转伤", "把这张牌实际降蚀量的一半加到下次攻击。", { cleanseToNextAttack: 0.5 }),
+    guard: epiphany("镇恶铁壁", "形态·常驻", "加6格挡。", { block: 6 }, { form: "emberBastion" }),
+  },
+  bloodBlade: {
+    swift: swiftEpiphany("燃血急斩", "迅速抽牌", "抽1张。", { draw: 1 }),
+    power: epiphany("破釜崩解", "形态·常驻", "加6伤。", { attack: 6 }, { form: "abyssalBreak" }),
+    guard: epiphany("血甲护心", "护阵稳蚀", "加11格挡，个人侵蚀少加6，全队降2蚀。", { block: 11, selfErosion: -6, teamCleanse: 2 }),
+  },
+  ogreMight: {
+    swift: swiftEpiphany("鬼威迅压", "迅速削盾", "加1削盾。", { shield: 1 }),
+    power: epiphany("威震破阵", "易伤压制", "加7伤和1削盾，并赋易伤。", { attack: 7, exposed: 1, shield: 1 }),
+    guard: epiphany("镇恶铁壁", "形态·常驻", "加6格挡。", { block: 6 }, { form: "emberBastion" }),
+  },
+  heavyCleave: {
+    swift: swiftEpiphany("赤鬼迅斩", "迅速重蚀", "出手前至少75蚀时回4灵。", { erosionMp: 4 }),
+    power: epiphany("焚天断岳", "狂蚀核爆", "加8伤。出手前至少75蚀或仍在崩溃时，按当前侵蚀的30%再加伤。", { erosionBonusRatio: 0.3, attack: 8 }),
+    guard: epiphany("收焰重壁", "护阵降蚀", "加15格挡，个人侵蚀少加10，全队降3蚀。", { block: 15, selfErosion: -10, teamCleanse: 3 }),
+  },
+  bloodPactBlade: {
+    swift: swiftEpiphany("血契连破", "迅速削盾", "加1削盾。", { shield: 1 }),
+    power: epiphany("赤血狂潮", "重蚀续航", "加8伤和1削盾，出手前至少75蚀时多回8体。", { attack: 8, erosionHeal: 8, shield: 1 }),
+    guard: epiphany("敛血重盾", "护阵降蚀", "加12格挡，个人侵蚀少加7，全队降2蚀。", { block: 12, selfErosion: -7, teamCleanse: 2 }),
+  },
+  cinderOath: {
+    swift: swiftEpiphany("烬火迅誓", "迅速过牌", "多抽1张。", { draw: 1 }),
+    power: epiphany("破釜崩解", "形态·常驻", "多抽1张。", { draw: 1 }, { form: "abyssalBreak" }),
+    guard: epiphany("余烬护盾", "稳蚀转盾", "加10格挡，个人侵蚀少加12，全队降2蚀。", { block: 10, selfErosion: -12, teamCleanse: 2 }),
+  },
+});
+
 
 function seededValue(seed) {
   if (typeof seed === "number" && Number.isFinite(seed)) return seed >>> 0;
@@ -390,9 +529,15 @@ function addAnomalies(state, heroId) {
   }
 }
 
-function discard(state, card, played = false) {
+function generateCards(state, cardId, count) {
+  for (let i = 0; i < count && state.hand.length < R.handLimit; i++) {
+    state.hand.push(instance(state, EPHEMERAL_CARDS[cardId].heroId, cardId));
+  }
+}
+
+function discard(state, card, played = false, exhaust = card.exhaust) {
   if (card.ethereal && !played) return;
-  (played && card.exhaust ? state.exhaustPile : state.discardPile).push(card);
+  (played && exhaust ? state.exhaustPile : state.discardPile).push(card);
 }
 
 function dealRound(state) {
@@ -402,7 +547,7 @@ function dealRound(state) {
   drawCards(state, state.party.length === 1 ? 4 : 5);
 }
 
-function swapInPlace(state, target) {
+function swapInPlace(state, target, round) {
   const index = typeof target === "number" ? target : state.hand.findIndex(card => card.uid === target);
   const card = state.hand[index];
   if (state.status !== "active" || state.swapsLeft <= 0 || !card || card.corrupted) {
@@ -417,6 +562,13 @@ function swapInPlace(state, target) {
   state.swapsLeft--;
   state.swapsUsedThisTurn++;
   state.events.push({ type: "swap", turn: state.turn, uid: card.uid, cardId: card.cardId, drawn: state.hand.at(-1).cardId });
+  if (state.activeForms.includes("loomFlow")) {
+    if (round) round.thread++;
+    state.threadUntil = state.turn;
+    state.pendingSwapDiscount += 2;
+    state.events.push({ type: "loomStrike", heroId: "温绫", turn: state.turn, damage: 8, shieldDamage: 0 });
+    hitEnemy(state, 8);
+  }
 }
 
 export function swapHandCard(state, target) {
@@ -428,9 +580,10 @@ export function swapHandCard(state, target) {
 function queueEpiphany(state, card, action) {
   const { heroId } = card;
   if (!heroId || card.corrupted) return;
-  const cardId = card.kind === "normal" ? card.cardId : state.epiphanySparkByHero[heroId];
+  const cardId = card.kind === "normal" && !state.epiphanyByCard[card.cardId]
+    ? card.cardId : state.epiphanySparkByHero[heroId];
   const played = ++state.cardsPlayedByHero[heroId];
-  if (state.epiphanyChosenByHero[heroId] ||
+  if (state.epiphanyChosenByHero[heroId] || !cardId || state.epiphanyByCard[cardId] ||
       [state.pendingEpiphany, ...state.epiphanyQueue].some(entry => entry?.heroId === heroId) ||
       (played < 2 && !card.spark)) return;
   const entry = { heroId, cardId, turn: state.turn, branches: EPIPHANY_BY_CARD[cardId] };
@@ -479,13 +632,14 @@ function beginBreakdown(state, heroId, deal = true) {
   if (deal && state.status === "active") addAnomalies(state, heroId);
 }
 
-function clearAnomaly(state, heroId) {
+function clearAnomaly(state, heroId, round, action) {
   const breakdown = state.breakdownByHero[heroId];
   if (!breakdown || --breakdown.remaining > 0 || state.hp === 0) return;
   state.breakdownByHero[heroId] = null;
   state.strainedByHero[heroId] = false;
   state.breakdownProtectedUntil[heroId] = state.turn + 1;
-  state.erosionByHero[heroId] = Math.max(0, state.erosionByHero[heroId] - R.breakdownCleanse);
+  changeErosion(state, heroId, -R.breakdownCleanse, action, "breakdownCleared", round);
+  if (heroId === "江晚照" && state.activeForms.includes("abyssalBreak")) gainMp(state, 4);
   state.ritualDiscountByHero[heroId] = 6;
   state.passionByHero[heroId] = R.maxPassion;
   state.hand = state.hand.filter(card => !card.corrupted || card.heroId !== heroId);
@@ -515,6 +669,7 @@ export const KEYWORD_GLOSSARY = freezeTree({
   常驻秘技: "每轮就绪，限用一次，不占手牌",
   守境策令: "守境者使用的战术支援牌",
   灵光一闪: "选择永久分支，强化本场所有同名牌",
+  形态: "打出后激活本场常驻流派效果，并移出本次牌库循环",
   浊念妄执: "打出消耗4体，降低14侵蚀，累计两张解除崩溃",
   明镜灵光: "克服侵蚀后，招牌牌本场战斗升为2星，基础费用减2灵",
 });
@@ -530,7 +685,7 @@ function cardKeywords(effects, heroId, category, preview) {
     (effects.deviceDamage || preview?.willBreakShield) && "破防",
     preview?.triggersSynergy && "协力", category === "ritual" && "真名仪式",
     preview?.swift && "迅速", preview?.ethereal && "虚无", preview?.exhaust && "耗尽",
-    preview?.fixed && "常驻秘技", preview?.kind === "tactic" && "守境策令", preview?.branchId && "灵光一闪",
+    preview?.fixed && "常驻秘技", preview?.kind === "tactic" && "守境策令", preview?.branchId && "灵光一闪", preview?.form && "形态",
     preview?.isCorrupted && "浊念妄执",
     preview?.isAwakened && "明镜灵光",
   ].filter(Boolean);
@@ -643,11 +798,11 @@ export const UNLOCK_CATALOG = freezeTree({
     { ...ENGRAVINGS.引灯匣, unlockCondition: "完成旧花店委托", description: "每场首次破防回8灵" },
   ],
   duoSynergies: [
-    { name: "暖雪封境", party: ["林栖", "谢霜序"], block: 6, frost: 1 },
-    { name: "霜丝锁魂", party: ["谢霜序", "温绫"], frost: 1, damage: 6 },
-    { name: "福铃夜巡", party: ["林栖", "姜眠"], heal: 4, mp: 2 },
-    { name: "缚鬼镇魔", party: ["温绫", "江晚照"], cleanse: { heroId: "江晚照", amount: 6 }, damage: 6 },
-    { name: "疾影狂斩", party: ["姜眠", "江晚照"], damage: 10 },
+    { name: "暖雪封境", party: ["林栖", "谢霜序"], block: 6, frost: 1, mechanicSummary: "赋福运；冻结时+3灵" },
+    { name: "霜丝锁魂", party: ["谢霜序", "温绫"], frost: 1, damage: 6, mechanicSummary: "布1丝阵；易伤时再+1霜" },
+    { name: "福铃夜巡", party: ["林栖", "姜眠"], heal: 4, mp: 2, mechanicSummary: "生1张猫影爪；连击+1" },
+    { name: "缚鬼镇魔", party: ["温绫", "江晚照"], cleanse: { heroId: "江晚照", amount: 6 }, damage: 6, mechanicSummary: "赋1丝线；下次攻击+8伤" },
+    { name: "疾影狂斩", party: ["姜眠", "江晚照"], damage: 10, mechanicSummary: "重蚀时双段破1盾且连击+1" },
   ],
 });
 
@@ -753,6 +908,7 @@ function liveMechanics(enemyId, ruleLockActive) {
 export function createBattleState({
   party, enemyId, hp = R.maxHp, mp = R.maxMp, erosionByHero = {}, favorByHero = {},
   ruleLockActive, engraving = null, charmCount = 1, unlockedSynergies = [], deckByHero, fixedCardByHero = {}, deckSeed,
+  initialEpiphanyByCard = {},
 }) {
   if (!Array.isArray(party) || party.length < 1 || party.length > 3 ||
       new Set(party).size !== party.length || [...party].some(id => !Object.hasOwn(HEROES, id))) {
@@ -780,8 +936,15 @@ export function createBattleState({
   const fixed = partyMap(party, id => fixedCardByHero[id] ??
     (deck[id].includes(DEFAULT_FIXED_CARD_BY_HERO[id]) ? DEFAULT_FIXED_CARD_BY_HERO[id] : deck[id][0]));
   const seed = seededValue(deckSeed ?? `${enemyId}/${party.join("/")}`);
+  const epiphanyByCard = {};
+  for (const id of party) {
+    const cardId = deck[id].find(card => Object.hasOwn(EPIPHANY_BRANCHES, initialEpiphanyByCard?.[card]));
+    if (cardId) epiphanyByCard[cardId] = initialEpiphanyByCard[cardId];
+  }
   const spark = partyMap(party, id => {
-    const candidates = deck[id].filter(cardId => regularCard(id, cardId).cost >= 6);
+    const unchosen = deck[id].filter(cardId => !epiphanyByCard[cardId]);
+    const expensive = unchosen.filter(cardId => regularCard(id, cardId).cost >= 6);
+    const candidates = expensive.length ? expensive : unchosen.length ? unchosen : deck[id];
     return candidates[seededValue(`${seed}:${id}`) % candidates.length];
   });
   const erosion = partyMap(HERO_ORDER, id => clamp(erosionByHero[id], R.criticalErosion, HEROES[id].erosion));
@@ -795,7 +958,9 @@ export function createBattleState({
     swapsLeft: 1, swapsUsedThisTurn: 0, block: 0,
     enemyActionCount: enemy.actionMax, enemyActionMax: enemy.actionMax, enemyIntentIndex: 0,
     platformReleaseInterrupted: false,
-    epiphanySparkByHero: spark, epiphanyByCard: {}, epiphanyChosenByHero: {},
+    activeForms: [], carryBlock: 0, carriedTrap: 0, pendingSwapDiscount: 0, emberNextAttack: 0,
+    formTriggersThisTurn: {},
+    epiphanySparkByHero: spark, epiphanyByCard, epiphanyChosenByHero: {},
     cardsPlayedByHero: partyMap(party, () => 0), pendingEpiphany: null, epiphanyQueue: [],
     hpCap: R.maxHp, breakdownByHero: {}, breakdownProtectedUntil: {}, ritualDiscountByHero: {},
     ...liveMechanics(enemyId, locked),
@@ -825,12 +990,13 @@ export function createBattleState({
 }
 
 function snapshot(state, keepEvents = false) {
-  const next = { ...state, events: keepEvents ? [...state.events] : state.events.filter(event => (event.type === "swap" || event.type === "epiphanyChosen") && event.turn === state.turn) };
-  for (const key of ["party", "unlockedSynergies"]) next[key] = [...state[key]];
+  const next = { ...state, events: keepEvents ? [...state.events] : state.events.filter(event => ["swap", "epiphanyChosen", "loomStrike"].includes(event.type) && event.turn === state.turn) };
+  for (const key of ["party", "unlockedSynergies", "activeForms"]) next[key] = [...state[key]];
   for (const key of ["hand", "drawPile", "discardPile", "exhaustPile"]) next[key] = state[key].map(card => ({ ...card }));
   for (const key of ["favorByHero", "erosionByHero", "passionByHero", "mirrorUsedByHero", "strainedByHero",
     "awakenedCardByHero", "fixedCardByHero", "fixedUsedByHero", "ritualUsedByHero", "epiphanySparkByHero",
-    "epiphanyByCard", "epiphanyChosenByHero", "cardsPlayedByHero", "breakdownProtectedUntil", "ritualDiscountByHero"]) {
+    "epiphanyByCard", "epiphanyChosenByHero", "cardsPlayedByHero", "breakdownProtectedUntil", "ritualDiscountByHero",
+    "formTriggersThisTurn"]) {
     next[key] = { ...state[key] };
   }
   next.deckByHero = partyMap(state.party, id => [...state.deckByHero[id]]);
@@ -859,16 +1025,23 @@ function cardFace(state, entry, fixed = false) {
   const branch = EPIPHANY_BY_CARD[cardId]?.[branchId];
   const effects = { ...(definition.effects ?? definition.ranks[awakened ? 1 : 0]) };
   for (const [key, value] of Object.entries(branch?.effects ?? {})) {
-    effects[key] = typeof value === "number" ? (effects[key] ?? 0) + value : value;
+    if (key === "generate" && effects.generate?.cardId === value.cardId) {
+      effects.generate = { ...value, count: effects.generate.count + value.count };
+    } else {
+      effects[key] = typeof value === "number" ? (effects[key] ?? 0) + value : value;
+    }
   }
+  if (cardId === "catClaw" && state.activeForms.includes("catStorm")) effects.attack += 3;
+  const form = branch?.form;
   const cost = Math.max(0, meta.cost - (awakened ? R.awakeningDiscount : 0) - (branch?.costReduction ?? 0)
     - (kind === "ritual" ? state.ritualDiscountByHero[heroId] ?? 0 : 0));
   return {
     ...entry, name, category: kind === "normal" && effects.attack ? "attack" : category, emblem, tagLine,
-    kind, cost, effects, ethereal, exhaust, corrupted, seal: null,
+    kind, cost, effects, ethereal, corrupted, seal: null, form,
+    exhaust: exhaust || Boolean(form && !fixed && !state.activeForms.includes(form)),
     stars: kind === "normal" ? awakened ? 2 : 1 : null, awakened: awakened || undefined,
     fixed, swift: meta.swift || Boolean(branch?.swift), branchId,
-    spark: kind === "normal" && !state.epiphanyChosenByHero[heroId] && state.epiphanySparkByHero[heroId] === cardId,
+    spark: kind === "normal" && !branchId && !state.epiphanyChosenByHero[heroId] && state.epiphanySparkByHero[heroId] === cardId,
     ...(kind === "ephemeral" && { copies: 1 }),
   };
 }
@@ -941,10 +1114,17 @@ function chooseCard(state, round, choice, index) {
   const card = currentCards(state).find(entry =>
     (choice.uid === undefined || choice.uid === entry.uid) && entry.heroId === choice.heroId && entry.cardId === choice.cardId);
   if (!card) throw new RangeError(`Card unavailable in slot ${index + 1}`);
-  const teammate = round.teammateDiscount && round.teammateDiscount.heroId !== card.heroId && card.heroId !== null;
-  const discount = Math.min(card.cost, round.discount + (teammate ? round.teammateDiscount.amount : 0));
+  const teammate = round.teammateDiscount;
+  const eligible = teammate && card.heroId && card.heroId !== teammate.heroId &&
+    (!teammate.target || teammate.target === card.heroId);
+  const discount = Math.min(card.cost, round.discount + state.pendingSwapDiscount + (eligible ? teammate.amount : 0));
   round.discount = 0;
-  if (teammate) round.teammateDiscount = null;
+  state.pendingSwapDiscount = 0;
+  if (eligible) {
+    teammate.target = card.heroId;
+    teammate.charges = (teammate.charges ?? 1) - 1;
+    if (teammate.charges === 0) round.teammateDiscount = null;
+  }
   return { ...card, discount };
 }
 
@@ -957,9 +1137,10 @@ function playPlayerPhase(state, action, trace) {
   trace.tuningCost = 0;
   trace.synergy = false;
   const round = {
-    firstAttack: true, weak: false, trap: 0, disarm: 0, shieldBreak: 0, blockGained: 0,
+    firstAttack: true, weak: false, trap: next.carriedTrap, disarm: 0, shieldBreak: 0, blockGained: 0,
     broke: false, interruptCharge: false, played: 0, participants: new Set(),
-    thread: next.threadUntil >= next.turn ? 1 : 0,
+    thread: next.threadUntil >= next.turn
+      ? Math.max(1, next.activeForms.includes("loomFlow") ? next.swapsUsedThisTurn : 0) : 0,
     discount: 0, teammateDiscount: null, nextAttack: 0,
   };
   if (action.retreat) {
@@ -984,7 +1165,7 @@ function playPlayerPhase(state, action, trace) {
     if (tuningType === "inspire") {
       next.passionByHero[heroId] = Math.min(R.maxPassion, next.passionByHero[heroId] + 1);
     } else {
-      changeErosion(next, heroId, -R.purifyErosion, action, "purify");
+      changeErosion(next, heroId, -R.purifyErosion, action, "purify", round);
     }
   }
   const choice = action.epiphanyChoice;
@@ -996,11 +1177,19 @@ function playPlayerPhase(state, action, trace) {
     const taboo = ENEMIES[next.enemyId].taboo;
     next.events.push({ type: "taboo", name: taboo.name, damage: taboo.damage });
     receiveDamage(next, taboo.damage, action, taboo.name);
-    enemyErosion(next, action, taboo.erosion, taboo.name, taboo.target ?? null);
+    enemyErosion(next, round, action, taboo.erosion, taboo.name, taboo.target ?? null);
     if (taboo.restoreAll) restoreShield(next, next.enemyMaxShield);
   }
 
   for (let index = 0; index <= slots.length; index++) {
+    if (next.status === "active" && next.hp > 0 && next.enemyHp > 0) {
+      for (const swap of swaps) {
+        if ((typeof swap === "object" ? swap.beforeSlot : 0) === index) {
+          swapInPlace(next, typeof swap === "object" ? swap.target : swap, round);
+          if (next.enemyHp === 0) break;
+        }
+      }
+    }
     if (next.status !== "active" || next.hp === 0 || next.enemyHp === 0) {
       for (let skipped = index; skipped < slots.length; skipped++) {
         const wanted = slots[skipped];
@@ -1010,11 +1199,6 @@ function playPlayerPhase(state, action, trace) {
         if (card) trace.slots[skipped] = { card };
       }
       break;
-    }
-    for (const swap of swaps) {
-      if ((typeof swap === "object" ? swap.beforeSlot : 0) === index) {
-        swapInPlace(next, typeof swap === "object" ? swap.target : swap);
-      }
     }
     if (slots[index] == null) continue;
     const card = chooseCard(next, round, slots[index], index);
@@ -1032,7 +1216,18 @@ function playPlayerPhase(state, action, trace) {
       next.ritualDiscountByHero[card.heroId] = 0;
     }
     const effects = playCard(next, round, card, index, action);
-    if (spent) discard(next, spent, true);
+    if (spent) discard(next, spent, true, card.exhaust);
+    if (next.hp > 0 && next.status === "active") {
+      if (cost === 0 && triggerForm(next, "teaKettle", 3)) {
+        drawCards(next, 1);
+        const beforeMp = next.mp;
+        gainMp(next, 1);
+        effects.mpGain += next.mp - beforeMp;
+      }
+      if ((cost === 0 || effects.multiHitCount >= 3) && triggerForm(next, "catStorm", 2)) {
+        generateCards(next, "catClaw", 1);
+      }
+    }
     const synergy = next.status === "active" && next.hp > 0 && recordPlay(next, round, card.heroId, action);
     trace.synergy ||= synergy;
     if (next.status === "active" && next.hp > 0) {
@@ -1081,7 +1276,10 @@ function simulateTurn(state, action, trace) {
   next.hand.splice(0).forEach(card => discard(next, card));
   next.turn++;
   next.combo = 0;
-  next.block = 0;
+  next.carryBlock = next.activeForms.includes("wardAegis") ? Math.min(18, Math.floor(next.block / 2)) : 0;
+  next.block = next.carryBlock;
+  next.carriedTrap = Number(next.activeForms.includes("silkNest") && round.trap > 0);
+  next.formTriggersThisTurn = {};
   next.swapsLeft = 1;
   next.swapsUsedThisTurn = 0;
   next.fixedUsedByHero = partyMap(next.party, () => false);
@@ -1129,17 +1327,15 @@ function triggerMirrorEpiphany(state, heroId) {
   state.events.push({ type: "mirrorEpiphany", heroId, cardId, mp: R.awakeningMp, passion: R.awakeningPassion });
 }
 
-function changeErosion(state, heroId, amount, action, source) {
-  if (!amount) return;
-  const value = clamp(state.erosionByHero[heroId] + amount, R.criticalErosion);
+function changeErosion(state, heroId, amount, action, source, round) {
+  if (!amount) return 0;
+  const before = state.erosionByHero[heroId];
+  const value = clamp(before + amount, R.criticalErosion);
   state.erosionByHero[heroId] = value;
   state.events.push({ type: "erosion", heroId, source, amount, value });
   if (value < R.criticalErosion) {
     if (value >= R.erosionWarning && state.party.includes(heroId)) beginBreakdown(state, heroId);
-    return;
-  }
-
-  if (action.useCharmOnCritical && state.charmCount > 0) {
+  } else if (action.useCharmOnCritical && state.charmCount > 0) {
     state.charmCount--;
     state.erosionByHero[heroId] = R.charmErosion;
     state.events.push({ type: "criticalCharm", heroId, erosion: R.charmErosion });
@@ -1157,6 +1353,12 @@ function changeErosion(state, heroId, amount, action, source) {
     state.erosionByHero[heroId] = R.rampageErosion;
     state.events.push({ type: "rampage", heroId, erosion: R.rampageErosion });
   }
+  const cleanse = Math.max(0, before - state.erosionByHero[heroId]);
+  if (cleanse && heroId === "江晚照" && state.status === "active" && round && state.activeForms.includes("emberBastion")) {
+    addBlock(state, round, Math.floor(cleanse * 0.8));
+    state.emberNextAttack += Math.floor(cleanse * 0.5);
+  }
+  return cleanse;
 }
 
 function receiveDamage(state, damage, action, source) {
@@ -1218,26 +1420,33 @@ function damageDevice(state, amount) {
 
 function addFrost(state, amount = 0, floor = 0) {
   const before = state.frost;
+  const wasFrozen = state.frozenUntil >= state.turn;
   state.frost = Math.min(R.maxFrost, Math.max(floor, state.frost + amount));
   if (state.frost >= R.freezeThreshold && (state.frost > before || floor >= R.freezeThreshold)) {
     state.frozenUntil = state.turn;
     state.frozenBurst = true;
-    if (before < R.freezeThreshold || floor) {
+    if (before < R.freezeThreshold || floor || !wasFrozen) {
       state.events.push({ type: "freeze", frozenUntil: state.turn, layers: state.frost });
+      if (state.activeForms.includes("permafrost")) gainMp(state, 3);
     }
   }
   return state.frost - before;
 }
 
-function detonateFrost(state, shatter) {
-  if (!state.frost || state.enemyHp === 0) return;
+function detonateFrost(state, round, effects) {
+  const before = state.frost;
+  if (!before || state.enemyHp === 0) return;
   const frozen = state.frozenBurst || state.frozenUntil >= state.turn;
-  const multiplier = shatter && (frozen || state.enemyShield === 0) ? 2 : frozen ? 1.5 : 1;
-  const damage = Math.floor(state.frost * R.frostDamage * multiplier * phaseMultiplier(state));
-  state.events.push({ type: "frostBurst", layers: state.frost, damage, multiplier });
-  state.frost = 0;
+  const multiplier = effects.shatter && (frozen || state.enemyShield === 0) ? 2 : frozen ? 1.5 : 1;
+  const damage = Math.floor(before * R.frostDamage * multiplier * phaseMultiplier(state));
+  state.events.push({ type: "frostBurst", layers: before, damage, multiplier });
+  const half = Math.floor(before / 2);
+  state.frost = state.activeForms.includes("permafrost") ? Math.max(2, half) : effects.keepPartialFrost ? half : 0;
   state.frozenBurst = false;
   hitEnemy(state, damage);
+  addBlock(state, round, before * (effects.frostToBlock ?? 0));
+  drawCards(state, effects.detonateDraw ?? 0);
+  gainMp(state, effects.detonateMp ?? 0);
 }
 
 function attackEnemy(state, round, hit, type, details = {}) {
@@ -1264,23 +1473,67 @@ function attackEnemy(state, round, hit, type, details = {}) {
   return damage;
 }
 
+function triggerForm(state, formId, limit) {
+  const count = state.formTriggersThisTurn[formId] ?? 0;
+  if (!state.activeForms.includes(formId) || count >= limit) return false;
+  state.formTriggersThisTurn[formId] = count + 1;
+  return true;
+}
+
+function consumeAttackBonus(state, round) {
+  const bonus = round.nextAttack + state.emberNextAttack;
+  round.nextAttack = 0;
+  state.emberNextAttack = 0;
+  return bonus;
+}
+
+function followTeammateAttack(state, round, details) {
+  if (!details.heroId || details.heroId === "姜眠" || !state.party.includes("姜眠") ||
+      !state.activeForms.includes("shadowFollow") || state.hp === 0 || state.enemyHp === 0) return;
+  attackEnemy(state, round, { attack: 8, shield: round.thread, multiHitCount: 2 },
+    "pursuit", { ...details, heroId: "姜眠" });
+  state.combo++;
+}
+
+function hannyaMultiplier(erosion) {
+  return erosion >= 75 ? (175 + (erosion - 75) * 0.8) / 100 : 1;
+}
+
 function playCard(state, round, card, slotIndex, action) {
   const { heroId, cardId, stars, effects, kind } = card;
   const { attack, shield, exposed, thread, selfErosion = 0 } = effects;
   const combo = state.combo;
+  const beforeMp = state.mp;
+  const beforeBlock = round.blockGained;
+  const preAttackErosion = state.erosionByHero[heroId];
+  const wardAegis = state.activeForms.includes("wardAegis");
+  const { form } = card;
+  if (form && !state.activeForms.includes(form)) {
+    state.activeForms.push(form);
+    state.events.push({ type: "formActivated", heroId, formId: form, name: BATTLE_FORMS[form].name });
+  }
   const details = { heroId, cardId, uid: card.uid, slotIndex, stars, combo, fixed: card.fixed, swift: card.swift };
   if (card.corrupted) {
-    state.events.push({ type: "card", ...details, damage: 0, shieldDamage: 0 });
+    const abyssal = heroId === "江晚照" && state.activeForms.includes("abyssalBreak");
     receiveDamage(state, effects.hpCost, action, card.name);
+    if (abyssal && state.hp > 0) {
+      const flame = preAttackErosion >= 50;
+      attackEnemy(state, round, {
+        attack: 24 + (flame ? 5 : 0) + consumeAttackBonus(state, round),
+        shield: 1 + Number(flame), multiplier: hannyaMultiplier(preAttackErosion),
+      }, "card", { ...details, weakPoint: false, fortune: false, threaded: false });
+      followTeammateAttack(state, round, details);
+    } else {
+      state.events.push({ type: "card", ...details, damage: 0, shieldDamage: 0 });
+    }
     if (state.hp > 0) {
-      changeErosion(state, heroId, selfErosion, action, cardId);
-      clearAnomaly(state, heroId);
+      changeErosion(state, heroId, selfErosion, action, cardId, round);
+      clearAnomaly(state, heroId, round, action);
     }
     state.combo++;
-    return { combo, multiHitCount: 0, mpGain: 0 };
+    return { combo, multiHitCount: abyssal ? 1 : 0, mpGain: state.mp - beforeMp, block: round.blockGained - beforeBlock };
   }
   const { weaknesses, reflection } = ENEMIES[state.enemyId];
-  const preAttackErosion = state.erosionByHero[heroId];
   const priorFrost = state.frost;
   const frostGain = addFrost(state, (effects.frost ?? 0) + (priorFrost > 0 ? effects.conditionalFrost ?? 0 : 0), effects.frostFloor);
   if (effects.passion) {
@@ -1305,14 +1558,14 @@ function playCard(state, round, card, slotIndex, action) {
   const silk = effects.consumeSilk ? round.trap + round.thread : 0;
   if (effects.consumeSilk) {
     round.interruptCharge ||= round.trap > 0;
-    round.trap = 0;
+    round.trap = silk > 0 ? effects.keepSilkTrap ?? 0 : 0;
     round.thread = 0;
     state.threadUntil = 0;
     if (state.exposedUntil >= state.turn) state.exposedUntil++;
   }
-  const block = (effects.block ?? 0) + slips * 8;
-  addBlock(state, round, block);
-  const hannya = heroId === "江晚照" && attack > 0;
+  const block = (effects.block ?? 0) + slips * 8 + silk * (effects.silkBlock ?? 0) + combo * (effects.comboBlock ?? 0);
+  addBlock(state, round, block + (wardAegis && (block > 0 || effects.fortune || (state.frost > 0 && effects.frostToBlock)) ? 5 : 0));
+  const hannya = heroId === "江晚照";
   const flame = hannya && preAttackErosion >= 50;
   const frenzy = hannya && preAttackErosion >= 75;
   const multiHitCount = (effects.consumeCombo ? 3 + combo : effects.multiHit ? 2 : 1) + (effects.extraHits ?? 0);
@@ -1324,22 +1577,30 @@ function playCard(state, round, card, slotIndex, action) {
       ? ENGRAVINGS.破冰刃 : null;
     if (fortune) state.fortuneUntil = 0;
     round.firstAttack = false;
+    const enemyShield = state.enemyShield;
+    const deviceHp = state.deviceHp;
+    const erosionBonus = hannya && (frenzy || state.breakdownByHero[heroId])
+      ? Math.floor(preAttackErosion * (effects.erosionBonusRatio ?? 0)) : 0;
     const damage = attackEnemy(state, round, {
-      attack: attack + round.nextAttack + (state.swapsUsedThisTurn > 0 ? effects.swapAttack ?? 0 : 0) + combo * (effects.comboDamage ?? 0) + slips * 10 + silk * 12 +
+      attack: attack + consumeAttackBonus(state, round) + (state.swapsUsedThisTurn > 0 ? effects.swapAttack ?? 0 : 0) +
+        combo * (effects.comboDamage ?? 0) + slips * 10 + silk * (12 + (effects.silkBonusDamage ?? 0)) +
+        Math.floor(state.block * (effects.blockToDamage ?? 0)) + erosionBonus +
         (flame ? 5 : 0) + (weakPoint ? R.weaknessDamage : 0) +
         (fortune ? R.fortuneDamage : 0) + (engraving?.attack ?? 0),
       shield: shield + (weakPoint ? R.weaknessShield : 0) + (fortune ? R.fortuneShield : 0) +
         round.thread + (engraving?.shield ?? 0) + Number(flame),
-      multiplier: frenzy ? (175 + (preAttackErosion - 75) * 0.8) / 100 : 1,
+      multiplier: hannya ? hannyaMultiplier(preAttackErosion) : 1,
       executeBonus: effects.erosionExecute ? Math.floor(preAttackErosion / 4) : effects.executeBonus, multiHitCount,
       shredShell: effects.shredShell || heroId === "谢霜序" || heroId === "温绫", deviceDamage: effects.deviceDamage,
     }, "card", { ...details, weakPoint, fortune, threaded });
-    round.nextAttack = 0;
+    if ((enemyShield > 0 && state.enemyShield === 0) || (deviceHp > 0 && state.deviceHp === 0)) {
+      gainMp(state, effects.breakMp ?? 0);
+    }
     if (reflection && multiHitCount === 1 && damage >= reflection.threshold) {
       receiveDamage(state, reflection.damage, action, "reflection");
       state.events.push({ type: "reflection", damage: reflection.damage });
     }
-    if (effects.detonate) detonateFrost(state, effects.shatter);
+    if (effects.detonate) detonateFrost(state, round, effects);
     if (effects.pursuit && round.played > 0 && state.enemyHp > 0 && state.hp > 0) {
       attackEnemy(state, round, { ...effects.pursuit, shield: effects.pursuit.shield + round.thread,
         multiHitCount: 2 }, "pursuit", details);
@@ -1356,33 +1617,35 @@ function playCard(state, round, card, slotIndex, action) {
     state.threadUntil = state.turn;
   }
   if (effects.fortune) state.fortuneUntil = state.turn + 1;
-  const heal = (effects.heal ?? 0) + (frenzy ? 5 : 0);
+  const heal = (effects.heal ?? 0) + silk * (effects.silkHeal ?? 0) +
+    (frenzy ? (attack > 0 ? 5 : 0) + (effects.erosionHeal ?? 0) : 0);
   if (state.hp > 0) state.hp = clamp(state.hp + heal, state.hpCap);
   if (effects.teamCleanse) {
-    for (const id of state.party) changeErosion(state, id, -effects.teamCleanse, action, cardId);
+    for (const id of state.party) changeErosion(state, id, -effects.teamCleanse, action, cardId, round);
   }
-  changeErosion(state, heroId, selfErosion, action, cardId);
-  if (effects.generate) {
-    for (let count = 0; count < effects.generate.count && state.hand.length < R.handLimit; count++) {
-      state.hand.push(instance(state, heroId, effects.generate.cardId));
-    }
-  }
+  const cleansed = changeErosion(state, heroId, selfErosion, action, cardId, round);
+  round.nextAttack += Math.floor(cleansed * (effects.cleanseToNextAttack ?? 0));
+  if (effects.generate) generateCards(state, effects.generate.cardId, effects.generate.count);
   if (effects.discount) round.discount = effects.discount;
-  if (effects.nextTeammateDiscount) round.teammateDiscount = { heroId, amount: effects.nextTeammateDiscount };
+  if (effects.nextTeammateDiscount) {
+    round.teammateDiscount = { heroId, amount: effects.nextTeammateDiscount, charges: effects.teammateDiscounts };
+  }
   round.nextAttack += effects.nextAttack ?? 0;
   state.swapsLeft += effects.swaps ?? 0;
-  if (effects.draw) drawCards(state, effects.draw);
+  const draw = (effects.draw ?? 0) + (priorFrost > 0 ? effects.conditionalDraw ?? 0 : 0) +
+    (frenzy ? effects.erosionDraw ?? 0 : 0);
+  if (draw) drawCards(state, draw);
   if (effects.delay && state.enemyActionCount <= 2) {
     const before = state.enemyActionCount;
     state.enemyActionCount = Math.min(state.enemyActionMax, before + effects.delay);
     state.events.push({ type: "enemyCount", before, after: state.enemyActionCount, source: "tactic" });
   }
   const refund = (effects.mp ?? 0) + (priorFrost > 0 ? effects.frostRefund ?? 0 : 0) +
-    (preAttackErosion >= 75 && state.erosionByHero[heroId] < 75 ? effects.quellRefund ?? 0 : 0);
-  const beforeMp = state.mp;
+    (frenzy ? (effects.erosionMp ?? 0) + (state.erosionByHero[heroId] < 75 ? effects.quellRefund ?? 0 : 0) : 0);
   gainMp(state, refund);
-  state.combo = effects.consumeCombo ? 0 : combo + 1;
-  return { block, heal, mpGain: state.mp - beforeMp, frostGain, combo, multiHitCount };
+  state.combo = effects.consumeCombo && !effects.keepCombo ? 0 : combo + 1;
+  if (attack > 0) followTeammateAttack(state, round, details);
+  return { block: round.blockGained - beforeBlock, heal, mpGain: state.mp - beforeMp, frostGain, combo, multiHitCount };
 }
 
 function addBlock(state, round, block) {
@@ -1390,7 +1653,7 @@ function addBlock(state, round, block) {
   round.blockGained += block;
 }
 
-function enemyErosion(state, action, amount, source, target = null) {
+function enemyErosion(state, round, action, amount, source, target = null) {
   if (amount <= 0) return;
   for (const id of HERO_ORDER) {
     if (!state.party.includes(id) || (target !== null && target !== id)) continue;
@@ -1400,7 +1663,7 @@ function enemyErosion(state, action, amount, source, target = null) {
       total = Math.max(0, total - ENGRAVINGS.镇魂纹.erosionReduction);
       state.events.push({ type: "soulWard", heroId: id });
     }
-    changeErosion(state, id, total, action, source);
+    changeErosion(state, id, total, action, source, round);
     if (state.status !== "active") break;
   }
 }
@@ -1426,8 +1689,9 @@ function respond(state, round, intent, action) {
     round.trap = 0;
     addBlock(state, round, 10 * layers);
     const beforeMp = state.mp;
-    gainMp(state, 3 * layers);
-    attackEnemy(state, round, { attack: 18 * layers, shield: round.thread, shredShell: true },
+    const nest = state.activeForms.includes("silkNest");
+    gainMp(state, 3 * layers + (nest ? 2 : 0));
+    attackEnemy(state, round, { attack: 18 * layers + (nest ? 10 : 0), shield: round.thread, shredShell: true },
       "silkCounter", { intent: name, layers, mp: state.mp - beforeMp });
   }
   if (type === "charge" && (layers || round.interruptCharge ||
@@ -1461,8 +1725,15 @@ function respond(state, round, intent, action) {
   state.events.push({ type: "enemyResponse", intent: name, damage: hpDamage, block: blocked, erosion, focus: deviceFocus,
     charged: type === "release" && charged, shield: state.withered ? 0 : shield });
   receiveDamage(state, hpDamage, action, name);
-  enemyErosion(state, action, erosion, name, deviceFocus);
-  if (hpDamage > 0 && spikeErosion) enemyErosion(state, action, spikeErosion, "引浊钉桩", focus);
+  enemyErosion(state, round, action, erosion, name, deviceFocus);
+  if (hpDamage > 0 && spikeErosion) enemyErosion(state, round, action, spikeErosion, "引浊钉桩", focus);
+  if (blocked > 0 && state.activeForms.includes("iceMirror")) {
+    addFrost(state, 2);
+    const damage = 12 + Math.min(12, Math.floor(blocked / 2));
+    state.events.push({ type: "iceMirrorCounter", heroId: "谢霜序", blocked, damage, shieldDamage: 0 });
+    hitEnemy(state, damage);
+    if (state.enemyHp === 0) return;
+  }
   restoreShield(state, shield + (state.ruleLockActive ? enemy.lockedShieldRegen ?? 0 : 0));
 
   if (type === "device") {
@@ -1483,17 +1754,44 @@ function finishBattle(state, status) {
 
 function applyDuoSynergy(state, round, combo, action) {
   const { name, block = 0, frost = 0, heal = 0, mp = 0, cleanse, damage = 0 } = combo;
-  const before = { hp: state.hp, mp: state.mp };
+  const before = { hp: state.hp, mp: state.mp, block: round.blockGained };
   addBlock(state, round, block);
-  const frostGain = addFrost(state, frost);
+  let frostGain = addFrost(state, frost);
   if (state.hp > 0) state.hp = clamp(state.hp + heal, state.hpCap);
   gainMp(state, mp);
   const cleansed = cleanse ? Math.min(state.erosionByHero[cleanse.heroId], cleanse.amount) : 0;
-  if (cleansed) changeErosion(state, cleanse.heroId, -cleansed, action, name);
-  const outgoingDamage = Math.floor(damage * phaseMultiplier(state));
-  if (damage && state.enemyHp > 0) hitEnemy(state, outgoingDamage);
-  state.events.push({ type: "duoSynergy", name, block, frost: frostGain,
-    heal: state.hp - before.hp, mp: state.mp - before.mp, damage: outgoingDamage, cleanse: cleansed });
+  if (cleansed) changeErosion(state, cleanse.heroId, -cleansed, action, name, round);
+  const heavySlash = name === "疾影狂斩" && state.erosionByHero.江晚照 >= 50;
+  switch (name) {
+    case "暖雪封境":
+      state.fortuneUntil = state.turn + 1;
+      if (state.activeForms.includes("wardAegis")) addBlock(state, round, 5);
+      if (state.frozenUntil >= state.turn) gainMp(state, 3);
+      break;
+    case "霜丝锁魂":
+      round.trap++;
+      if (state.exposedUntil >= state.turn) frostGain += addFrost(state, 1);
+      break;
+    case "福铃夜巡":
+      generateCards(state, "catClaw", 1);
+      state.combo++;
+      break;
+    case "缚鬼镇魔":
+      round.thread++;
+      state.threadUntil = state.turn;
+      round.nextAttack += 8;
+      break;
+  }
+  const details = { name, block: round.blockGained - before.block, frost: frostGain,
+    heal: state.hp - before.hp, mp: state.mp - before.mp, cleanse: cleansed };
+  if (heavySlash) state.combo++;
+  if (heavySlash && state.enemyHp > 0) {
+    attackEnemy(state, round, { attack: damage, shield: 1, multiHitCount: 2 }, "duoSynergy", details);
+  } else {
+    const outgoingDamage = state.enemyHp > 0 ? Math.floor(damage * phaseMultiplier(state)) : 0;
+    if (outgoingDamage) hitEnemy(state, outgoingDamage);
+    state.events.push({ type: "duoSynergy", ...details, damage: outgoingDamage, shieldDamage: 0 });
+  }
 }
 
 function recordPlay(state, round, heroId, action) {
@@ -1532,7 +1830,7 @@ function outgoingEffects(events) {
   let frostDamage = 0;
   let willBreakShield = false;
   for (const event of events) {
-    if (["card", "pursuit", "frostBurst", "silkCounter", "duoSynergy"].includes(event.type)) {
+    if (["card", "pursuit", "frostBurst", "silkCounter", "duoSynergy", "iceMirrorCounter", "loomStrike"].includes(event.type)) {
       damage += event.damage;
       shieldBreak += event.shieldDamage ?? 0;
     }
@@ -1546,7 +1844,7 @@ function outgoingEffects(events) {
 function cardPreview(slot) {
   const { card, effects: played, events = [], cost = 0, enemyHpLoss = 0, synergy = false } = slot;
   const { cardId, heroId, uid, name, kind, category, emblem, tagLine, effects, discount, seal, fixed,
-    swift, ethereal, exhaust, branchId, spark } = card;
+    swift, ethereal, exhaust, branchId, spark, form } = card;
   const effectiveStars = card.stars;
   const stars = effectiveStars;
   const baseEffects = effects;
@@ -1557,7 +1855,8 @@ function cardPreview(slot) {
   const badges = [];
   if (swift) badges.push("迅速");
   if (fixed) badges.push("常驻秘技");
-  if (branchId) badges.push(`灵光 · ${EPIPHANY_BRANCHES[branchId].title}`);
+  if (branchId) badges.push(`灵光 · ${EPIPHANY_BY_CARD[cardId][branchId].title}`);
+  if (form) badges.push(`形态 · ${BATTLE_FORMS[form].name}`);
   if (played && discount) badges.push(`接力减免 ${discount}灵`);
   if (isWeaknessHit) badges.push(`弱点 +${R.weaknessDamage}伤/+${R.weaknessShield}盾`);
   if (pursuitHit) badges.push("双尾追击");
@@ -1572,7 +1871,7 @@ function cardPreview(slot) {
 
   const preview = {
     cardId, heroId, name, stars, kind, category, emblem, tagLine, effectiveStars,
-    uid, seal, fixed, swift, ethereal, exhaust, branchId, spark, willTriggerResonance: null,
+    uid, seal, fixed, swift, ethereal, exhaust, branchId, spark, form, willTriggerResonance: null,
     isFusion: false, isCorrupted: Boolean(card.corrupted), isAwakened: Boolean(card.awakened),
     cardCost: card.cost, discount: played ? discount : 0, tuningExtraCost: 0, effectiveCost: cost,
     willPlay: Boolean(played),
@@ -1650,6 +1949,11 @@ const COMPACT_NUMBERS = {
 const COMPACT_FLAGS = ["charged", "frozenBurst", "flowerMist", "withered", "platformReleaseInterrupted", "breakRewardUsed"];
 const PILE_KEYS = ["drawPile", "hand", "discardPile", "exhaustPile"];
 const COMPACT_CARD_IDS = Object.keys(CARD_META);
+const FORM_IDS = Object.keys(BATTLE_FORMS);
+
+function bitMask(keys, enabled) {
+  return keys.reduce((bits, key, index) => bits | (Number(Boolean(enabled(key))) << index), 0);
+}
 
 function deckTag(state) {
   const { party } = state;
@@ -1667,11 +1971,13 @@ function deckTag(state) {
     .map(entry => [party.indexOf(entry.heroId), cardIndex(entry.cardId), entry.turn]);
   const chosen = Object.entries(state.epiphanyByCard).map(([id, branch]) => [cardIndex(id), branch]);
   const data = [
-    1, state.enemyId, party.map(id => HERO_ORDER.indexOf(id)), state.turn, state.deckSeed,
+    2, state.enemyId, party.map(id => HERO_ORDER.indexOf(id)), state.turn, state.deckSeed,
     heroState, piles, offered, chosen, Object.keys(COMPACT_NUMBERS).map(key => state[key]),
-    COMPACT_FLAGS.reduce((bits, key, index) => bits | (Number(state[key]) << index), 0),
+    bitMask(COMPACT_FLAGS, key => state[key]),
     state.mimicTag, state.lastHighCostTag, state.deviceMode, cardIndex(state.deviceLockedCard),
     UNLOCK_CATALOG.duoSynergies.map(combo => Number(state.unlockedSynergies.includes(combo.name))).join(""),
+    bitMask(FORM_IDS, id => state.activeForms.includes(id)), state.carryBlock, state.carriedTrap,
+    state.pendingSwapDiscount, state.emberNextAttack, bitMask(party, id => state.epiphanyChosenByHero[id]),
   ];
   return btoa(JSON.stringify(data)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
@@ -1680,10 +1986,11 @@ export function restoreCompactDeck(state, token) {
   if (typeof token !== "string" || !/^[\w-]{1,8192}$/.test(token)) return false;
   try {
     const [version, enemy, partyIds, turn, seed, heroes, piles, offered, chosen, numbers, flags,
-      mimic, highCost, device, locked, synergies] = JSON.parse(atob(token.replaceAll("-", "+").replaceAll("_", "/")));
+      mimic, highCost, device, locked, synergies, formsMask, carryBlock, carriedTrap, swapDiscount,
+      emberNextAttack, chosenMask] = JSON.parse(atob(token.replaceAll("-", "+").replaceAll("_", "/")));
     const int = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
     const { party } = state;
-    if (version !== 1 || enemy !== state.enemyId || !Array.isArray(partyIds) ||
+    if ((version !== 1 && version !== 2) || enemy !== state.enemyId || !Array.isArray(partyIds) ||
         partyIds.join() !== party.map(id => HERO_ORDER.indexOf(id)).join() || turn !== state.turn ||
         !int(seed, 0, 0xffffffff) || !Array.isArray(heroes) || heroes.length !== party.length ||
         !Array.isArray(piles) || piles.length !== PILE_KEYS.length || !Array.isArray(offered) ||
@@ -1692,6 +1999,20 @@ export function restoreCompactDeck(state, token) {
         ![null, "shield", "erosion"].includes(highCost) || ![null, "lock", "erosion"].includes(device) ||
         !/^[01]{5}$/.test(synergies)) return false;
     const next = snapshot(state);
+    next.activeForms = [];
+    next.carryBlock = next.carriedTrap = next.pendingSwapDiscount = next.emberNextAttack = 0;
+    next.formTriggersThisTurn = {};
+    if (version === 2) {
+      if (!int(formsMask, 0, (1 << FORM_IDS.length) - 1) || !int(carryBlock, 0, 18) ||
+          !int(carriedTrap, 0, 1) || !int(swapDiscount, 0, Number.MAX_SAFE_INTEGER) ||
+          !int(emberNextAttack, 0, Number.MAX_SAFE_INTEGER) || !int(chosenMask, 0, (1 << party.length) - 1)) return false;
+      next.activeForms = FORM_IDS.filter((_, index) => formsMask & (1 << index));
+      if (next.activeForms.some(id => !party.includes(BATTLE_FORMS[id].heroId))) return false;
+      next.carryBlock = carryBlock;
+      next.carriedTrap = carriedTrap;
+      next.pendingSwapDiscount = swapDiscount;
+      next.emberNextAttack = emberNextAttack;
+    }
     for (const [index, [key, max]] of Object.entries(Object.entries(COMPACT_NUMBERS))) {
       if (!int(numbers[index], key === "phase" || key === "enemyActionCount" ? 1 : 0, max)) return false;
       next[key] = numbers[index];
@@ -1741,13 +2062,19 @@ export function restoreCompactDeck(state, token) {
     }
     next.epiphanyByCard = {};
     next.epiphanyChosenByHero = {};
+    if (version === 2) {
+      for (const [index, id] of party.entries()) {
+        if (chosenMask & (1 << index)) next.epiphanyChosenByHero[id] = true;
+      }
+    }
+    const choicesByHero = partyMap(party, () => 0);
     for (const [index, branch] of chosen) {
       const cardId = COMPACT_CARD_IDS[index];
       const heroId = CARD_META[cardId]?.heroId;
       if (!Object.hasOwn(EPIPHANY_BRANCHES, branch) || !next.deckByHero[heroId]?.includes(cardId) ||
-          next.epiphanyChosenByHero[heroId]) return false;
+          next.epiphanyByCard[cardId] || ++choicesByHero[heroId] > (version === 1 ? 1 : 2)) return false;
       next.epiphanyByCard[cardId] = branch;
-      next.epiphanyChosenByHero[heroId] = true;
+      if (version === 1) next.epiphanyChosenByHero[heroId] = true;
     }
     const queued = new Set();
     const queue = [];
@@ -1755,7 +2082,7 @@ export function restoreCompactDeck(state, token) {
       const heroId = party[index];
       const cardId = COMPACT_CARD_IDS[cardIndex];
       if (!next.deckByHero[heroId]?.includes(cardId) || next.epiphanyChosenByHero[heroId] ||
-          queued.has(heroId) || !int(offeredTurn, 1, turn)) return false;
+          next.epiphanyByCard[cardId] || queued.has(heroId) || !int(offeredTurn, 1, turn)) return false;
       queued.add(heroId);
       queue.push({ heroId, cardId, turn: offeredTurn, branches: EPIPHANY_BY_CARD[cardId] });
     }
@@ -1809,6 +2136,7 @@ export function formatCompactCombatTag(state) {
     if (state.breakdownByHero[id]) tags.push(`崩溃 ${id}(剩${state.breakdownByHero[id].remaining})`);
   }
   for (const [cardId, branch] of Object.entries(state.epiphanyByCard)) tags.push(`灵光 ${CARD_META[cardId].name}:${branch}`);
+  for (const formId of state.activeForms) tags.push(`形态 ${BATTLE_FORMS[formId].name}`);
   const tactics = state.hand.filter(card => card.heroId === null).map(card => CARD_META[card.cardId].name);
   if (tactics.length) tags.push(`策令 ${tactics.join("/")}`);
   tags.push(`牌序 ${deckTag(state)}`);
@@ -1838,7 +2166,7 @@ function tacticalPrompt(state, action, trace) {
   lines.push(`- 敌动 ${counts[0]?.before ?? state.enemyActionCount}${counts.map(event => "→" + event.after).join("")}/${state.enemyActionMax}`);
   for (const event of events) {
     if (event.type === "epiphanyOffered") lines.push(`- ${event.heroId}的${CARD_META[event.cardId].name}触发灵光一闪`);
-    if (event.type === "epiphanyChosen") lines.push(`- ${event.heroId}选择${CARD_META[event.cardId].name}的${EPIPHANY_BRANCHES[event.branchId].title}分支`);
+    if (event.type === "epiphanyChosen") lines.push(`- ${event.heroId}选择${CARD_META[event.cardId].name}的${EPIPHANY_BY_CARD[event.cardId][event.branchId].title}分支`);
     if (event.type === "breakdown") lines.push(`- ${event.heroId}侵蚀崩溃，体力上限压低${R.breakdownHpLock}`);
     if (event.type === "breakdownCleared") lines.push(`- ${event.heroId}解封，激情满5，下一次真名仪式只需6灵`);
     if (event.type === "mentalCollapse") lines.push("- 全员侵蚀崩溃，精神溃散");
@@ -1981,6 +2309,8 @@ export function pickAiTurn(state, emergency = {}, { epiphanyBranch, beamWidth = 
       // Symmetric copies and different orders leading to the same result otherwise crowd the search.
       const key = [result.hp, result.mp, result.enemyHp, result.enemyShield, result.enemyActionCount,
         result.frost, result.combo, result.fortuneUntil, result.exposedUntil, result.swapsUsedThisTurn,
+        result.carryBlock, result.carriedTrap, result.pendingSwapDiscount, result.emberNextAttack,
+        ...result.activeForms,
         ...Object.values(result.passionByHero), ...Object.values(result.erosionByHero),
         ...action.slots.map(card => card.cardId).sort()].join("/");
       if (seen.has(key)) return false;

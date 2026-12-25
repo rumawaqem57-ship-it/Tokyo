@@ -23,11 +23,15 @@ export type TacticCardId = 'tacticDraw' | 'tacticFocus' | 'tacticWard';
 export type CardId = RegularCardId | RitualCardId | EphemeralCardId | TacticCardId;
 export type CardKind = 'normal' | 'ritual' | 'ephemeral' | 'tactic';
 export type CardCost = number;
+export type FormId =
+  | 'teaKettle' | 'wardAegis' | 'iceMirror' | 'permafrost' | 'silkNest' | 'loomFlow'
+  | 'catStorm' | 'shadowFollow' | 'abyssalBreak' | 'emberBastion';
 export type EpiphanyBranchId = 'swift' | 'power' | 'guard';
 export type EpiphanyChoice = EpiphanyBranchId | HeroMap<EpiphanyBranchId> |
   { heroId: HeroId; cardId?: RegularCardId; branchId: EpiphanyBranchId };
 export type EpiphanyBranch = Readonly<{
   title: string; description: string; effects: Partial<CardEffects>; costReduction?: number; swift?: true;
+  tag?: string; form?: FormId;
 }>;
 export type PendingEpiphany = Readonly<{
   heroId: HeroId; cardId: RegularCardId; turn: number; branches: Readonly<Record<EpiphanyBranchId, EpiphanyBranch>>;
@@ -110,6 +114,25 @@ export interface CardEffects {
   readonly nextAttack?: number;
   readonly delay?: number;
   readonly extraHits?: number;
+  readonly blockToDamage?: number;
+  readonly keepPartialFrost?: boolean;
+  readonly frostToBlock?: number;
+  readonly detonateDraw?: number;
+  readonly detonateMp?: number;
+  readonly conditionalDraw?: number;
+  readonly keepSilkTrap?: number;
+  readonly silkBonusDamage?: number;
+  readonly silkBlock?: number;
+  readonly silkHeal?: number;
+  readonly keepCombo?: boolean;
+  readonly comboBlock?: number;
+  readonly teammateDiscounts?: number;
+  readonly cleanseToNextAttack?: number;
+  readonly erosionBonusRatio?: number;
+  readonly breakMp?: number;
+  readonly erosionDraw?: number;
+  readonly erosionMp?: number;
+  readonly erosionHeal?: number;
 }
 export interface RegularCardDefinition {
   readonly name: string;
@@ -153,6 +176,7 @@ interface CardFlags {
   readonly exhaust: boolean;
   readonly spark: boolean;
   readonly branchId?: EpiphanyBranchId;
+  readonly form?: FormId;
 }
 export type BattleCard = CardFace & CardFlags & {
   readonly uid: string;
@@ -173,7 +197,7 @@ export type BattleCard = CardFace & CardFlags & {
 export type CardCategory = 'attack' | 'skill' | 'ritual';
 export type CardEmblem = 'fortune' | 'frost' | 'silk' | 'speed' | 'hannya';
 export type Keyword = '福运' | '吉签' | '寒霜' | '冻结' | '丝缚' | '易伤' | '连击' | '尾击' | '多段' | '虚弱' | '狂蚀' | '破防'
-  | '协力' | '真名仪式' | '迅速' | '耗尽' | '虚无' | '常驻秘技' | '守境策令' | '灵光一闪' | '浊念妄执' | '明镜灵光';
+  | '协力' | '真名仪式' | '迅速' | '耗尽' | '虚无' | '常驻秘技' | '守境策令' | '灵光一闪' | '形态' | '浊念妄执' | '明镜灵光';
 interface CardCopy {
   readonly shortLines: readonly string[];
   readonly keywords: readonly Keyword[];
@@ -326,7 +350,10 @@ export type BattleEvent = Readonly<
   | { type: 'taboo'; name: string; damage: number }
   | { type: 'synergy'; mp: 2 }
   | { type: 'duoSynergy'; name: string; block: number; frost: number; heal: number;
-    mp: number; damage: number; cleanse: number }
+    mp: number; damage: number; cleanse: number; shieldDamage: number; multiHitCount?: number }
+  | { type: 'formActivated'; heroId: HeroId; formId: FormId; name: string }
+  | { type: 'iceMirrorCounter'; heroId: '谢霜序'; blocked: number; damage: number; shieldDamage: 0 }
+  | { type: 'loomStrike'; heroId: '温绫'; turn: number; damage: number; shieldDamage: 0 }
   | { type: 'engraving'; engraving: '引灯匣'; mp: number }
   | { type: 'engraving'; engraving: '回响铃'; heroId: HeroId; passion: number }
   | { type: 'unlockLock' | 'retreat' }
@@ -362,6 +389,12 @@ export interface BattleState {
   breakdownByHero: HeroMap<{ remaining: number } | null>;
   breakdownProtectedUntil: HeroMap<number>;
   ritualDiscountByHero: HeroMap<number>;
+  activeForms: FormId[];
+  carryBlock: number;
+  carriedTrap: number;
+  pendingSwapDiscount: number;
+  emberNextAttack: number;
+  formTriggersThisTurn: Partial<Record<'teaKettle' | 'catStorm', number>>;
   epiphanySparkByHero: HeroMap<RegularCardId>;
   epiphanyByCard: Partial<Record<RegularCardId, EpiphanyBranchId>>;
   epiphanyChosenByHero: HeroMap<boolean>;
@@ -418,6 +451,7 @@ export interface BattleSetup {
   deckByHero?: DeckByHero;
   fixedCardByHero?: HeroMap<RegularCardId>;
   deckSeed?: number | string;
+  initialEpiphanyByCard?: Partial<Record<RegularCardId, EpiphanyBranchId>>;
   enemyId: EnemyId;
   hp?: number;
   mp?: number;
@@ -463,6 +497,7 @@ export const UNLOCK_CATALOG: Readonly<{
   duoSynergies: readonly Readonly<{
     name: string; party: readonly [HeroId, HeroId]; block?: number; frost?: number; damage?: number; heal?: number; mp?: number;
     cleanse?: Readonly<{ heroId: HeroId; amount: number }>;
+    mechanicSummary?: string;
   }>[];
 }>;
 export const HEROES: Readonly<Record<HeroId, Hero>>;
@@ -472,6 +507,9 @@ export const CARD_META: Readonly<Record<CardId, CardMeta>>;
 export const TACTIC_CARDS: Readonly<Record<TacticCardId, Readonly<{
   name: string; cost: 0 | 2; swift: true; exhaust: true; effects: CardEffects;
 }>>>;
+export const BATTLE_FORMS: Readonly<{
+  [Id in FormId]: Readonly<{ id: Id; heroId: HeroId; name: string; shortLabel: string; description: string }>;
+}>;
 export const EPIPHANY_BRANCHES: Readonly<Record<EpiphanyBranchId, Readonly<{
   title: string; description?: string; costReduction?: number; swift?: true;
 }>>>;

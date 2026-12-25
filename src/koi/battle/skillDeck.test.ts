@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  CARD_META, COMBAT_RULES as RULES, ENEMY_PROFILES, KEYWORD_GLOSSARY, TACTIC_CARDS,
+  BATTLE_FORMS, CARD_META, COMBAT_RULES as RULES, ENEMY_PROFILES, KEYWORD_GLOSSARY, TACTIC_CARDS,
   chooseEpiphany, compileTacticalPrompt, createBattleState, formatCompactCombatTag, getEnemyIntent,
-  resolveTurn, swapHandCard,
+  pickAiTurn, resolveTurn, restoreCompactDeck, swapHandCard,
 } from './combat-engine.generated.mjs';
 import { CARD_ART_URLS, resolveCardArtUrl } from './cardAssets.ts';
 import { ENEMY_ASSETS, resolveEnemyVisual } from './enemyAssets.ts';
@@ -154,11 +154,12 @@ test('旧楼层的别名、零灵力、旧状态描述和未知标记采用安�
 test('缺少牌序数据时保留可读的敌动、灵光、策令和崩溃提示', () => {
   const start = makeDemoBattle(DEFAULT_STAT_DATA, false, 'mirror', ['林栖', '谢霜序']);
   const data = demoStatData(DEFAULT_STAT_DATA, start);
-  data.战局.下回合意图 = '第3轮 · 拟身｜态：敌动 2/5、崩溃 谢霜序(剩1)、灵光 温茶奉客:guard、策令 定境护幕、牌序 invalid';
+  data.战局.下回合意图 = '第3轮 · 拟身｜态：敌动 2/5、崩溃 谢霜序(剩1)、灵光 温茶奉客:guard、灵光 金障护宅:guard、形态 金障回流、形态 夜猫残影、策令 定境护幕、牌序 invalid';
   const state = battleStateFromStatData(data);
   assert.ok(state);
   assert.equal(state.enemyActionCount, 2);
-  assert.equal(state.epiphanyByCard.warmTea, 'guard');
+  assert.deepEqual(state.epiphanyByCard, { warmTea: 'guard', goldenWard: 'guard' });
+  assert.deepEqual(state.activeForms, ['wardAegis']);
   assert.equal(state.breakdownByHero.谢霜序?.remaining, 1);
   assert.ok(state.hand.some(entry => entry.cardId === 'tacticWard'));
   applyCompactTags(state, ['敌动 1/4']);
@@ -310,5 +311,315 @@ test('侵蚀抵达 100 时，120 好感起触发真名明镜与明镜灵光', ()
     assert.equal(result.events.some(event => event.type === 'trueNameMirror' && event.heroId === '林栖'), mirror);
     assert.equal(result.events.some(event => event.type === 'mirrorEpiphany' && event.heroId === '林栖'), mirror);
     assert.equal(result.events.some(event => event.type === 'rampage' && event.heroId === '林栖'), !mirror);
+  }
+});
+
+function setHand(state: BattleState, ...ids: CardId[]) {
+  state.drawPile.push(...state.hand.splice(0));
+  for (const id of ids) {
+    const index = state.drawPile.findIndex(entry => entry.cardId === id);
+    assert.notEqual(index, -1, id);
+    state.hand.push(state.drawPile.splice(index, 1)[0]);
+  }
+}
+
+function play(state: BattleState, ...ids: CardId[]) {
+  const slots: ReturnType<typeof card>[] = [];
+  for (const id of ids) slots.push(card(state, id, { priorSlots: slots }));
+  const { outcome } = planTurn(state, { slots });
+  assert.ok(outcome.result, outcome.error ?? undefined);
+  return { ...outcome, result: outcome.result };
+}
+
+test('茶灶常沸只耗尽首张形态牌，零灵连抽每轮至多三次', () => {
+  assert.equal(Object.keys(BATTLE_FORMS).length, 10);
+  assert.ok(Object.isFrozen(BATTLE_FORMS.teaKettle));
+  const state = createBattleState({
+    party: ['林栖'], enemyId: 'high', mp: 14,
+    fixedCardByHero: { 林栖: 'goldenWard' }, initialEpiphanyByCard: { warmTea: 'power' },
+  });
+  setHand(state, 'warmTea', 'warmTea', 'tacticFocus');
+  const first = card(state, 'warmTea');
+  const second = availableCards(state, { priorSlots: [first] }).find(entry => entry.cardId === 'warmTea');
+  assert.ok(second);
+  const outcome = play(state, 'warmTea', 'warmTea', 'tacticFocus', 'luckySlip', 'luckySlip');
+  assert.deepEqual(outcome.result.activeForms, ['teaKettle']);
+  assert.ok(outcome.perSlot[0]?.keywords.includes('形态'));
+  assert.ok(outcome.perSlot[0]?.badges.includes('形态 · 茶灶常沸'));
+  assert.ok(outcome.result.exhaustPile.some(entry => entry.uid === first.uid));
+  assert.ok(outcome.result.discardPile.some(entry => entry.uid === second.uid) ||
+    outcome.result.hand.some(entry => entry.uid === second.uid) ||
+    outcome.result.drawPile.some(entry => entry.uid === second.uid));
+  assert.deepEqual(outcome.perSlot.slice(2).map(slot => slot?.mpGain), [1, 4, 4]);
+  assert.deepEqual(outcome.result.formTriggersThisTurn, {});
+  const zeroSlots = [first, second, card(state, 'tacticFocus', { priorSlots: [first, second] })];
+  assert.ok(availableCards(state, { priorSlots: zeroSlots }).filter(entry => !entry.fixed).length >= 4);
+
+  const cap = createBattleState({ party: ['林栖'], enemyId: 'high', mp: 14 });
+  cap.activeForms = ['teaKettle'];
+  setHand(cap, 'tacticFocus');
+  for (let i = 0; i < 4; i++) {
+    cap.hand.push({ uid: 'luckySlip#' + ++cap.cardSerial, cardId: 'luckySlip', heroId: '林栖',
+      swift: true, exhaust: true, ethereal: true });
+  }
+  assert.deepEqual(play(cap, 'luckySlip', 'luckySlip', 'luckySlip', 'luckySlip')
+    .perSlot.map(slot => slot?.mpGain), [4, 4, 4, 3]);
+});
+
+test('金障回流从后续牌加格挡，镇宅金幡按格挡转伤并留下至多18格挡', () => {
+  const state = createBattleState({
+    party: ['林栖'], enemyId: 'high', initialEpiphanyByCard: { goldenWard: 'guard' },
+  });
+  state.epiphanyByCard.wardBanner = 'power';
+  state.epiphanyChosenByHero.林栖 = true;
+  state.block = 25;
+  setHand(state, 'goldenWard', 'wardBanner');
+  const { perSlot, result } = play(state, 'goldenWard', 'wardBanner');
+  assert.deepEqual(result.activeForms, ['wardAegis']);
+  assert.deepEqual(perSlot.map(slot => slot?.block), [21, 13]);
+  const hit = result.events.find(event => event.type === 'card' && event.cardId === 'wardBanner');
+  assert.equal(hit?.baseDamage, 21 + 10 + Math.floor(59 * 0.8));
+  assert.equal(result.carryBlock, 18);
+  assert.equal(result.block, 18);
+});
+
+test('青女冰镜把挡下的伤害变成反击和寒霜，永冬余寒冻结回灵且引爆留霜', () => {
+  const mirror = createBattleState({
+    party: ['谢霜序'], enemyId: 'high', initialEpiphanyByCard: { frostWard: 'guard' },
+  });
+  mirror.enemyActionCount = 1;
+  setHand(mirror, 'frostWard');
+  const counter = play(mirror, 'frostWard');
+  const hit = counter.result.events.find(event => event.type === 'iceMirrorCounter');
+  assert.ok(hit);
+  assert.equal(hit.blocked, 9);
+  assert.equal(hit.damage, 16);
+  assert.equal(counter.result.frost, 3);
+  assert.equal(counter.totalDamage, counter.perSlot[0]?.projectedDamage);
+  assert.equal(counter.totalDamage, counter.result.events.reduce((total, event) =>
+    total + (event.type === 'card' || event.type === 'iceMirrorCounter' ? event.damage : 0), 0));
+
+  const winter = createBattleState({
+    party: ['谢霜序'], enemyId: 'high', mp: 20, initialEpiphanyByCard: { frostSpike: 'power' },
+  });
+  winter.frost = 3;
+  setHand(winter, 'frostSpike', 'shatterLance');
+  const burst = play(winter, 'frostSpike', 'shatterLance');
+  assert.deepEqual(burst.result.activeForms, ['permafrost']);
+  assert.equal(burst.perSlot[0]?.mpGain, 3);
+  assert.equal(burst.result.frost, 3);
+  assert.ok(burst.result.events.some(event => event.type === 'frostBurst' && event.layers === 6));
+});
+
+test('喜母织巢保留丝阵并强化下轮反击，经纬换形在换牌时穿壳并为下一张牌减费', () => {
+  const state = createBattleState({
+    party: ['温绫'], enemyId: 'high', mp: 14, initialEpiphanyByCard: { silkCounter: 'guard' },
+  });
+  setHand(state, 'silkCounter');
+  const nested = play(state, 'silkCounter').result;
+  assert.deepEqual(nested.activeForms, ['silkNest']);
+  assert.equal(nested.carriedTrap, 1);
+  nested.mp = 10;
+  nested.enemyActionCount = 1;
+  const counter = resolveTurn(nested);
+  const hit = counter.events.find(event => event.type === 'silkCounter');
+  assert.equal(hit?.baseDamage, 28);
+  assert.equal(hit?.mp, 5);
+  assert.equal(counter.carriedTrap, 0);
+
+  const loom = createBattleState({
+    party: ['温绫'], enemyId: 'high', initialEpiphanyByCard: { darkThread: 'swift' },
+  });
+  const active = play(loom, 'darkThread').result;
+  active.shadowShell = 2;
+  setHand(active, 'silkCounter');
+  const swapped = swapHandCard(active, 0);
+  assert.deepEqual(swapped.activeForms, ['loomFlow']);
+  assert.equal(active.enemyHp - swapped.enemyHp, 8);
+  assert.equal(swapped.threadUntil, swapped.turn);
+  assert.equal(swapped.pendingSwapDiscount, 2);
+  assert.equal(active.pendingSwapDiscount, 0);
+  setHand(swapped, 'silkCounter');
+  const strike = play(swapped, 'silkCounter');
+  assert.equal(strike.perSlot[0]?.effectiveCost, 4);
+  assert.equal(strike.perSlot[0]?.projectedShieldBreak, 2);
+  assert.equal(strike.result.pendingSwapDiscount, 0);
+  assert.equal(strike.totalDamage, (strike.perSlot[0]?.projectedDamage ?? 0) + 8);
+});
+
+test('夜猫残影限制生爪次数，双尾影随让搭档攻击获得额外双段尾击', () => {
+  const storm = createBattleState({
+    party: ['姜眠'], enemyId: 'high', initialEpiphanyByCard: { shadowStep: 'power' },
+  });
+  const { perSlot } = play(storm, 'shadowStep', 'catClaw', 'catClaw', 'catClaw');
+  assert.deepEqual(perSlot.map(slot => slot?.baseAttack), [9, 9, 9, 9]);
+  const first = card(storm, 'shadowStep');
+  const slots = [first];
+  for (let i = 0; i < 3; i++) slots.push(card(storm, 'catClaw', { priorSlots: slots }));
+  assert.ok(!availableCards(storm, { priorSlots: slots }).some(entry => entry.cardId === 'catClaw'));
+  const ai = pickAiTurn(storm);
+  assert.ok((ai.action.slots?.length ?? 0) <= RULES.slots);
+  assert.ok(ai.result.hand.length <= RULES.handLimit);
+
+  const follow = createBattleState({
+    party: ['姜眠', '谢霜序'], enemyId: 'hunter', initialEpiphanyByCard: { twinClaw: 'power' },
+  });
+  follow.enemyShield = 9;
+  follow.threadUntil = follow.exposedUntil = follow.turn;
+  setHand(follow, 'twinClaw');
+  const tail = play(follow, 'twinClaw', 'frostTouch', 'shadowStep');
+  const hit = tail.result.events.find(event => event.type === 'pursuit');
+  assert.equal(hit?.heroId, '姜眠');
+  assert.equal(hit?.baseDamage, 8);
+  assert.equal(hit?.multiHitCount, 2);
+  assert.equal(hit?.shieldDamage, 1);
+  assert.equal(hit?.damage, 10);
+  assert.equal(tail.perSlot[2]?.combo, 3);
+});
+
+test('破釜崩解让浊念妄执攻击并在解封时回灵，镇恶铁壁按实际降蚀量转盾和伤害', () => {
+  const abyss = createBattleState({
+    party: ['江晚照', '林栖'], enemyId: 'high', mp: 20, erosionByHero: { 江晚照: 79 },
+    initialEpiphanyByCard: { bloodBlade: 'power' },
+  });
+  abyss.exposedUntil = abyss.turn;
+  setHand(abyss, 'bloodBlade');
+  const anomaly = play(abyss, 'bloodBlade', 'erosionSpike', 'erosionSpike');
+  const hit = anomaly.result.events.find(event => event.type === 'card' && event.cardId === 'erosionSpike');
+  assert.equal(hit?.baseDamage, 29);
+  assert.ok((hit?.shieldDamage ?? 0) >= 1);
+  assert.ok((hit?.damage ?? 0) > 24);
+  assert.equal(anomaly.perSlot[2]?.mpGain, 4);
+  assert.equal(anomaly.result.breakdownByHero.江晚照, null);
+
+  const ember = createBattleState({
+    party: ['江晚照'], enemyId: 'high', erosionByHero: { 江晚照: 9 },
+    initialEpiphanyByCard: { quellFlame: 'guard' },
+  });
+  setHand(ember, 'bloodBlade');
+  const bastion = play(ember, 'quellFlame', 'bloodBlade');
+  assert.equal(bastion.perSlot[0]?.block, 16 + Math.floor(9 * 0.8));
+  assert.equal(bastion.result.events.find(event => event.type === 'card' && event.cardId === 'bloodBlade')?.baseDamage, 28);
+  assert.equal(bastion.result.emberNextAttack, 0);
+});
+
+function compactDeckToken(state: BattleState) {
+  const token = splitCombatIntent(formatCompactCombatTag(state)).tags.find(tag => tag.startsWith('牌序 '))?.slice(3);
+  assert.ok(token);
+  return token;
+}
+
+test('预装只占每位搭档一枚，战中灵光跳过已装牌，v2 往返保留选择、形态和跨轮效果', () => {
+  const setup = {
+    party: ['林栖', '温绫', '江晚照'], enemyId: 'high',
+    initialEpiphanyByCard: { goldenWard: 'guard', warmTea: 'power', frostTouch: 'swift', fortuneLantern: 'guard' },
+  } as const;
+  const start = createBattleState(setup);
+  assert.deepEqual(start.epiphanyByCard, { warmTea: 'power' });
+  assert.deepEqual(start.epiphanyChosenByHero, {});
+  const spark = start.epiphanySparkByHero.林栖;
+  assert.ok(spark && spark !== 'warmTea');
+
+  const restored = createBattleState(setup);
+  assert.equal(restoreCompactDeck(restored, compactDeckToken(start)), true);
+  assert.deepEqual(restored.epiphanyChosenByHero, {});
+  restored.cardsPlayedByHero.林栖 = 1;
+  const offered = play(restored, 'warmTea').result;
+  assert.equal(offered.pendingEpiphany?.cardId, spark);
+  const chosen = chooseEpiphany(offered, '林栖', spark, 'guard');
+  chosen.activeForms.push('wardAegis', 'silkNest', 'loomFlow', 'emberBastion');
+  chosen.block = chosen.carryBlock = 12;
+  chosen.carriedTrap = 1;
+  chosen.pendingSwapDiscount = 2;
+  chosen.emberNextAttack = 6;
+  const fromFloor = battleStateFromStatData(demoStatData(DEFAULT_STAT_DATA, chosen));
+  assert.ok(fromFloor);
+  for (const key of ['epiphanyByCard', 'epiphanyChosenByHero', 'activeForms', 'block', 'carryBlock',
+    'carriedTrap', 'pendingSwapDiscount', 'emberNextAttack'] as const) {
+    assert.deepEqual(fromFloor[key], chosen[key], key);
+  }
+  assert.deepEqual(fromFloor.epiphanyByCard, { warmTea: 'power', [spark]: 'guard' });
+  assert.equal(fromFloor.epiphanyChosenByHero.林栖, true);
+});
+
+test('旧版 v1 牌序仍可读取，旧灵光按已用处理，形态数值归零', () => {
+  const setup = { party: ['林栖'], enemyId: 'high', initialEpiphanyByCard: { warmTea: 'power' } } as const;
+  const original = createBattleState(setup);
+  const data = JSON.parse(atob(compactDeckToken(original).replaceAll('-', '+').replaceAll('_', '/')));
+  assert.equal(data[0], 2);
+  data[0] = 1;
+  const legacy = btoa(JSON.stringify(data.slice(0, 16))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  const target = createBattleState(setup);
+  target.activeForms.push('wardAegis');
+  target.carryBlock = 8;
+  assert.equal(restoreCompactDeck(target, legacy), true);
+  assert.deepEqual(target.epiphanyByCard, { warmTea: 'power' });
+  assert.equal(target.epiphanyChosenByHero.林栖, true);
+  assert.deepEqual(target.activeForms, []);
+  assert.equal(target.carryBlock, 0);
+});
+
+test('暖雪封境赋福运，且协力叠霜达到冻结线时回3灵', () => {
+  for (const frost of [0, 2]) {
+    const state = createBattleState({
+      party: ['林栖', '谢霜序'], enemyId: 'high', mp: 20, unlockedSynergies: ['暖雪封境'],
+    });
+    state.frost = frost;
+    const { result } = play(state, 'warmTea', 'frostTouch');
+    assert.equal(result.fortuneUntil, result.turn);
+    const combo = result.events.find(event => event.type === 'duoSynergy');
+    assert.equal(combo?.block, 6);
+    assert.equal(combo?.mp, frost === 2 ? 3 : 0);
+  }
+});
+
+test('霜丝锁魂布一层丝阵，对易伤敌人多叠一层霜', () => {
+  const state = createBattleState({
+    party: ['谢霜序', '温绫'], enemyId: 'high', unlockedSynergies: ['霜丝锁魂'],
+  });
+  state.exposedUntil = state.turn;
+  state.enemyActionCount = 1;
+  const { result } = play(state, 'darkThread', 'frostTouch');
+  assert.equal(result.events.find(event => event.type === 'duoSynergy')?.frost, 2);
+  assert.equal(result.events.find(event => event.type === 'silkCounter')?.layers, 1);
+});
+
+test('福铃夜巡额外生成猫影爪，并多积一层连击', () => {
+  const state = createBattleState({
+    party: ['林栖', '姜眠'], enemyId: 'high', unlockedSynergies: ['福铃夜巡'],
+  });
+  const slots = [card(state, 'warmTea'), card(state, 'shadowStep')];
+  const claws = availableCards(state, { priorSlots: slots }).filter(entry => entry.cardId === 'catClaw');
+  assert.equal(claws.length, 2);
+  assert.equal(play(state, 'warmTea', 'shadowStep', 'catClaw').perSlot[2]?.combo, 3);
+});
+
+test('缚鬼镇魔降蚀并赋丝线，下一击额外加8伤', () => {
+  const state = createBattleState({
+    party: ['温绫', '江晚照'], enemyId: 'high', unlockedSynergies: ['缚鬼镇魔'],
+  });
+  setHand(state, 'bloodBlade');
+  const { result } = play(state, 'darkThread', 'quellFlame', 'bloodBlade');
+  const combo = result.events.find(event => event.type === 'duoSynergy');
+  const attack = result.events.find(event => event.type === 'card' && event.cardId === 'bloodBlade');
+  assert.equal(combo?.cleanse, 6);
+  assert.equal(attack?.baseDamage, 20 + RULES.weaknessDamage + 8);
+  assert.ok(attack && 'threaded' in attack && attack.threaded);
+  assert.equal(attack?.shieldDamage, 3);
+});
+
+test('疾影狂斩在江晚照至少50蚀时改用双段削盾并加连击', () => {
+  for (const erosion of [30, 74]) {
+    const state = createBattleState({
+      party: ['姜眠', '江晚照'], enemyId: 'high', unlockedSynergies: ['疾影狂斩'],
+      erosionByHero: { 江晚照: erosion },
+    });
+    const { result, perSlot, totalShieldBreak } = play(state, 'shadowStep', 'quellFlame', 'catClaw');
+    const combo = result.events.find(event => event.type === 'duoSynergy');
+    assert.ok(combo);
+    assert.equal(combo.multiHitCount, erosion === 74 ? 2 : undefined);
+    assert.equal(combo.shieldDamage, erosion === 74 ? 1 : 0);
+    assert.equal(totalShieldBreak, combo.shieldDamage);
+    assert.equal(perSlot[2]?.combo, erosion === 74 ? 3 : 2);
   }
 });

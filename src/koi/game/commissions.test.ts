@@ -61,7 +61,7 @@ test('战术预演分开列出弱点覆盖情况并匹配真实双人协力', ()
   assert.deepEqual(full.coveredWeaknesses, item.weaknesses);
   assert.deepEqual(full.missingWeaknesses, []);
   assert.equal(full.allCovered, true);
-  assert.deepEqual(full.synergies, [{ name: combo.name, party: combo.party, summary: '格挡+6 · 寒霜+1' }]);
+  assert.deepEqual(full.synergies, [{ name: combo.name, party: combo.party, summary: '格挡+6 · 寒霜+1 · 赋福运；冻结时+3灵' }]);
 
   const [hero] = combo.party;
   const partial = analyzePartyTactics(item, [hero]);

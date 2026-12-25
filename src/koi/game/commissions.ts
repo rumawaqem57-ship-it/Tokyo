@@ -121,13 +121,13 @@ export function analyzePartyTactics(item: CommissionItem, party: readonly HeroId
 
   const synergies = UNLOCK_CATALOG.duoSynergies
     .filter(combo => combo.party.every(id => party.includes(id)))
-    .map(({ name, party, block, frost, damage, heal, mp, cleanse }) => ({
+    .map(({ name, party, block, frost, damage, heal, mp, cleanse, mechanicSummary }) => ({
       name,
       party,
       summary: [
         block && `格挡+${block}`, frost && `寒霜+${frost}`, damage && `伤害+${damage}`,
         heal && `回复+${heal}`, mp && `灵力+${mp}`,
-        cleanse && `${cleanse.heroId}侵蚀−${cleanse.amount}`,
+        cleanse && `${cleanse.heroId}侵蚀−${cleanse.amount}`, mechanicSummary,
       ].filter(Boolean).join(' · '),
     }));
   return { coveredWeaknesses, missingWeaknesses, allCovered: missingWeaknesses.length === 0, synergies };
