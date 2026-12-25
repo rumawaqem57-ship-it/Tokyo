@@ -8,13 +8,13 @@ import type {
   BattleAction, BattleCard, BattleState, CardEmblem, CardPreview, EnemyId, EpiphanyBranchId,
   FormId, HeroId, HeroMap, Keyword, PendingEpiphany, RegularCardId, SlotIndex, Tuning, TurnPreview,
 } from '../battle/combat-engine.d.ts';
-import { resolveCardArtUrl } from '../battle/cardAssets';
+import { resolveCardArtCandidates } from '../battle/cardAssets';
 import { getCachedSprite, loadSpriteImage } from '../battle/spritePreloader';
 import { availableCards, cardKey, hasPlayableFollowup, planTurn, previewHandCard } from '../battle/skillDeck';
 import { playSfx } from '../audio';
 import { HEROINES } from '../playback/characters';
 import { PassionPips } from './BattleForeground';
-import { COMBAT_IMPACT_MS, type CombatImpact } from './CombatVfxLayer';
+import { COMBAT_IMPACT_MS, isFormCardPreview, type CombatImpact } from './CombatVfxLayer';
 
 export interface TacticalResult {
   details: string;
@@ -40,7 +40,7 @@ interface Props {
   onFollow?: () => void;
   onPreview: (aim: CombatAim | null) => void;
   onHeroFocus: (heroId: HeroId) => void;
-  onCardStrike: (labels: string[], card?: CombatImpact['card']) => void;
+  onCardStrike: (labels: string[], card?: CombatImpact['card'], formActivated?: boolean) => void;
   onConfirm: (action: BattleAction, prompt: string) => Promise<boolean>;
   onDeckSwap?: (
     heroId: HeroId,
@@ -524,7 +524,12 @@ function TacticalControls({
     else if (heavyHit) playSfx('hit-heavy');
     else if (hit.enemyHpLoss > 0 || hit.projectedShieldBreak > 0) playSfx('hit-light');
     else playSfx('click');
-    onCardStrike(strikeLabels(hit), hit);
+    const formActivated = isFormCardPreview(hit) && !(hit.form && (outcome.result ?? state).activeForms.includes(hit.form));
+    onCardStrike([
+      ...(formActivated ? ['✦ 形态展开'] : []),
+      ...(hit.triggersSynergy ? ['双人协力'] : []),
+      ...strikeLabels(hit),
+    ], hit, formActivated);
     if (tutorialPractice && candidate.prompt) void submitAction(nextAction, candidate.prompt);
   }
 
@@ -1201,21 +1206,26 @@ const ROLE_SEALS = {
   破盾: '破', 庇护: '庇', 重击: '重', 运转: '运', 仪式: '仪', 衍生: '吉', 策令: '策', 妄执: '蚀',
 } satisfies Record<ReturnType<typeof cardRole>, string>;
 
-function CardArtwork({ url, emblem }: { url: string; emblem: CardEmblem | null }) {
-  const [src, setSrc] = useState(() => getCachedSprite(url, { cors: false })?.src);
+function CardArtwork({ primary, fallback, emblem }: { primary?: string; fallback?: string; emblem: CardEmblem | null }) {
+  const [attempt, setAttempt] = useState(0);
+  const url = attempt === 0 ? primary : attempt === 1 ? fallback : undefined;
+  const [loaded, setLoaded] = useState<{ url: string; src: string }>();
+  const src = url ? (loaded?.url === url ? loaded.src : getCachedSprite(url, { cors: false })?.src) : undefined;
+  const advance = () => setAttempt(attempt + 1);
 
   useEffect(() => {
-    if (!url) return;
+    if (!url || src) return;
     let mounted = true;
     void loadSpriteImage(url, { cors: false }).then(img => {
-      if (mounted) setSrc(img.src);
-    }).catch(() => {});
+      if (mounted) setLoaded({ url, src: img.src });
+    }, () => {
+      if (mounted) setAttempt(attempt + 1);
+    });
     return () => { mounted = false; };
-  }, [url]);
+  }, [attempt, url, src]);
 
   return src
-    ? <img className="koi-skill__artwork" src={src} alt="" draggable={false}
-        onError={() => setSrc(undefined)} />
+    ? <img className="koi-skill__artwork" src={src} alt="" draggable={false} onError={advance} />
     : <span className="koi-skill__art" aria-hidden>{emblem && <CardEmblemIcon emblem={emblem} />}</span>;
 }
 
@@ -1230,7 +1240,7 @@ function CardFace({ entry: { card, preview, shortLines, locked }, roleBadge, lab
   const branchId = card.branchId ?? preview?.branchId;
   const branchInfo = card.kind === 'normal' && branchId ? EPIPHANY_BY_CARD[card.cardId]?.[branchId] : undefined;
   const branchLabel = branchInfo?.form
-    ? `形态·${BATTLE_FORMS[branchInfo.form].shortLabel}`
+    ? '形态'
     : branchInfo?.title ?? (branchId ? BRANCH_BADGE[branchId] : undefined);
   const isSwift = Boolean(card.swift || preview?.swift);
   const rank = card.corrupted
@@ -1242,12 +1252,12 @@ function CardFace({ entry: { card, preview, shortLines, locked }, roleBadge, lab
         : card.fixed
           ? (branchLabel ? `常驻·${branchLabel}` : '常驻秘技')
           : branchLabel
-            ? branchLabel
+            ? (branchInfo?.form ? `形态·${BATTLE_FORMS[branchInfo.form].name.slice(0, 2)}` : branchLabel)
             : card.kind === 'ephemeral'
               ? `临时×${card.copies}`
               : isAwakened ? '2★灵光' : '常规';
   const cost = preview?.effectiveCost ?? card.cost;
-  const artUrl = resolveCardArtUrl(card);
+  const [primaryArt, fallbackArt] = resolveCardArtCandidates(card);
   const sealType = card.corrupted ? 'corrupted' : card.kind === 'tactic' ? 'tactic' : card.fixed ? 'fixed' : undefined;
   const sealText = card.corrupted ? '蚀' : card.fixed ? '固' : card.kind === 'tactic' ? '策' : ROLE_SEALS[roleBadge];
   const sealTitle = card.corrupted ? '浊念妄执 · 打出两张解封并使真名仪式 −6 灵'
@@ -1257,7 +1267,7 @@ function CardFace({ entry: { card, preview, shortLines, locked }, roleBadge, lab
 
   return (
     <>
-      <CardArtwork key={artUrl} url={artUrl} emblem={card.emblem} />
+      <CardArtwork key={primaryArt} primary={primaryArt} fallback={fallbackArt} emblem={card.emblem} />
       <span className="koi-skill__sheen" aria-hidden />
       {swappable && <span className="koi-skill__swap-banner">⇄ 点击换牌</span>}
       <div className="koi-skill__head">

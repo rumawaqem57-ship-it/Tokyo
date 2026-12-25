@@ -2,6 +2,8 @@ import type { HeroId } from '../playback/characters';
 
 export type { HeroId };
 export type EnemyId = 'street' | 'flower' | 'platform' | 'mirror' | 'high' | 'hunter';
+export type AffixId = 'thickShell' | 'erosionFog' | 'restless' | 'manaLeech' | 'thornWard' | 'ironWill';
+export type CompanionKind = 'bud' | 'passenger' | 'mirror' | 'stake';
 export type EngravingId = '破冰刃' | '断丝铭' | '镇魂纹' | '回响铃' | '引灯匣';
 export type HeroMap<T> = Partial<Record<HeroId, T>>;
 export type SealType = 'break' | 'guard' | 'arcane';
@@ -62,6 +64,20 @@ export interface Enemy {
   readonly taboo?: { name: string; damage: number; erosion: number; target?: HeroId; restoreAll?: boolean };
   readonly periodicDamage?: { firstTurn: number; every: number; damage: number };
   readonly intents: readonly Intent[];
+  readonly altIntents?: readonly Intent[];
+}
+export interface Vanguard extends Pick<Enemy, 'name' | 'hp' | 'soloHp' | 'shield' | 'soloShield' | 'actionMax' | 'weaknesses' | 'intents'> {
+  readonly id: 'vanguardFlower' | 'vanguardPlatform' | 'vanguardMirror' | 'vanguardHigh' | 'vanguardHunter';
+  readonly enemyId: Exclude<EnemyId, 'street'>;
+  readonly shortName: string;
+  readonly openingShell?: number;
+  readonly breakRewardMp?: number;
+}
+export interface EnemyAffix {
+  readonly id: AffixId;
+  readonly name: string;
+  readonly shortLabel: string;
+  readonly description: string;
 }
 export interface EnemyProfile {
   readonly id: EnemyId;
@@ -343,6 +359,9 @@ export type BattleEvent = Readonly<
   | { type: 'shadowShell'; layers: number }
   | { type: 'flowerMist'; mp: -3 }
   | { type: 'phaseChange'; phase: 2 }
+  | { type: 'waveTransition'; fromName: string; toName: string; mpGain: 6; heal: 8 }
+  | { type: 'companionBroken' | 'companionSummoned'; name: string; kind: CompanionKind }
+  | { type: 'affixTrigger'; affix: AffixId }
   | { type: 'deviceDamaged'; deviceHp: number }
   | { type: 'deviceBroken'; stunnedUntil: number }
   | { type: 'deviceDeployed'; intent: string; deviceHp: 2; lockedCard: RegularCardId | null }
@@ -407,6 +426,16 @@ export interface BattleState {
   enemyShield: number;
   enemyMaxShield: number;
   ruleLockActive: boolean;
+  wave: 1 | 2;
+  hasVanguard: boolean;
+  bossRuleLock: boolean;
+  companionKind: CompanionKind | null;
+  companionName: string | null;
+  companionHp: number;
+  companionMaxHp: number;
+  affixes: AffixId[];
+  ironWillUsed: boolean;
+  streetPhase2: boolean;
   hp: number;
   mp: number;
   mpFloorApplied: boolean;
@@ -458,6 +487,8 @@ export interface BattleSetup {
   erosionByHero?: HeroMap<number>;
   favorByHero?: HeroMap<number>;
   ruleLockActive?: boolean;
+  withVanguard?: boolean;
+  affixes?: readonly AffixId[];
   engraving?: EngravingId | null;
   charmCount?: number;
   unlockedSynergies?: readonly string[];
@@ -502,6 +533,9 @@ export const UNLOCK_CATALOG: Readonly<{
 }>;
 export const HEROES: Readonly<Record<HeroId, Hero>>;
 export const ENEMIES: Readonly<Record<EnemyId, Enemy>>;
+export const VANGUARDS: Readonly<Record<Exclude<EnemyId, 'street'>, Vanguard>>;
+export const ENEMY_AFFIXES: Readonly<Record<AffixId, EnemyAffix>>;
+export const ENEMY_COMPANIONS: Readonly<Record<CompanionKind, Readonly<{ name: string; hp: number; description: string }>>>;
 export const ENEMY_PROFILES: Readonly<Record<EnemyId, EnemyProfile>>;
 export const CARD_META: Readonly<Record<CardId, CardMeta>>;
 export const TACTIC_CARDS: Readonly<Record<TacticCardId, Readonly<{
@@ -519,6 +553,7 @@ export function previewCardEffect(state: BattleState, card: CardChoice, options?
 export function previewTurnOutcome(state: BattleState, action?: BattleAction): TurnPreview;
 export function createBattleState(setup: BattleSetup): BattleState;
 export function getAvailableCards(state: BattleState, options?: CardAvailabilityOptions | Tuning): BattleCard[];
+export function getEnemyIntents(state: BattleState): readonly Intent[];
 export function getEnemyIntent(state: BattleState): (Intent & { erosion: number; focus: HeroId | null; interrupted: boolean }) | null;
 export function resolveTurn(state: BattleState, action?: BattleAction): BattleState;
 export function swapHandCard(state: BattleState, target: SwapTarget): BattleState;

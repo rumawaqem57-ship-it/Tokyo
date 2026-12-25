@@ -6,8 +6,8 @@ import {
 } from '../game/commissions';
 import { HEROINES, canonicalHero, type HeroId } from './characters';
 import { DEFAULT_STAT_DATA, readMvuFloor, resolveStatDataMacros, useMvuStatData, type MvuSnapshot } from '../game/mvuState';
-import { COMBAT_RULES, ENEMIES, ENEMY_PROFILES, chooseEpiphany, createBattleState, resolveTurn } from '../battle/combat-engine.generated.mjs';
-import type { BattleAction, BattleState, EnemyId, EpiphanyBranchId, RegularCardId } from '../battle/combat-engine.d.ts';
+import { CARD_META, COMBAT_RULES, ENEMIES, ENEMY_AFFIXES, ENEMY_PROFILES, VANGUARDS, chooseEpiphany, createBattleState, resolveTurn } from '../battle/combat-engine.generated.mjs';
+import type { AffixId, BattleAction, BattleEvent, BattleState, EnemyId, EpiphanyBranchId, RegularCardId } from '../battle/combat-engine.d.ts';
 import { battleStateFromStatData, demoStatData, DEMO_LOCATION, DEMO_PARTY, identifyEnemy, makeDemoBattle, readTurn, splitCombatIntent, tacticalPromptForDisplay } from '../battle/skillDeck';
 import { loadSpriteImage, warmBattleSprites, warmInitialAssets } from '../battle/spritePreloader';
 import CombatTopBar from '../components/CombatTopBar';
@@ -62,11 +62,15 @@ function createTutorialBattle(): BattleState {
   return createBattleState({ enemyId: 'flower', party: ['林栖', '谢霜序'] });
 }
 
+type WaveTransition = Extract<BattleEvent, { type: 'waveTransition' }>;
+
+const WAVE_BANNER_MS = 1150;
 const SPEED_ORDER: TextSpeed[] = ['instant', 'slow', 'normal', 'fast'];
 function breakDemoRegisterLock(battle: BattleState, branchId?: ResolutionBranchId): BattleState {
   return {
     ...battle,
     ruleLockActive: false,
+    bossRuleLock: false,
     ...(battle.enemyId === 'flower' && branchId === 'absolve' ? { flowerMist: false, withered: true } : {}),
   };
 }
@@ -107,12 +111,20 @@ function makeRegisterDemoBattle(
   party: readonly HeroId[] | undefined,
   scenePath: string,
   progress: RegisterProgressStore,
+  previousAffix?: AffixId,
 ): BattleState {
-  const battle = makeDemoBattle(DEFAULT_STAT_DATA, undefined, enemyId, party, flattenEpiphanyPresets(loadEpiphanyPresets()));
-  if (!battle.ruleLockActive || !Object.hasOwn(REGISTER_CASE_BY_ID, enemyId)) return battle;
+  const affixes = Object.values(ENEMY_AFFIXES).map(affix => affix.id);
+  const previousIndex = previousAffix ? affixes.indexOf(previousAffix) : -1;
+  const index = previousIndex < 0 ? Math.floor(Math.random() * affixes.length) : (previousIndex + 1) % affixes.length;
+  const options = { withVanguard: Object.hasOwn(VANGUARDS, enemyId), affixes: [affixes[index]] };
+  const epiphanies = flattenEpiphanyPresets(loadEpiphanyPresets());
+  const battle = makeDemoBattle(DEFAULT_STAT_DATA, undefined, enemyId, party, epiphanies, options);
+  if (!battle.bossRuleLock || !Object.hasOwn(REGISTER_CASE_BY_ID, enemyId)) return battle;
   const context = resolveActiveRegisterContext(demoStatData(DEFAULT_STAT_DATA, battle), { scenePath, enemyId });
   const saved = progress[context.caseId];
-  return saved?.solvedVariantId === context.variantId ? breakDemoRegisterLock(battle, saved.solvedBranchId) : battle;
+  return saved?.solvedVariantId === context.variantId
+    ? makeDemoBattle(DEFAULT_STAT_DATA, false, enemyId, party, epiphanies, options)
+    : battle;
 }
 
 function demoEnemy(id: EnemyId) {
@@ -125,6 +137,7 @@ function demoImpact(state: BattleState): string[] {
   let shields = 0;
   let broke = false;
   const highlights: string[] = [];
+  const breakLabels: string[] = [];
   for (const event of state.events) {
     if (event.type === 'card' || event.type === 'pursuit' || event.type === 'silkCounter') {
       if (typeof event.damage === 'number') damage += event.damage;
@@ -132,6 +145,8 @@ function demoImpact(state: BattleState): string[] {
     }
     if (event.type === 'frostBurst' && typeof event.damage === 'number') frost += event.damage;
     if (event.type === 'break') broke = true;
+    if (event.type === 'companionBroken') breakLabels.push('击破 ' + event.name);
+    if (event.type === 'deviceBroken') breakLabels.push('器械拆毁');
     if (event.type === 'mirrorEpiphany') highlights.push(event.heroId + ' · 明镜觉醒');
     if (event.type === 'breakdownCleared') highlights.push(event.heroId + ' · 解封·仪式减6灵');
     if (event.type === 'epiphanyChosen') highlights.push(event.heroId + ' · 灵光进化');
@@ -140,6 +155,7 @@ function demoImpact(state: BattleState): string[] {
     ...(damage > 0 ? ['−' + damage] : []),
     ...(broke ? ['破防!'] : shields > 0 ? ['削 ' + shields + ' 盾'] : []),
     ...(frost > 0 ? ['寒霜引爆 −' + frost] : []),
+    ...breakLabels,
     ...highlights.slice(0, 2),
   ];
 }
@@ -322,6 +338,7 @@ export default function Playback({
   const [combatAim, setCombatAim] = useState<CombatAim | null>(null);
   const [impact, setImpact] = useState<CombatImpact | null>(null);
   const [playerHit, setPlayerHit] = useState<PlayerHit | null>(null);
+  const [waveBanner, setWaveBanner] = useState<WaveTransition | null>(null);
   const [selectedHero, setSelectedHero] = useState<HeroId>();
   const battleStage = useRef<HTMLDivElement>(null);
   const [demoFinishing, setDemoFinishing] = useState(false);
@@ -329,6 +346,7 @@ export default function Playback({
   const impactTimer = useRef(0);
   const playerHitId = useRef(0);
   const playerHitTimer = useRef(0);
+  const lastAnimationIds = useRef<{ impact?: number; playerHit?: number }>({});
   const prevLiveHp = useRef<number | null>(null);
   const demoExitTimer = useRef(0);
   const pendingHit = useRef<{ floor: number; enemyId: EnemyId; hp: number; shield: number } | null>(null);
@@ -487,10 +505,10 @@ export default function Playback({
     setTutorialSession(null);
   }
 
-  const showTutorialImpact = useCallback((labels: string[], card: CombatImpact['card'] = null) => {
+  const showTutorialImpact = useCallback((labels: string[], card: CombatImpact['card'] = null, formActivated?: boolean) => {
     window.clearTimeout(tutorialImpactTimer.current);
     if (card?.heroId) setTutorialHero(card.heroId);
-    setTutorialImpact({ id: ++impactId.current, labels, card });
+    setTutorialImpact({ id: ++impactId.current, labels, card, formActivated });
     tutorialImpactTimer.current = window.setTimeout(() => setTutorialImpact(null), COMBAT_IMPACT_MS);
   }, []);
 
@@ -529,14 +547,16 @@ export default function Playback({
     playerHitTimer.current = window.setTimeout(() => setPlayerHit(null), 640);
   }, []);
 
-  const showEnemyImpact = useCallback((labels: string[], card: CombatImpact['card'] = null) => {
+  const showEnemyImpact = useCallback((
+    labels: string[], card: CombatImpact['card'] = null, formActivated?: boolean, awakening?: CombatImpact['awakening'],
+  ) => {
     window.clearTimeout(impactTimer.current);
-    if (!labels.length && !card) {
+    if (!labels.length && !card && !awakening) {
       setImpact(null);
       return;
     }
     if (card?.heroId) setSelectedHero(card.heroId);
-    setImpact({ id: ++impactId.current, labels, card });
+    setImpact({ id: ++impactId.current, labels, card, formActivated, awakening });
     impactTimer.current = window.setTimeout(() => setImpact(null), COMBAT_IMPACT_MS);
     if (card?.isCorrupted) {
       triggerPlayerHit(COMBAT_RULES.breakdownCardHpCost, '浊念妄执', 'self');
@@ -544,7 +564,12 @@ export default function Playback({
   }, [triggerPlayerHit]);
 
   useLayoutEffect(() => {
-    if (!stageImpact && !stagePlayerHit) return;
+    const previous = lastAnimationIds.current;
+    const next = { impact: stageImpact?.id, playerHit: stagePlayerHit?.id };
+    lastAnimationIds.current = next;
+    const newImpact = next.impact !== undefined && next.impact !== previous.impact;
+    const newPlayerHit = next.playerHit !== undefined && next.playerHit !== previous.playerHit;
+    if (!newImpact && !newPlayerHit) return;
     const stage = battleStage.current;
     const animated = stage?.querySelectorAll('.koi-battle-stage__scene, .koi-battle-hero__lunge, .koi-enemy__recoil, .koi-party-strip');
     // Reset CSS animations when two hits land before the first animation finishes.
@@ -565,6 +590,12 @@ export default function Playback({
     }
     prevLiveHp.current = hp;
   }, [engine.available, renderedCombat, renderedHost.mvu.statData.守境者.体力, triggerPlayerHit]);
+
+  useEffect(() => {
+    if (!waveBanner) return;
+    const timer = window.setTimeout(() => setWaveBanner(null), WAVE_BANNER_MS);
+    return () => window.clearTimeout(timer);
+  }, [waveBanner]);
 
   useEffect(() => () => {
     window.clearTimeout(tutorialImpactTimer.current);
@@ -697,6 +728,7 @@ export default function Playback({
     unlockAudio();
     const enemyId = encounter?.item.enemyId ?? 'flower';
     if (kind === 'enter') {
+      setWaveBanner(null);
       demoEncounter.current = encounter?.item.id ?? null;
       setDemoBattleLocation(encounter ? {
         path: encounter.item.locationPath, displayName: encounter.item.locationLabel, phase: encounter.item.phase,
@@ -852,12 +884,14 @@ export default function Playback({
       demoEncounter.current ? demoBattle?.party : undefined,
       demoEncounter.current ? demoBattleLocation.path : DEMO_LOCATION.path,
       registerProgress,
+      demoBattle?.affixes[0],
     ));
     setDemoRun(run => run + 1);
     setResult(null);
     setCombatAim(null);
     setImpact(null);
     setPlayerHit(null);
+    setWaveBanner(null);
     setSelectedHero(undefined);
     window.clearTimeout(impactTimer.current);
     window.clearTimeout(playerHitTimer.current);
@@ -903,7 +937,22 @@ export default function Playback({
       const summary = demoSummary(next);
       setResult({ details: tacticalPromptForDisplay(prompt), summary });
       const labels = demoImpact(next);
-      if (!struck && labels.length) showEnemyImpact(labels);
+      const wave = next.events.find(event => event.type === 'waveTransition');
+      if (wave) setWaveBanner(wave);
+      const structureBroken = next.events.some(event => event.type === 'companionBroken' || event.type === 'deviceBroken');
+      const mirror = next.events.find(event => event.type === 'mirrorEpiphany');
+      const mirrorPreviewed = mirror && struck && combatAim?.committed?.perSlot.some(card =>
+        card?.heroId === mirror.heroId && (card.isAwakened || card.badges.includes('明镜灵光')));
+      const awakening = mirror && !mirrorPreviewed ? {
+        heroId: mirror.heroId,
+        name: CARD_META[mirror.cardId].name,
+        school: CARD_META[mirror.cardId].emblem,
+      } : undefined;
+      if (!struck || structureBroken || awakening) {
+        // 已出牌的伤害数字已播过，结算补播新出现的事件。
+        const settlementLabels = struck ? labels.filter(label => !label.startsWith('−')) : labels;
+        if (settlementLabels.length || awakening) showEnemyImpact(settlementLabels, null, undefined, awakening);
+      }
       const hurt = demoPlayerHit(next);
       if (hurt) triggerPlayerHit(hurt.damage, hurt.label, 'enemy');
       setDemoBattle(next);
@@ -1231,6 +1280,9 @@ export default function Playback({
             {stageImpact && <CombatVfxLayer key={stageImpact.id} impact={stageImpact} backdrop={impactBackdrop.current} />}
             {stagePlayerHit && <PlayerHitOverlay key={stagePlayerHit.id} hit={stagePlayerHit} backdrop={impactBackdrop.current} />}
           </div>
+          {!inTutorialCombat && waveBanner && <div className="koi-vfx__wave-banner" role="status">
+            前哨肃清 · <strong>{waveBanner.toName} 现身</strong> · +{waveBanner.mpGain}灵 +{waveBanner.heal}体
+          </div>}
         </div>
       ) : <CharacterStage
         cast={cast}

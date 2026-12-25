@@ -1,4 +1,5 @@
 import type { BattleCard, CardId, HeroId, RitualCardId } from './combat-engine.d.ts';
+import { pendingBattleArtUrl } from './cutinAssets.ts';
 
 const CARD_ART_CDN = 'https://cdn.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@f7a0fa1/assets/cards/';
 const SPECIAL_CARD_CDN = 'https://cdn.jsdelivr.net/gh/rumawaqem57-ship-it/Tokyo@319d49a/assets/cards/';
@@ -43,11 +44,24 @@ const urlsById = new Map<string, string>([
 
 export const CARD_ART_URLS: readonly string[] = [...new Set(urlsById.values())];
 
-export function resolveCardArtUrl(card: Pick<BattleCard, 'cardId' | 'heroId' | 'kind'>): string {
+type CardArtSource = Pick<BattleCard, 'cardId' | 'heroId' | 'kind'>;
+
+export function resolveCardArtUrl(card: CardArtSource): string {
   const url = urlsById.get(card.cardId);
   if (url) return url;
   const ritualId = card.heroId ? RITUAL_ART_BY_HERO[card.heroId] : undefined;
   return card.kind === 'ritual' && ritualId ? artUrl(ritualId) : '';
+}
+
+export function resolveCardArtFallbackUrl(card: CardArtSource): string {
+  return Object.hasOwn(REUSED_ART, card.cardId) ? resolveCardArtUrl(card) : '';
+}
+
+export function resolveCardArtCandidates(card: CardArtSource): readonly string[] {
+  const fallback = resolveCardArtFallbackUrl(card);
+  if (fallback) return [pendingBattleArtUrl('cards', card.cardId), fallback];
+  const url = resolveCardArtUrl(card);
+  return url ? [url] : [];
 }
 
 export function heroCardArtUrls(heroId: HeroId): string[] {

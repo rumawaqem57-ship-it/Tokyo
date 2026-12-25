@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  BATTLE_FORMS, CARD_META, COMBAT_RULES as RULES, ENEMY_PROFILES, KEYWORD_GLOSSARY, TACTIC_CARDS,
+  BATTLE_FORMS, CARD_META, COMBAT_RULES as RULES, ENEMIES, ENEMY_PROFILES, KEYWORD_GLOSSARY, TACTIC_CARDS, VANGUARDS,
   chooseEpiphany, compileTacticalPrompt, createBattleState, formatCompactCombatTag, getEnemyIntent,
   pickAiTurn, resolveTurn, restoreCompactDeck, swapHandCard,
 } from './combat-engine.generated.mjs';
 import { CARD_ART_URLS, resolveCardArtUrl } from './cardAssets.ts';
-import { ENEMY_ASSETS, resolveEnemyVisual } from './enemyAssets.ts';
-import type { BattleState, CardId } from './combat-engine.d.ts';
+import { ENEMY_ASSETS, STREET_VARIANT_ASSETS, resolveEnemyVisual, resolveStreetVariantVisual } from './enemyAssets.ts';
+import type { BattleState, CardId, EnemyId } from './combat-engine.d.ts';
 import { DEFAULT_STAT_DATA, normalizeStatData, type HeroineState } from '../game/mvuState.ts';
 import {
   applyCompactTags, availableCards, battleStateFromStatData, cardKey, demoStatData, hasPlayableFollowup,
@@ -509,7 +509,7 @@ function compactDeckToken(state: BattleState) {
   return token;
 }
 
-test('预装只占每位搭档一枚，战中灵光跳过已装牌，v2 往返保留选择、形态和跨轮效果', () => {
+test('预装只占每位搭档一枚，战中灵光跳过已装牌，牌序往返保留选择、形态和跨轮效果', () => {
   const setup = {
     party: ['林栖', '温绫', '江晚照'], enemyId: 'high',
     initialEpiphanyByCard: { goldenWard: 'guard', warmTea: 'power', frostTouch: 'swift', fortuneLantern: 'guard' },
@@ -546,7 +546,6 @@ test('旧版 v1 牌序仍可读取，旧灵光按已用处理，形态数值归�
   const setup = { party: ['林栖'], enemyId: 'high', initialEpiphanyByCard: { warmTea: 'power' } } as const;
   const original = createBattleState(setup);
   const data = JSON.parse(atob(compactDeckToken(original).replaceAll('-', '+').replaceAll('_', '/')));
-  assert.equal(data[0], 2);
   data[0] = 1;
   const legacy = btoa(JSON.stringify(data.slice(0, 16))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
   const target = createBattleState(setup);
@@ -622,4 +621,326 @@ test('疾影狂斩在江晚照至少50蚀时改用双段削盾并加连击', () 
     assert.equal(totalShieldBreak, combo.shieldDamage);
     assert.equal(perSlot[2]?.combo, erosion === 74 ? 3 : 2);
   }
+});
+
+test('前哨倒下立刻换波，恢复本体规则锁与数值，保留己方构筑和牌堆', () => {
+  const state = createBattleState({
+    party: ['林栖', '温绫', '谢霜序'], enemyId: 'flower', hp: 60, mp: 14, withVanguard: true,
+    affixes: ['restless', 'thickShell'], initialEpiphanyByCard: { warmTea: 'power' },
+  });
+  assert.equal(state.wave, 1);
+  assert.equal(state.ruleLockActive, false);
+  assert.equal(state.bossRuleLock, true);
+  assert.equal(state.flowerMist, false);
+  assert.equal(state.enemyHp, Math.round(VANGUARDS.flower.hp * 1.3));
+  assert.equal(state.enemyActionMax, 3);
+  assert.equal(getEnemyIntent(state)?.name, '花泥缠足');
+  state.enemyHp = 8;
+  state.enemyShield = 0;
+  state.activeForms.push('loomFlow');
+  state.carryBlock = 6;
+  state.carriedTrap = 1;
+  state.epiphanyChosenByHero.林栖 = true;
+  state.passionByHero.温绫 = 3;
+  state.frost = 4;
+  state.shieldReturnTurn = 2;
+  state.stunnedUntil = 1;
+  const pileUids = (battle: BattleState) => [...battle.hand, ...battle.drawPile].map(entry => entry.uid).sort();
+
+  const next = swapHandCard(state, 0);
+  assert.equal(next.status, 'active');
+  assert.equal(next.wave, 2);
+  assert.equal(next.ruleLockActive, true);
+  assert.equal(next.flowerMist, true);
+  assert.equal(next.enemyHp, Math.round(ENEMIES.flower.hp * 1.35));
+  assert.equal(next.enemyShield, ENEMIES.flower.shield);
+  assert.equal(next.enemyActionCount, 3);
+  assert.equal(next.enemyIntentIndex, 0);
+  assert.equal(next.shadowShell, 2);
+  assert.equal(next.frost, 0);
+  assert.equal(next.shieldReturnTurn, 0);
+  assert.equal(next.stunnedUntil, 0);
+  assert.deepEqual(next.activeForms, state.activeForms);
+  assert.deepEqual(next.epiphanyByCard, state.epiphanyByCard);
+  assert.deepEqual(next.epiphanyChosenByHero, state.epiphanyChosenByHero);
+  assert.deepEqual(next.passionByHero, state.passionByHero);
+  assert.equal(next.carryBlock, state.carryBlock);
+  assert.equal(next.carriedTrap, state.carriedTrap);
+  assert.deepEqual(pileUids(next), pileUids(state));
+  assert.deepEqual(next.discardPile, state.discardPile);
+  assert.deepEqual(next.exhaustPile, state.exhaustPile);
+  assert.equal(next.mp, 20);
+  assert.equal(next.hp, 68);
+  assert.deepEqual(next.events.find(event => event.type === 'waveTransition'), {
+    type: 'waveTransition', fromName: '渗墨花仆', toName: ENEMIES.flower.name, mpGain: 6, heal: 8,
+  });
+  assert.equal(state.wave, 1);
+});
+
+test('守境 AI 会击倒前哨，并将换波后的生命读作新目标', () => {
+  const state = createBattleState({ party: ['谢霜序'], enemyId: 'high', withVanguard: true });
+  state.enemyHp = 1;
+  const { result } = pickAiTurn(state);
+  assert.equal(result.wave, 2);
+  assert.equal(result.phase, 1);
+  assert.equal(result.status, 'active');
+  assert.ok(result.events.some(event => event.type === 'waveTransition'));
+});
+
+test('覆名石伥破防回 4 灵，执剪斥候只集中侵蚀，裂纹镜傀带一层影壳', () => {
+  const high = createBattleState({ party: ['谢霜序'], enemyId: 'high', withVanguard: true, mp: 14 });
+  setHand(high, 'frostSpike');
+  const hit = play(high, 'frostSpike');
+  assert.equal(hit.mpAfterPlayerAction, 14 - 6 + 4);
+  assert.equal(hit.result.enemyShield, 0);
+  assert.equal(hit.result.wave, 1);
+
+  const hunter = createBattleState({ party: ['林栖', '温绫'], enemyId: 'hunter', withVanguard: true });
+  hunter.enemyActionCount = 1;
+  hunter.enemyIntentIndex = 1;
+  const aimed = resolveTurn(hunter);
+  assert.equal(aimed.deviceHp, 0);
+  assert.equal(aimed.erosionByHero.林栖, hunter.erosionByHero.林栖);
+  assert.equal(aimed.erosionByHero.温绫, hunter.erosionByHero.温绫! + 12);
+
+  const mirror = createBattleState({ party: ['林栖'], enemyId: 'mirror', withVanguard: true });
+  assert.equal(mirror.enemyHp, VANGUARDS.mirror.soloHp);
+  assert.equal(mirror.shadowShell, 1);
+});
+
+test('花苞随养根出现，破坏时削盾和回灵，每 3 轮还会再召唤', () => {
+  const state = createBattleState({ party: ['姜眠'], enemyId: 'flower', affixes: ['restless'] });
+  state.enemyIntentIndex = 1;
+  state.enemyActionCount = 1;
+  state.enemyShield = 1;
+  const bud = resolveTurn(state);
+  assert.equal(bud.companionKind, 'bud');
+  assert.equal(bud.enemyShield, 3);
+  bud.mp = 14;
+  bud.turn = 3;
+  setHand(bud, 'disarm');
+  const hit = play(bud, 'disarm');
+  assert.equal(hit.result.companionHp, 0);
+  assert.equal(hit.result.companionName, null);
+  assert.equal(hit.result.enemyShield, 0);
+  assert.equal(hit.mpAfterPlayerAction, 14 - 6 + 3);
+  assert.deepEqual(hit.result.events.find(event => event.type === 'companionBroken'),
+    { type: 'companionBroken', kind: 'bud', name: '寄生花苞' });
+
+  bud.turn = 2;
+  bud.companionHp = 0;
+  bud.companionMaxHp = 0;
+  bud.companionKind = bud.companionName = null;
+  assert.equal(resolveTurn(bud).companionKind, 'bud');
+});
+
+test('无面乘客在点名后替本体减伤，破坏时取消释放并施加易伤', () => {
+  const start = createBattleState({ party: ['谢霜序'], enemyId: 'platform', affixes: ['restless'] });
+  start.enemyIntentIndex = 1;
+  start.enemyActionCount = 1;
+  const state = resolveTurn(start);
+  assert.equal(state.companionKind, 'passenger');
+  assert.equal(state.charged, true);
+
+  const light = play(state, 'frostTouch');
+  const without = play({ ...state, companionKind: null, companionName: null, companionHp: 0, companionMaxHp: 0 }, 'frostTouch');
+  assert.equal(light.totalDamage, Math.floor(without.totalDamage * 0.75));
+  assert.equal(light.result.companionHp, 1);
+
+  setHand(state, 'frostSpike');
+  const hit = play(state, 'frostSpike').result;
+  assert.equal(hit.charged, false);
+  assert.equal(hit.platformReleaseInterrupted, true);
+  assert.equal(hit.exposedUntil, hit.turn);
+  assert.equal(getEnemyIntent(hit)?.interrupted, true);
+  assert.deepEqual(hit.events.find(event => event.type === 'companionBroken'),
+    { type: 'companionBroken', kind: 'passenger', name: '无面乘客' });
+});
+
+test('假镜残影在本体入场时出现，击破的那一击免除折射，旧镜廊仍会反伤', () => {
+  const state = createBattleState({ party: ['温绫', '谢霜序'], enemyId: 'mirror', withVanguard: true });
+  state.enemyHp = 8;
+  state.activeForms.push('loomFlow');
+  const boss = swapHandCard(state, 0);
+  assert.equal(boss.companionKind, 'mirror');
+  assert.equal(boss.companionHp, 2);
+  assert.ok(boss.events.some(event => event.type === 'companionSummoned'));
+  boss.enemyShield = 1;
+  setHand(boss, 'shatterLance');
+  const legacy = { ...boss, hasVanguard: false, companionKind: null, companionName: null, companionHp: 0, companionMaxHp: 0 };
+  const broken = play(boss, 'shatterLance').result;
+  assert.equal(broken.exposedUntil, broken.turn);
+  assert.ok(broken.events.some(event => event.type === 'companionBroken' && event.kind === 'mirror'));
+  assert.equal(broken.events.some(event => event.type === 'reflection'), false);
+
+  legacy.exposedUntil = legacy.turn;
+  assert.ok(play(legacy, 'shatterLance').result.events.some(event => event.type === 'reflection'));
+  broken.turn = 2;
+  assert.equal(resolveTurn(broken).companionKind, 'mirror');
+});
+
+test('恶妖进入二阶段震出铁桩，铁桩在场应答加蚀，拆除使恶妖失衡并降蚀', () => {
+  const state = createBattleState({
+    party: ['林栖', '姜眠'], enemyId: 'high', affixes: ['restless'], ruleLockActive: false,
+  });
+  state.enemyHp = state.enemyMaxHp / 2;
+  setHand(state, 'disarm', 'disarm');
+  const phased = play(state, 'disarm').result;
+  assert.equal(phased.phase, 2);
+  assert.equal(phased.companionHp, 3);
+  assert.equal(getEnemyIntent(phased)?.name, '覆名崩天');
+  assert.equal(getEnemyIntent(phased)?.damage, Math.floor(42 * 1.25));
+  const responding = { ...phased, enemyActionCount: 1 };
+  const reply = resolveTurn(responding);
+  assert.equal(reply.erosionByHero.林栖, responding.erosionByHero.林栖! + 16 + 6);
+  assert.equal(reply.erosionByHero.姜眠, responding.erosionByHero.姜眠! + 16 + 6);
+
+  state.phase = 2;
+  state.companionKind = 'stake';
+  state.companionName = '覆名铁桩';
+  state.companionHp = 3;
+  state.companionMaxHp = 3;
+  state.erosionByHero.林栖 = state.erosionByHero.姜眠 = 30;
+  const result = play(state, 'disarm', 'disarm').result;
+  assert.equal(result.stunnedUntil, state.turn);
+  assert.equal(result.erosionByHero.林栖, 20);
+  assert.equal(result.erosionByHero.姜眠, 22);
+  assert.deepEqual(result.events.find(event => event.type === 'companionBroken'),
+    { type: 'companionBroken', kind: 'stake', name: '覆名铁桩' });
+});
+
+test('三只规则怪破锁切招，秽鬼和猎手到半血时切招', () => {
+  const unlocks: [EnemyId, string, string][] = [
+    ['flower', '花压', '枯藤绞杀'], ['platform', '追车', '急刹冲撞'], ['mirror', '拟身', '镜刃交错'],
+  ];
+  for (const [enemyId, locked, unlocked] of unlocks) {
+    const state = createBattleState({ party: ['林栖'], enemyId, affixes: ['restless'] });
+    assert.equal(getEnemyIntent(state)?.name, locked);
+    assert.equal(getEnemyIntent(resolveTurn(state, { unlockLock: true }))?.name, unlocked);
+  }
+
+  for (const [enemyId, name, damage] of [['street', '急爪撕影', 18], ['hunter', '双剪断章', 43]] as const) {
+    const state = createBattleState({ party: ['谢霜序'], enemyId, affixes: ['thickShell'] });
+    state.enemyHp = state.enemyMaxHp / 2;
+    const phased = play(state, 'frostTouch').result;
+    assert.ok(phased.events.some(event => event.type === 'phaseChange'));
+    assert.equal(getEnemyIntent(phased)?.name, name);
+    assert.equal(getEnemyIntent(phased)?.damage, damage);
+    if (enemyId === 'street') {
+      assert.equal(phased.streetPhase2, true);
+      assert.equal(phased.shadowShell, 2);
+    } else {
+      assert.equal(phased.phase, 2);
+      assert.equal(resolveTurn({ ...phased, enemyActionCount: 1 }).deviceMode, 'lock');
+    }
+  }
+});
+
+test('厚壳开场两层并在回满盾时补壳，躁动缩短敌动，顽念只提前首次回盾', () => {
+  const mirror = createBattleState({ party: ['林栖'], enemyId: 'mirror', affixes: ['restless'] });
+  assert.equal(mirror.enemyActionMax, 4);
+  const state = createBattleState({
+    party: ['谢霜序'], enemyId: 'street', affixes: ['thickShell', 'restless', 'ironWill'],
+  });
+  assert.equal(state.shadowShell, 2);
+  assert.equal(state.enemyActionCount, 3);
+  const first = play(state, 'frostTouch').result;
+  assert.equal(first.ironWillUsed, true);
+  assert.equal(first.enemyShield, first.enemyMaxShield);
+  assert.equal(first.shadowShell, 1);
+  const second = play(first, 'frostTouch').result;
+  const broke = second.events.find(event => event.type === 'break');
+  assert.ok(broke);
+  assert.equal(broke.shieldReturnTurn, first.turn + 2);
+  assert.equal(second.enemyShield, 0);
+});
+
+test('蚀雾只在造成体力伤害时生效，噬灵达到 4 张才扣灵', () => {
+  const fog = createBattleState({ party: ['林栖'], enemyId: 'street', affixes: ['erosionFog'] });
+  fog.enemyActionCount = 1;
+  assert.equal(resolveTurn(fog).erosionByHero.林栖, fog.erosionByHero.林栖! + 5);
+  assert.equal(resolveTurn({ ...fog, block: 15 }).erosionByHero.林栖, fog.erosionByHero.林栖);
+
+  const leech = createBattleState({ party: ['林栖'], enemyId: 'street', affixes: ['manaLeech'], mp: 14 });
+  setHand(leech, 'tacticWard');
+  const three = play(leech, 'warmTea', 'luckySlip', 'tacticWard').result;
+  assert.equal(three.events.some(event => event.type === 'affixTrigger'), false);
+  setHand(leech, 'tacticWard', 'tacticFocus');
+  const four = play(leech, 'warmTea', 'luckySlip', 'tacticWard', 'tacticFocus');
+  assert.equal(four.mpAfterPlayerAction - four.projectedMpAfter, 2);
+  assert.deepEqual(four.result.events.find(event => event.type === 'affixTrigger'),
+    { type: 'affixTrigger', affix: 'manaLeech' });
+});
+
+test('棘甲反弹单段主攻，击破护盾和多段攻击免伤', () => {
+  const state = createBattleState({ party: ['姜眠', '谢霜序'], enemyId: 'high', affixes: ['thornWard'] });
+  const thorn = play(state, 'frostTouch').result;
+  assert.equal(thorn.hp, state.hp - 3);
+  assert.equal(play(state, 'shadowStep').result.hp, state.hp);
+  const breakable = { ...state, enemyShield: 1, ruleLockActive: false };
+  assert.equal(play(breakable, 'frostTouch').result.hp, state.hp);
+});
+
+test('v3 牌序和可读标签保留新机制，v2 读取时恢复旧默认值', () => {
+  const state = makeDemoBattle(DEFAULT_STAT_DATA, true, 'mirror', ['温绫'], undefined,
+    { withVanguard: true, affixes: ['restless', 'thickShell'] });
+  const floor = demoStatData(DEFAULT_STAT_DATA, state);
+  const first = battleStateFromStatData(floor);
+  assert.ok(first);
+  assert.equal(first.wave, 1);
+  assert.equal(first.hasVanguard, true);
+  assert.equal(first.bossRuleLock, true);
+  assert.equal(first.ruleLockActive, false);
+  assert.equal(first.enemyActionMax, 3);
+  assert.equal(first.enemyMaxShield, 2);
+
+  state.enemyHp = 8;
+  state.activeForms.push('loomFlow');
+  const boss = swapHandCard(state, 0);
+  boss.ironWillUsed = true;
+  const bossFloor = demoStatData(DEFAULT_STAT_DATA, boss);
+  const token = compactDeckToken(boss);
+  const data = JSON.parse(atob(token.replaceAll('-', '+').replaceAll('_', '/')));
+  assert.equal(data[0], 3);
+  const restored = battleStateFromStatData(bossFloor);
+  assert.ok(restored);
+  for (const field of ['wave', 'hasVanguard', 'bossRuleLock', 'companionKind', 'companionName', 'companionHp',
+    'companionMaxHp', 'affixes', 'ironWillUsed', 'enemyActionCount', 'enemyActionMax'] as const) {
+    assert.deepEqual(restored[field], boss[field], field);
+  }
+
+  bossFloor.战局.下回合意图 = bossFloor.战局.下回合意图.replace(/、牌序 [\w-]+$/, '');
+  const fallback = battleStateFromStatData(bossFloor);
+  assert.ok(fallback);
+  assert.equal(fallback.wave, 2);
+  assert.equal(fallback.hasVanguard, true);
+  assert.equal(fallback.companionHp, 2);
+  assert.deepEqual(fallback.affixes, boss.affixes);
+
+  data[0] = 2;
+  const older = btoa(JSON.stringify(data.slice(0, 22))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  assert.equal(restoreCompactDeck(boss, older), true);
+  assert.deepEqual([boss.wave, boss.hasVanguard, boss.companionKind, boss.companionHp, boss.affixes], [2, false, null, 0, []]);
+  assert.equal(boss.ironWillUsed, false);
+
+  const street = createBattleState({ party: ['林栖'], enemyId: 'street', affixes: ['thickShell'] });
+  street.streetPhase2 = true;
+  street.shadowShell = 4;
+  const streetRestored = battleStateFromStatData(demoStatData(DEFAULT_STAT_DATA, street));
+  assert.equal(streetRestored?.streetPhase2, true);
+  assert.equal(streetRestored?.shadowShell, 4);
+});
+
+test('街头秽鬼变体保持 id 兼容，按显式名称或种子轮换三套立绘', () => {
+  assert.equal(resolveEnemyVisual('street').src, ENEMY_ASSETS.street);
+  assert.equal(resolveStreetVariantVisual('枯花食影鬼').src, STREET_VARIANT_ASSETS[1].src);
+  assert.equal(resolveStreetVariantVisual('巷口裂口影').src, STREET_VARIANT_ASSETS[2].src);
+  assert.equal(resolveStreetVariantVisual('街头秽鬼', '').src, ENEMY_ASSETS.street);
+  const picked = new Set(['a', 'b', 'c', 'd', 'e', 'f', 'demo-1', 'demo-2', 'demo-3']
+    .map(seed => {
+      const v = resolveStreetVariantVisual('街头秽鬼', seed);
+      assert.equal(v.id, 'street');
+      return v.src;
+    }));
+  assert.equal(picked.size, 3);
 });

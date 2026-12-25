@@ -1,10 +1,10 @@
 import {
-  AWAKENED_CARD_BY_HERO, BATTLE_FORMS, CARD_META, COMBAT_RULES as R, ENEMIES, ENEMY_PROFILES, ENGRAVINGS, TACTIC_CARDS,
-  createBattleState, formatCompactCombatTag, getAvailableCards, getEnemyIntent,
+  AWAKENED_CARD_BY_HERO, BATTLE_FORMS, CARD_META, COMBAT_RULES as R, ENEMIES, ENEMY_AFFIXES, ENEMY_COMPANIONS, ENEMY_PROFILES, ENGRAVINGS, TACTIC_CARDS, VANGUARDS,
+  createBattleState, formatCompactCombatTag, getAvailableCards, getEnemyIntent, getEnemyIntents,
   previewCardEffect, previewTurnOutcome, resolveEnemyIdByName, restoreCompactDeck,
 } from './combat-engine.generated.mjs';
 import type {
-  BattleAction, BattleCard, BattleState, CardAvailabilityOptions, CardChoice, CardId, CardPreview,
+  AffixId, BattleAction, BattleCard, BattleSetup, BattleState, CompanionKind, CardAvailabilityOptions, CardChoice, CardId, CardPreview,
   CardPreviewOptions, EnemyId, EngravingId, EpiphanyBranchId, HeroId, RegularCardId,
 } from './combat-engine.d.ts';
 import { normalizeThreatClass, type StatData } from '../game/mvuState.ts';
@@ -32,6 +32,9 @@ const EPIPHANY_TAG = /^灵光 ([^:]+):(swift|power|guard)$/;
 const FORM_TAG = /^形态 (.+)$/;
 const DECK_TAG = /^牌序 ([\w-]{1,8192})$/;
 const TACTIC_TAG = /^策令 (.+)$/;
+const WAVE_TAG = /^波次 ([12])\/2$/;
+const COMPANION_TAG = /^伴生 ([^×]+)×(\d+)$/;
+const AFFIX_TAG = /^词条 (.+)$/;
 
 export function splitCombatIntent(value: string): { intent: string; tags: string[] } {
   const match = /(?:^|[\s|｜;；])态\s*[:：]\s*/.exec(value);
@@ -39,7 +42,8 @@ export function splitCombatIntent(value: string): { intent: string; tags: string
   const tags = value.slice(match.index + match[0].length).split(/[、，,；;｜|\n]+/)
     .map(tag => tag.trim()).filter(tag => {
       const heroine = HERO_COMBAT_TAG.exec(tag)?.[1];
-      return [COMBAT_TAG, LEGACY_TAG, ENEMY_ACTION_TAG, BREAKDOWN_TAG, EPIPHANY_TAG, FORM_TAG, DECK_TAG, TACTIC_TAG]
+      return [COMBAT_TAG, LEGACY_TAG, ENEMY_ACTION_TAG, BREAKDOWN_TAG, EPIPHANY_TAG, FORM_TAG, DECK_TAG, TACTIC_TAG,
+        WAVE_TAG, COMPANION_TAG, AFFIX_TAG]
         .some(pattern => pattern.test(tag)) || Boolean(heroine && canonicalHero(heroine));
     });
   return { intent: value.slice(0, match.index).replace(/[\s|｜;；]+$/, '').trim(),
@@ -68,10 +72,38 @@ export function readEngraving(weapon: string): EngravingId | null {
   return equipped && Object.hasOwn(ENGRAVINGS, equipped) ? equipped as EngravingId : null;
 }
 
-export function applyCompactTags(state: BattleState, tags: readonly string[]): void {
+export function applyCompactTags(state: BattleState, tags: readonly string[], intent?: string): void {
   const serialized = tags.map(tag => DECK_TAG.exec(tag)?.[1]).find(Boolean);
   if (serialized && restoreCompactDeck(state, serialized)) return;
+  const wave = tags.map(tag => WAVE_TAG.exec(tag)?.[1]).find(Boolean);
+  const vanguard = state.enemyId === 'street' ? undefined : VANGUARDS[state.enemyId];
+  if (wave && vanguard) {
+    state.hasVanguard = true;
+    state.wave = wave === '1' ? 1 : 2;
+    if (state.wave === 1) {
+      state.ruleLockActive = false;
+      state.flowerMist = state.withered = false;
+      state.phase = 1;
+    }
+  }
+  const affixNames = new Set(tags.map(tag => AFFIX_TAG.exec(tag)?.[1]));
+  for (const affix of Object.values(ENEMY_AFFIXES)) {
+    if (affixNames.has(affix.name) && !state.affixes.includes(affix.id)) state.affixes.push(affix.id);
+  }
+  const enemy = state.wave === 1 && vanguard ? vanguard : ENEMIES[state.enemyId];
+  state.enemyMaxShield = Math.max(state.enemyShield, state.party.length === 1 ? enemy.soloShield : enemy.shield);
+  state.enemyActionMax = state.affixes.includes('restless') ? Math.max(3, enemy.actionMax - 1) : enemy.actionMax;
+  state.enemyActionCount = Math.min(state.enemyActionCount, state.enemyActionMax);
   for (const tag of tags) {
+    const companion = COMPANION_TAG.exec(tag);
+    if (companion && state.wave === 2 && Number(companion[2]) > 0) {
+      const kind = (Object.keys(ENEMY_COMPANIONS) as CompanionKind[]).find(id => ENEMY_COMPANIONS[id].name === companion[1]);
+      if (kind) {
+        const { name, hp } = ENEMY_COMPANIONS[kind];
+        Object.assign(state, { companionKind: kind, companionName: name, companionHp: Math.min(hp, Number(companion[2])), companionMaxHp: hp });
+      }
+      continue;
+    }
     const count = ENEMY_ACTION_TAG.exec(tag);
     if (count && Number(count[2]) === state.enemyActionMax) {
       state.enemyActionCount = Math.max(1, Math.min(state.enemyActionMax, Number(count[1])));
@@ -130,14 +162,17 @@ export function applyCompactTags(state: BattleState, tags: readonly string[]): v
     else if (tag === '拟态侵蚀') state.mimicTag = 'erosion';
     else if (tag === '镜记回盾') state.lastHighCostTag = 'shield';
     else if (tag === '镜记侵蚀') state.lastHighCostTag = 'erosion';
-    else if (tag === '二阶段' && state.enemyId === 'high') state.phase = 2;
+    else if (tag === '二阶段' && state.wave === 2) {
+      if (state.enemyId === 'high' || state.enemyId === 'hunter') state.phase = 2;
+      if (state.enemyId === 'street') state.streetPhase2 = true;
+    }
     else {
       const frost = /^寒霜\s*[×xX*]\s*(\d+)$/.exec(tag);
       if (frost) state.frost = Math.min(R.maxFrost, Number(frost[1]));
       const exposure = /^易伤×(\d+)$/.exec(tag);
       if (exposure) state.exposedUntil = state.turn + Number(exposure[1]) - 1;
       const shell = /^影壳×(\d+)$/.exec(tag);
-      if (shell) state.shadowShell = Math.min(R.shadowShellLayers, Number(shell[1]));
+      if (shell) state.shadowShell = Math.min(Number.MAX_SAFE_INTEGER, Number(shell[1]));
       const device = /^(封妖铁索|引浊钉桩)×(\d+)$/.exec(tag);
       if (device) {
         state.deviceHp = Math.min(R.deviceMaxHp, Number(device[2]));
@@ -165,6 +200,11 @@ export function applyCompactTags(state: BattleState, tags: readonly string[]): v
       }
     }
   }
+  if (intent) {
+    const intents = getEnemyIntents(state);
+    const index = intents.findIndex(entry => intent.includes(entry.name));
+    state.enemyIntentIndex = index >= 0 ? index : (state.turn - 1) % intents.length;
+  }
 }
 
 /** 将只读楼层面板还原为排轴快照。实时战斗仍由宿主推进。 */
@@ -181,6 +221,7 @@ export function battleStateFromStatData(data: StatData, trackedTurn?: number): B
   const taggedBreakdown = new Set(tags.map(tag => BREAKDOWN_TAG.exec(tag)?.[1]).filter(Boolean));
   const state = createBattleState({
     party, enemyId, hp: hunter.体力, mp: hunter.灵力,
+    withVanguard: tags.includes('波次 1/2'),
     ruleLockActive: ENEMIES[enemyId].ruleLock && lock !== '已勘破' && lock !== '无需破锁',
     favorByHero: Object.fromEntries(party.map(id => [id, data.女主[id].好感度])),
     erosionByHero: Object.fromEntries(party.map(id => [id, taggedBreakdown.has(id) ?
@@ -188,9 +229,8 @@ export function battleStateFromStatData(data: StatData, trackedTurn?: number): B
     engraving: readEngraving(hunter.守境武装),
     charmCount: hunter.战利品与灵材['守境旧护符']?.数量 ?? 0,
   });
-  const intentIndex = ENEMIES[enemyId].intents.findIndex(entry => intent.includes(entry.name));
+  const intentIndex = getEnemyIntents(state).findIndex(entry => intent.includes(entry.name));
   state.turn = readTurn(intent) ?? trackedTurn ?? (intentIndex >= 0 ? intentIndex + 1 : 1);
-  state.enemyIntentIndex = intentIndex >= 0 ? intentIndex : (state.turn - 1) % ENEMIES[enemyId].intents.length;
   state.erosionByHero = { ...state.erosionByHero, ...actualErosion };
   if (tags.some(tag => DECK_TAG.test(tag))) state.hp = hunter.体力;
   // 楼层灵力已经结算，保留合法的 0，不再套用引擎新开战时的提振。
@@ -202,8 +242,9 @@ export function battleStateFromStatData(data: StatData, trackedTurn?: number): B
   state.enemyMaxShield = Math.max(state.enemyMaxShield, state.enemyShield);
   state.passionByHero = Object.fromEntries(party.map(id => [id, data.女主[id].激情]));
   if (state.enemyHp === 0 && state.enemyMaxHp > 0 && state.hp > 0) state.status = 'won';
-  if (enemyId === 'high' && state.enemyMaxHp > 0 && state.enemyHp <= state.enemyMaxHp * R.phaseTwoHpFraction) state.phase = 2;
-  applyCompactTags(state, tags);
+  if (state.wave === 2 && enemyId === 'high' && state.enemyMaxHp > 0 &&
+      state.enemyHp <= state.enemyMaxHp * R.phaseTwoHpFraction) state.phase = 2;
+  applyCompactTags(state, tags, intent);
   state.hp = Math.max(0, Math.min(state.hpCap, state.hp));
   return state;
 }
@@ -302,6 +343,7 @@ export function previewHandCard(state: BattleState, card: BattleCard, options: C
 export function makeDemoBattle(
   data: StatData, ruleLockActive?: boolean, enemyId: EnemyId = 'flower', partyOverride?: readonly HeroId[],
   initialEpiphanyByCard?: Partial<Record<RegularCardId, EpiphanyBranchId>>,
+  options?: Pick<BattleSetup, 'withVanguard' | 'affixes'>,
 ): BattleState {
   const party = [...(partyOverride?.length ? partyOverride : DEMO_PARTIES[enemyId])];
   return createBattleState({
@@ -310,7 +352,7 @@ export function makeDemoBattle(
     favorByHero: Object.fromEntries(party.map(id => [id, data.女主[id].好感度])),
     erosionByHero: Object.fromEntries(party.map(id => [id, data.女主[id].侵蚀度])),
     charmCount: data.守境者.战利品与灵材['守境旧护符']?.数量 ?? 0,
-    initialEpiphanyByCard,
+    initialEpiphanyByCard, ...options,
   });
 }
 
@@ -337,7 +379,7 @@ export function demoStatData(defaults: StatData, state: BattleState): StatData {
       当前委托: {
         ...defaults.世界.当前委托,
         怪异阶级: state.status === 'won' ? '已讨伐' : normalizeThreatClass(profile.tier),
-        规则锁状态: state.ruleLockActive ? '线索收集中' : enemy.ruleLock ? '已勘破' : '无需破锁',
+        规则锁状态: (state.wave === 1 ? state.bossRuleLock : state.ruleLockActive) ? '线索收集中' : enemy.ruleLock ? '已勘破' : '无需破锁',
         核心规则与弱点: state.enemyId === 'flower' ? DEMO_LOCK_CLUES : profile.traitSummary,
         进度: state.status === 'active' ? (state.ruleLockActive && state.enemyId === 'flower' ? DEMO_LOCK_INTERACTION + '可唱名破锁' : '演练中') :
           ({ won: '讨伐完成', retreated: '已割页撤离', lost: '体力耗尽' } as const)[state.status],

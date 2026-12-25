@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ENEMIES } from '../battle/combat-engine.generated.mjs';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { ENEMIES, ENEMY_AFFIXES, ENEMY_COMPANIONS } from '../battle/combat-engine.generated.mjs';
 import type { BattleState, TurnPreview } from '../battle/combat-engine.d.ts';
-import { ENEMY_ASSETS, resolveEnemyVisual } from '../battle/enemyAssets';
+import { ENEMY_ASSETS, resolveEnemyVisual, resolveStreetVariantVisual, resolveVanguardVisual } from '../battle/enemyAssets';
 import { identifyEnemy, splitCombatIntent } from '../battle/skillDeck';
 import { getCachedSprite } from '../battle/spritePreloader';
 import type { StatData } from '../game/mvuState';
@@ -32,7 +32,14 @@ function collectMonsterStatuses(state: BattleState | null): StatusBadge[] {
   if (!state) return [];
   const badges: StatusBadge[] = [];
   if (state.phase === 2) {
-    badges.push({ text: '二阶段·狂暴', tone: 'boss', title: '血量跌破半血进入二阶段：敌我攻势同步升级' });
+    badges.push({ text: '二阶段·狂暴', tone: 'boss', title: '血量降至半血时，敌我攻势同步升级' });
+  }
+  if (state.streetPhase2) {
+    badges.push({ text: '惊惶窜影', tone: 'boss', title: '血量降至半血时补 2 层影壳，并切换招式' });
+  }
+  for (const id of state.affixes) {
+    const affix = ENEMY_AFFIXES[id];
+    badges.push({ text: affix.shortLabel, tone: 'warn', title: affix.description });
   }
   if (state.shadowShell > 0) {
     badges.push({ text: `影壳 ×${state.shadowShell}`, tone: 'warn', title: '单段攻击最多只削 1 层影壳且伤害减半；多段/寒霜/丝缚可快速撕碎' });
@@ -75,7 +82,13 @@ function collectMonsterStatuses(state: BattleState | null): StatusBadge[] {
 }
 
 export default function EnemyStage({ enemy, statData, state, weakness, highThreat, ready, committed, preview, targeted, aimedSwift, liveActionCount, impulseKey }: Props) {
-  const visual = resolveEnemyVisual(enemy);
+  const bossVisual = state?.enemyId === 'street'
+    ? resolveStreetVariantVisual(enemy, String(state.deckSeed))
+    : resolveEnemyVisual(enemy);
+  const vanguard = state?.wave === 1 && state.hasVanguard ? resolveVanguardVisual(state.enemyId) : null;
+  const visual = vanguard ?? bossVisual;
+  const displayedWeakness = vanguard?.weakness ?? weakness;
+  const companion = state?.companionKind ? ENEMY_COMPANIONS[state.companionKind] : null;
   const battle = statData.战局;
   const lockStatus = statData.世界.当前委托.规则锁状态;
   const enemyId = identifyEnemy(enemy);
@@ -86,8 +99,10 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
   const maxHp = state?.enemyMaxHp ?? battle.敌方最大生命;
   const shields = state?.enemyShield ?? battle.敌方护盾;
   const maxShield = state?.enemyMaxShield ?? Math.max(shields, enemyId ? ENEMIES[enemyId].shield : 0);
-  const liveHp = Math.min(hp, committed?.projectedEnemyHp ?? hp);
-  const hoverHp = Math.min(hp, preview?.projectedEnemyHp ?? liveHp);
+  const liveHp = committed?.result && committed.result.wave !== state?.wave && vanguard
+    ? 0 : Math.min(hp, committed?.projectedEnemyHp ?? hp);
+  const hoverHp = preview?.result && preview.result.wave !== state?.wave && vanguard
+    ? 0 : Math.min(hp, preview?.projectedEnemyHp ?? liveHp);
   const liveShield = Math.max(0, shields - (committed?.totalShieldBreak ?? 0));
   const hoverShield = Math.max(0, shields - (preview?.totalShieldBreak ?? (shields - liveShield)));
   const showsHover = preview !== null;
@@ -126,7 +141,7 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
 
   return (
     <section className="koi-enemy-stage" data-tutorial-target="combat-enemy" aria-label={visual.name} data-enemy-drop data-targeted={targeted}
-      data-phase={state?.phase ?? 1}>
+      data-phase={state?.streetPhase2 ? 2 : state?.phase ?? 1}>
       <div className="koi-enemy__art">
         <div className="koi-enemy__intent" title={[intentText, ...tags].join(' · ')}>
           {ready && state && (
@@ -144,12 +159,14 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
           <span className="koi-enemy__intent-text">{intentText}</span>
           {highThreat && <b data-threat>高危</b>}
           {lock && <b>规则锁</b>}
-          {!lock && lockStatus === '已勘破' && <b>已破锁</b>}
+          {!vanguard && !lock && lockStatus === '已勘破' && <b>已破锁</b>}
         </div>
         <div className="koi-enemy__float" style={visual.id === 'platform' ? { animationName: 'none' } : undefined}>
           <div className="koi-enemy__recoil">
             <EnemyPortrait
+              key={visual.src}
               visual={visual}
+              fallbackSrc={vanguard?.id ? ENEMY_ASSETS[vanguard.id] : ENEMY_ASSETS[bossVisual.id ?? 'street']}
               impulseKey={impulseKey}
               hitKey={impulseKey}
               aiming={targeted}
@@ -161,7 +178,8 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
       <div className="koi-enemy__readout">
         <div className="koi-enemy__identity">
           <strong title={visual.traitSummary}>{visual.name}</strong>
-          <span>{weakness ? '弱点 ' + weakness : '弱点未明'}</span>
+          {state?.hasVanguard && <span className="koi-enemy__wave" data-wave={state.wave}>{vanguard ? '前哨 1/2' : '本体 2/2'}</span>}
+          <span>{displayedWeakness ? '弱点 ' + displayedWeakness : '弱点未明'}</span>
         </div>
         {ready && maxHp > 0 ? <>
           <div className="koi-enemy__hp" role="meter" aria-label="敌方生命" aria-valuemin={0} aria-valuemax={maxHp}
@@ -179,6 +197,17 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
             ))}
             {maxShield > 6 && <b>{liveShield}/{maxShield}{showsHover && hoverShield !== liveShield ? ' → ' + hoverShield : ''}</b>}
           </div>}
+          {state && companion && state.companionHp > 0 && (
+            <div className="koi-enemy__companion" title={companion.description} role="meter"
+              aria-label={companion.name} aria-valuemin={0} aria-valuemax={state.companionMaxHp}
+              aria-valuenow={state.companionHp}>
+              <span>{companion.name}</span>
+              <i className="koi-enemy__companion-track" aria-hidden style={{
+                '--companion-hp': `${state.companionHp / state.companionMaxHp * 100}%`,
+              } as CSSProperties} />
+              <b>{state.companionHp}/{state.companionMaxHp}</b>
+            </div>
+          )}
           {statuses.length > 0 && (
             <div className="koi-enemy__statuses" aria-label="敌方机制与状态">
               {statuses.map(badge => (
@@ -194,27 +223,24 @@ export default function EnemyStage({ enemy, statData, state, weakness, highThrea
   );
 }
 
-function EnemyPortrait({ visual, impulseKey, aiming, hitKey, enemyFx }: {
+function EnemyPortrait({ visual, fallbackSrc, impulseKey, aiming, hitKey, enemyFx }: {
   visual: ReturnType<typeof resolveEnemyVisual>;
+  fallbackSrc?: string;
   impulseKey?: number;
 } & Pick<Live2DSpriteProps, 'aiming' | 'hitKey' | 'enemyFx'>) {
-  const [attempt, setAttempt] = useState({ primary: visual.src, index: 0 });
-  const [ready, setReady] = useState(() => Boolean(getCachedSprite(visual.src)));
-  const index = attempt.primary === visual.src ? attempt.index : 0;
-  const hasFallback = visual.src !== ENEMY_ASSETS.street;
-  const src = index === 0 ? visual.src : index === 1 && hasFallback ? ENEMY_ASSETS.street : undefined;
-  const mist = !visual.id || (index === 1 && hasFallback);
-
-  useLayoutEffect(() => {
-    setAttempt({ primary: visual.src, index: 0 });
-  }, [visual.src]);
+  const [index, setIndex] = useState(0);
+  const [readySrc, setReadySrc] = useState<string>();
+  const sources = [...new Set([visual.src, fallbackSrc ?? ENEMY_ASSETS.street, ENEMY_ASSETS.street])];
+  const src = sources[index];
+  const mist = !visual.id || (index > 0 && src === ENEMY_ASSETS.street);
 
   return (
     <div className="koi-enemy__portrait" role="img" aria-label={visual.name}
-      data-ready={Boolean(src && (ready || getCachedSprite(src)))} data-mist={mist}>
+      data-ready={Boolean(src && (readySrc === src || getCachedSprite(src)))} data-mist={mist}>
       <span className="koi-enemy__silhouette" aria-hidden />
       {src && (
         <Live2DSprite
+          key={src}
           src={src}
           mode="vn-front"
           active
@@ -225,11 +251,8 @@ function EnemyPortrait({ visual, impulseKey, aiming, hitKey, enemyFx }: {
           featherBottom={0}
           alignX={0.5}
           scale={1}
-          onReady={() => setReady(true)}
-          onError={() => {
-            if (index > 0 || !hasFallback) setReady(false);
-            setAttempt({ primary: visual.src, index: index + 1 });
-          }}
+          onReady={() => setReadySrc(src)}
+          onError={() => setIndex(index + 1)}
         />
       )}
     </div>

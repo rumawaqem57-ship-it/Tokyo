@@ -1,20 +1,30 @@
 import { useEffect, useRef } from 'react';
 import { usePerfTier } from '../liteMode';
 import type { CardEmblem } from '../battle/combat-engine.d.ts';
+import type { ImpactSeverity } from './CombatVfxLayer';
 
 export interface VfxBurst {
   id: number;
-  emblem: CardEmblem;
-  heavy: boolean;
+  emblem?: CardEmblem | null;
+  severity: ImpactSeverity;
   multiHitCount?: number;
-  brokeShield?: boolean;
   frostBurst?: boolean;
   blockOnly?: boolean;
   shieldHit?: boolean;
+  formActivated?: boolean;
+  synergyBurst?: boolean;
 }
 
 const DURATION_MS = 600;
 const HITSTOP_START_MS = 105;
+const HITSTOP_MS = { light: 28, heavy: 85, break: 115 } satisfies Record<ImpactSeverity, number>;
+const SCHOOL_RGB = {
+  fortune: '255, 191, 74',
+  frost: '99, 220, 255',
+  silk: '255, 85, 123',
+  speed: '102, 245, 240',
+  hannya: '253, 63, 83',
+} satisfies Record<CardEmblem, string>;
 
 function clamp01(v: number) {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -43,6 +53,8 @@ export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
 
   useEffect(() => {
     if (perf === 'lite') return;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (reducedMotion.matches) return;
     const balanced = perf === 'balanced';
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -52,6 +64,10 @@ export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
     let disposed = false;
     let rafId = 0;
     const start = performance.now();
+    const hitstopMs = HITSTOP_MS[burst.severity];
+    const heavy = burst.severity !== 'light';
+    const broken = burst.severity === 'break';
+    const rgb = SCHOOL_RGB[burst.emblem ?? 'fortune'];
 
     const sync = () => {
       const rect = canvas.getBoundingClientRect();
@@ -72,7 +88,6 @@ export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
     const draw = (now: number) => {
       if (disposed) return;
       const elapsed = now - start;
-      const hitstopMs = burst.blockOnly ? 0 : burst.heavy || burst.brokeShield ? 82 : 28;
       const totalMs = DURATION_MS + hitstopMs;
       const inHitstop = hitstopMs > 0 && elapsed >= HITSTOP_START_MS && elapsed < HITSTOP_START_MS + hitstopMs;
       const simElapsed = elapsed < HITSTOP_START_MS
@@ -90,10 +105,12 @@ export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
       const ex = w * 0.77;
       const ey = h * 0.45;
       const scale = Math.min(w, h) / 480;
-      const heavyBoost = burst.heavy ? 1.26 : 1;
+      const heavyBoost = broken ? 1.4 : heavy ? 1.26 : 1;
 
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
+      if (burst.formActivated) drawFormAura(ctx, sx, sy, rawT, scale, rgb, burst.id, balanced);
+      if (burst.synergyBurst) drawSynergyRibbon(ctx, sx, sy, ex, ey, rawT, scale);
 
       if (burst.blockOnly) {
         drawGuardWard(ctx, sx + w * 0.04, sy - h * 0.09, rawT, scale * heavyBoost);
@@ -101,45 +118,51 @@ export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
         if (burst.emblem === 'fortune') {
           drawFortune(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id);
         } else if (burst.emblem === 'frost') {
-          drawFrost(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id, Boolean(burst.frostBurst));
+          drawFrost(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id, Boolean(burst.frostBurst), balanced);
         } else if (burst.emblem === 'silk') {
-          drawSilk(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id);
+          drawSilk(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id, balanced);
         } else if (burst.emblem === 'speed') {
           drawSpeed(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id, burst.multiHitCount ?? 4);
-        } else {
-          drawHannya(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id);
+        } else if (burst.emblem === 'hannya') {
+          drawHannya(ctx, sx, sy, ex, ey, rawT, celT, scale * heavyBoost, burst.id, balanced);
         }
 
         // Layer A: Hitstop white-hot impact cross-flare + razor slash scar
         if (inHitstop || (rawT >= 0.16 && rawT <= 0.42)) {
-          const flashAlpha = inHitstop ? 0.98 : clamp01(1 - (rawT - 0.16) / 0.26) * (burst.heavy ? 0.88 : 0.6);
-          drawHitstopFlash(ctx, ex, ey, scale * heavyBoost, flashAlpha, burst.heavy, burst.id);
+          const flashAlpha = inHitstop ? (broken ? 0.94 : 0.8) : clamp01(1 - (rawT - 0.16) / 0.26) * (heavy ? 0.82 : 0.56);
+          const glow = ctx.createRadialGradient(ex, ey, 0, ex, ey, (heavy ? 106 : 72) * scale);
+          glow.addColorStop(0, `rgba(255, 250, 236, ${flashAlpha * 0.82})`);
+          glow.addColorStop(0.22, `rgba(${rgb}, ${flashAlpha * 0.72})`);
+          glow.addColorStop(1, `rgba(${rgb}, 0)`);
+          ctx.fillStyle = glow;
+          ctx.fillRect(ex - 106 * scale, ey - 106 * scale, 212 * scale, 212 * scale);
+          drawHitstopFlash(ctx, ex, ey, scale * heavyBoost, flashAlpha, heavy, burst.id);
         }
 
         // Layer B: Post-hitstop shockwave + gravity-driven debris sparks
         if (rawT >= 0.17 && rawT <= 0.88) {
           const pt = (rawT - 0.17) / 0.71;
-          const alpha = (1 - pt) * (burst.heavy ? 0.94 : 0.74);
-          const rad = (22 + easeOutExpo(pt) * (burst.brokeShield ? 178 : 118)) * scale;
+          const alpha = (1 - pt) * (heavy ? 0.94 : 0.74);
+          const rad = (22 + easeOutExpo(pt) * (broken ? 178 : 118)) * scale;
           ctx.save();
           ctx.translate(ex, ey);
-          ctx.strokeStyle = burst.brokeShield
+          ctx.strokeStyle = broken
             ? `rgba(255, 224, 148, ${alpha})`
             : burst.shieldHit
               ? `rgba(148, 224, 255, ${alpha * 0.88})`
-              : `rgba(255, 246, 226, ${alpha * 0.78})`;
-          ctx.lineWidth = (burst.brokeShield ? 5 : 2.6) * (1 - pt * 0.75) * scale;
+              : `rgba(${rgb}, ${alpha * 0.86})`;
+          ctx.lineWidth = (broken ? 5 : 2.6) * (1 - pt * 0.75) * scale;
           ctx.beginPath();
           ctx.arc(0, 0, rad, 0, Math.PI * 2);
           ctx.stroke();
 
           // Gravity-arcing sparks (StS2-style flying embers / steel chips)
-          const sparkCount = burst.heavy ? (balanced ? 9 : 18) : (balanced ? 6 : 11);
+          const sparkCount = heavy ? (balanced ? 10 : 22) : (balanced ? 6 : 13);
           const dt = pt * 0.62;
           const gravity = 460 * scale;
           for (let i = 0; i < sparkCount; i++) {
             const ang = -Math.PI * 0.85 + seeded(burst.id, i + 7) * Math.PI * 1.45;
-            const speed = (180 + seeded(burst.id, i + 31) * (burst.heavy ? 320 : 210)) * scale;
+            const speed = (180 + seeded(burst.id, i + 31) * (heavy ? 340 : 220)) * scale;
             const vx = Math.cos(ang) * speed;
             const vy = Math.sin(ang) * speed - 70 * scale;
             const px = vx * dt;
@@ -149,18 +172,22 @@ export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
             const ly = vy * prevDt + 0.5 * gravity * prevDt * prevDt;
             ctx.strokeStyle = i % 3 === 0
               ? `rgba(255, 250, 232, ${alpha})`
-              : burst.brokeShield
+              : broken
                 ? `rgba(255, 206, 112, ${alpha * 0.92})`
-                : `rgba(255, 168, 118, ${alpha * 0.85})`;
-            ctx.lineWidth = (burst.heavy ? 2.6 : 1.9) * (1 - pt * 0.6) * scale;
+                : `rgba(${rgb}, ${alpha * 0.92})`;
+            ctx.lineWidth = (heavy ? 2.8 : 1.9) * (1 - pt * 0.6) * scale;
             ctx.beginPath();
             ctx.moveTo(lx, ly);
             ctx.lineTo(px, py);
             ctx.stroke();
+            if (i % 3 === 0) {
+              ctx.fillStyle = ctx.strokeStyle;
+              ctx.fillRect(px, py, 3 * scale * (1 - pt), 3 * scale * (1 - pt));
+            }
           }
 
           // Crystalline rotating shield shatter shards on BREAK!
-          if (burst.brokeShield) {
+          if (broken) {
             const shardCount = balanced ? 7 : 14;
             for (let i = 0; i < shardCount; i++) {
               const ang = (i / shardCount) * Math.PI * 2 + seeded(burst.id, i + 90) * 0.4;
@@ -198,8 +225,15 @@ export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
       }
     };
 
+    const stopForReducedMotion = () => {
+      if (!reducedMotion.matches) return;
+      window.cancelAnimationFrame(rafId);
+      ctx.clearRect(0, 0, sizeRef.current.w, sizeRef.current.h);
+    };
+    reducedMotion.addEventListener('change', stopForReducedMotion);
     rafId = window.requestAnimationFrame(draw);
     return () => {
+      reducedMotion.removeEventListener('change', stopForReducedMotion);
       disposed = true;
       window.cancelAnimationFrame(rafId);
       observer.disconnect();
@@ -208,6 +242,92 @@ export default function CombatVfxCanvas({ burst }: { burst: VfxBurst }) {
 
   if (perf === 'lite') return null;
   return <canvas ref={canvasRef} className="koi-vfx__canvas" aria-hidden="true" />;
+}
+
+function drawFormAura(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, t: number, s: number, rgb: string, seed: number, balanced: boolean,
+) {
+  const rise = easeOutCubic(t * 2);
+  const alpha = Math.sin(Math.PI * t) * 0.95;
+  const radius = (65 + 48 * rise) * s;
+  const height = (95 + 155 * rise) * s;
+
+  ctx.save();
+  ctx.translate(x, y);
+  const beam = ctx.createLinearGradient(0, 0, 0, -height);
+  beam.addColorStop(0, `rgba(${rgb}, ${alpha * 0.85})`);
+  beam.addColorStop(0.5, `rgba(${rgb}, ${alpha * 0.38})`);
+  beam.addColorStop(1, `rgba(${rgb}, 0)`);
+  ctx.fillStyle = beam;
+  ctx.beginPath();
+  ctx.moveTo(-radius * 0.53, 0);
+  ctx.lineTo(-radius * 0.28, -height);
+  ctx.lineTo(radius * 0.28, -height);
+  ctx.lineTo(radius * 0.53, 0);
+  ctx.fill();
+
+  ctx.save();
+  ctx.scale(1, 0.36);
+  ctx.lineWidth = 3 * s;
+  ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.stroke();
+  for (let ring = 0; ring < 2; ring++) {
+    ctx.save();
+    ctx.rotate(t * (ring === 0 ? 2.5 : -2.9));
+    ctx.setLineDash([radius * 0.22, radius * 0.13]);
+    ctx.strokeStyle = ring === 0 ? `rgba(255, 248, 224, ${alpha})` : `rgba(${rgb}, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * (ring === 0 ? 0.84 : 0.66), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+
+  const runeCount = balanced ? 6 : 14;
+  ctx.fillStyle = `rgba(255, 249, 223, ${alpha})`;
+  ctx.font = `bold ${14 * s}px serif`;
+  ctx.textAlign = 'center';
+  for (let i = 0; i < runeCount; i++) {
+    const offset = seeded(seed, i + 170);
+    const angle = offset * Math.PI * 2 + t * 2;
+    const lift = (rise * (42 + seeded(seed, i + 190) * 130) + i * 2) * s;
+    ctx.fillText(['◇', '✦', '⟡'][i % 3], Math.cos(angle) * radius * 0.82,
+      Math.sin(angle) * radius * 0.28 - lift);
+  }
+  ctx.restore();
+}
+
+function drawSynergyRibbon(
+  ctx: CanvasRenderingContext2D,
+  sx: number, sy: number, ex: number, ey: number, t: number, s: number,
+) {
+  const progress = easeOutCubic(t / 0.47);
+  const alpha = 1 - clamp01((t - 0.44) / 0.56);
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (let strand = 0; strand < 2; strand++) {
+    ctx.beginPath();
+    for (let step = 0; step <= 24; step++) {
+      const u = progress * step / 24;
+      const arc = Math.sin(u * Math.PI);
+      const weave = Math.sin(u * Math.PI * 3) * (strand === 0 ? 1 : -1);
+      const x = sx - 42 * s + (ex - sx + 42 * s) * u;
+      const y = sy + 38 * s + (ey - sy - 38 * s) * u - (arc * 96 + weave * arc * 29) * s;
+      if (step === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    const rgb = strand === 0 ? '255, 202, 106' : '93, 243, 224';
+    ctx.strokeStyle = `rgba(${rgb}, ${alpha * 0.34})`;
+    ctx.lineWidth = 13 * s;
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
+    ctx.lineWidth = 3.5 * s;
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawHitstopFlash(
@@ -333,7 +453,7 @@ function drawFortune(
 function drawFrost(
   ctx: CanvasRenderingContext2D,
   sx: number, sy: number, ex: number, ey: number,
-  t: number, celT: number, s: number, seed: number, frostBurst: boolean,
+  t: number, celT: number, s: number, seed: number, frostBurst: boolean, balanced: boolean,
 ) {
   // 1) Razor glacial lance piercing diagonally into enemy
   const pierce = easeOutExpo(clamp01(celT / 0.32));
@@ -358,7 +478,7 @@ function drawFrost(
     const st = clamp01((t - 0.16) / 0.82);
     const alpha = 1 - st;
     ctx.translate(ex, ey);
-    const shards = frostBurst ? 16 : 10;
+    const shards = frostBurst ? (balanced ? 9 : 16) : (balanced ? 6 : 10);
     for (let i = 0; i < shards; i++) {
       const ang = (i / shards) * Math.PI * 2 + seeded(seed, i) * 0.3;
       const dist = (14 + easeOutExpo(st) * (frostBurst ? 145 : 95) * (0.65 + seeded(seed, i + 10) * 0.6)) * s;
@@ -386,7 +506,7 @@ function drawFrost(
 function drawSilk(
   ctx: CanvasRenderingContext2D,
   _sx: number, _sy: number, ex: number, ey: number,
-  t: number, celT: number, s: number, seed: number,
+  t: number, celT: number, s: number, seed: number, balanced: boolean,
 ) {
   ctx.save();
   ctx.translate(ex, ey);
@@ -415,8 +535,9 @@ function drawSilk(
   // Crimson blossom petals bursting outward
   if (t > 0.2) {
     const st = clamp01((t - 0.2) / 0.78);
-    for (let i = 0; i < 10; i++) {
-      const ang = (i / 10) * Math.PI * 2 + seeded(seed, i + 80);
+    const petals = balanced ? 5 : 10;
+    for (let i = 0; i < petals; i++) {
+      const ang = (i / petals) * Math.PI * 2 + seeded(seed, i + 80);
       const dist = easeOutCubic(st) * (90 + seeded(seed, i + 90) * 55) * s;
       ctx.fillStyle = `rgba(255, 114, 148, ${(1 - st) * 0.9})`;
       ctx.beginPath();
@@ -469,7 +590,7 @@ function drawSpeed(
 function drawHannya(
   ctx: CanvasRenderingContext2D,
   sx: number, sy: number, ex: number, ey: number,
-  t: number, celT: number, s: number, seed: number,
+  t: number, celT: number, s: number, seed: number, balanced: boolean,
 ) {
   // Huge sweeping crimson-black crescent blade arc + ember burst
   const sweep = easeOutExpo(clamp01(celT / 0.36));
@@ -496,10 +617,11 @@ function drawHannya(
   ctx.stroke();
 
   // Rising hellfire embers
-  for (let i = 0; i < 18; i++) {
+  const embers = balanced ? 9 : 18;
+  for (let i = 0; i < embers; i++) {
     const st = clamp01((t - 0.12) / 0.85);
     const a = startAng - seeded(seed, i) * Math.PI * 1.1;
-    const dist = (rad + (seeded(seed, i + 25) - 0.3) * 65 * st) * s;
+    const dist = rad + (seeded(seed, i + 25) - 0.3) * 65 * st * s;
     const px = Math.cos(a) * dist;
     const py = Math.sin(a) * dist - st * 42 * s;
     const r = (2.5 + seeded(seed, i + 50) * 4.5) * s * (1 - st);

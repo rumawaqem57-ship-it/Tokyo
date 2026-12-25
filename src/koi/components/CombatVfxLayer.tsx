@@ -1,8 +1,10 @@
-import type { CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import type { CardEmblem, CardPreview } from '../battle/combat-engine.d.ts';
+import { EPIPHANY_BY_CARD } from '../battle/combat-engine.generated.mjs';
+import type { CardEmblem, CardPreview, HeroId, RegularCardId } from '../battle/combat-engine.d.ts';
+import { resolveCutinUrl } from '../battle/cutinAssets';
 import { CombatPortrait } from './BattleForeground';
-import CombatVfxCanvas from './CombatVfxCanvas';
+import CombatVfxCanvas, { type VfxBurst } from './CombatVfxCanvas';
 
 const SCHOOL_FLASH = {
   fortune: '镇', frost: '冰', silk: '缚', speed: '闪', hannya: '斩',
@@ -14,6 +16,8 @@ export interface CombatImpact {
   id: number;
   card: CardPreview | null;
   labels: readonly string[];
+  formActivated?: boolean;
+  awakening?: { heroId: HeroId; name: string; school: CardEmblem | null };
 }
 
 export interface PlayerHit {
@@ -23,11 +27,46 @@ export interface PlayerHit {
   source: 'enemy' | 'self';
 }
 
-export function impactSeverity({ card, labels }: CombatImpact): 'light' | 'heavy' {
-  return card?.willBreakShield || card?.effectiveStars === 2 || card?.kind === 'ritual' ||
-    card?.isFusion || card?.isCorrupted || Boolean(card?.willTriggerResonance) ||
-    (card && card.cardCost >= 9) || labels.includes('破防!') ||
-    labels.some(l => l.includes('明镜觉醒')) ? 'heavy' : 'light';
+export type ImpactSeverity = 'light' | 'heavy' | 'break';
+
+export function isFormCardPreview(card: CardPreview | null): boolean {
+  return Boolean(card?.kind === 'normal' && card.branchId &&
+    EPIPHANY_BY_CARD[card.cardId as RegularCardId]?.[card.branchId]?.form);
+}
+
+function isMirrorAwakening({ card, labels, awakening }: CombatImpact): boolean {
+  return Boolean(awakening || card?.isAwakened || card?.badges.includes('明镜灵光') ||
+    labels.some(label => label.includes('明镜觉醒')));
+}
+
+export function impactSeverity(impact: CombatImpact): ImpactSeverity {
+  const { card, labels, formActivated } = impact;
+  if (card?.willBreakShield || labels.includes('破防!') ||
+    labels.some(label => label.includes('拆毁') || label.includes('击破'))) return 'break';
+  if (card?.effectiveStars === 2 || card?.kind === 'ritual' || card?.isFusion || card?.isCorrupted ||
+    card?.willTriggerResonance || (card && card.cardCost >= 9) || card?.triggersSynergy ||
+    (formActivated ?? isFormCardPreview(card)) || isMirrorAwakening(impact)) return 'heavy';
+  return 'light';
+}
+
+function cutinSubtitle(impact: CombatImpact): string | undefined {
+  const { card, formActivated } = impact;
+  if (formActivated ?? isFormCardPreview(card)) return '✦ 形态展开';
+  if (card?.kind === 'ritual') return '真名仪式';
+  if (card?.isCorrupted) return '破釜妄执';
+  if (isMirrorAwakening(impact)) return '明镜觉醒';
+  if (card && card.cardCost >= 9) return '终结斩';
+  if (card?.isFusion) return '星印融合';
+  if (card?.willTriggerResonance?.mode === 'triple') return '星印共鸣';
+}
+
+function CutinPortrait({ heroId }: { heroId: HeroId }) {
+  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  return <div className="koi-vfx__cutin-art">
+    {status !== 'ready' && <CombatPortrait heroId={heroId} />}
+    {status !== 'failed' && <img src={resolveCutinUrl(heroId)} alt="" draggable={false}
+      data-ready={status === 'ready'} onLoad={() => setStatus('ready')} onError={() => setStatus('failed')} />}
+  </div>;
 }
 
 function splitDamagePops(total: number, hits: number): number[] {
@@ -39,12 +78,26 @@ function splitDamagePops(total: number, hits: number): number[] {
 }
 
 export default function CombatVfxLayer({ impact, backdrop }: { impact: CombatImpact; backdrop: HTMLDivElement | null }) {
-  const { card, labels } = impact;
-  const heavy = impactSeverity(impact) === 'heavy';
-  const cutIn = Boolean(card && (card.kind === 'ritual' || card.isFusion || card.isCorrupted ||
-    card.willTriggerResonance?.mode === 'triple' || labels.some(l => l.includes('明镜觉醒'))));
+  const { id, card, labels, awakening, formActivated: formActivation } = impact;
+  const severity = impactSeverity(impact);
+  const heavy = severity !== 'light';
+  const subtitle = cutinSubtitle(impact);
+  const heroId = awakening?.heroId ?? card?.heroId;
+  const school = awakening?.school ?? card?.emblem;
   const broke = Boolean(card?.willBreakShield || labels.includes('破防!'));
   const blockOnly = Boolean(card && card.enemyHpLoss === 0 && card.projectedShieldBreak === 0 && card.block > 0);
+  const formActivated = formActivation ?? isFormCardPreview(card);
+  const burst = useMemo<VfxBurst>(() => ({
+    id,
+    emblem: school,
+    severity,
+    multiHitCount: card?.multiHitCount,
+    frostBurst: Boolean(card && card.frostDetonateDamage > 0),
+    blockOnly,
+    shieldHit: Boolean(card && card.projectedShieldBreak > 0 && !broke),
+    formActivated,
+    synergyBurst: card?.triggersSynergy,
+  }), [id, school, severity, card, blockOnly, broke, formActivated]);
   const numberText = card ? (card.enemyHpLoss > 0 ? '−' + card.enemyHpLoss : null) :
     labels.find(label => label.startsWith('−'));
   const damagePops = card && card.enemyHpLoss > 0
@@ -53,34 +106,24 @@ export default function CombatVfxLayer({ impact, backdrop }: { impact: CombatImp
   const effects = labels.filter(label => label !== numberText && label !== '破防!');
   const flashKanji = card?.willTriggerResonance?.mode === 'triple' ? '合'
     : card?.willTriggerResonance?.mode === 'trinity' ? '契'
-    : card?.isCorrupted || labels.some(l => l.includes('明镜觉醒')) ? '悟'
+    : card?.isCorrupted || isMirrorAwakening(impact) ? '悟'
     : card?.isFusion ? '星'
-    : broke ? '破'
-    : card?.emblem ? SCHOOL_FLASH[card.emblem] : '';
+    : severity === 'break' ? '破'
+    : school ? SCHOOL_FLASH[school] : '';
 
-  return <div className="koi-combat-vfx" data-school={card?.emblem}>
+  return <div className="koi-combat-vfx" data-school={school} data-severity={severity}>
     {backdrop && createPortal(<div className="koi-vfx__blackout" data-heavy={heavy} aria-hidden="true" />, backdrop)}
     {(heavy || broke) && flashKanji && <span className="koi-vfx__kanji-flash" aria-hidden="true">
       {flashKanji}
     </span>}
     <div className="koi-vfx__impact" data-heavy={heavy}>
-      {card?.emblem && (
-        <CombatVfxCanvas
-          burst={{
-            id: impact.id,
-            emblem: card.emblem,
-            heavy,
-            multiHitCount: card.multiHitCount,
-            brokeShield: broke,
-            frostBurst: card.frostDetonateDamage > 0,
-            blockOnly,
-            shieldHit: card.projectedShieldBreak > 0 && !broke,
-          }}
-        />
-      )}
-      {cutIn && card?.heroId && <div className="koi-vfx__cutin" aria-hidden="true">
-        <div className="koi-vfx__cutin-art"><CombatPortrait heroId={card.heroId} /></div>
-        <strong>{card.name}</strong>
+      {(school || severity === 'break') && <CombatVfxCanvas burst={burst} />}
+      {subtitle && heroId && <div className="koi-vfx__cutin" aria-hidden="true">
+        <CutinPortrait heroId={heroId} />
+        <div className="koi-vfx__cutin-caption">
+          <small>{subtitle}</small>
+          <strong>{awakening?.name ?? card?.name}</strong>
+        </div>
       </div>}
       <div className="koi-vfx__readout" role="status" data-weak={card?.isWeaknessHit} data-boosted={card?.damageDelta === 'boosted'}>
         {damagePops.length > 0 && (
