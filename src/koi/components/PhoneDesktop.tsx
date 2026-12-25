@@ -105,6 +105,7 @@ const BOARD_FILTERS: readonly { id: CommissionFilter; label: string }[] = [
   { id: 'anomaly', label: COMMISSION_CATEGORIES.anomaly },
   { id: 'patrol', label: COMMISSION_CATEGORIES.patrol },
   { id: 'urgent', label: COMMISSION_CATEGORIES.urgent },
+  { id: 'date', label: COMMISSION_CATEGORIES.date },
 ];
 
 const CHANNEL_LABEL: Record<PhoneHostChannel, string> = {

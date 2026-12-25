@@ -7490,6 +7490,8 @@ textarea:focus-visible,
 .koi-ph-bd-card.is-anomaly { border-left-color: #6c9db5; }
 .koi-ph-bd-card.is-patrol { border-left-color: #c99b52; }
 .koi-ph-bd-card.is-urgent { border-left-color: var(--ph-danger); }
+.koi-ph-bd-card.is-date { border-left-color: #c47fa0; }
+.koi-ph-tier.is-date { background: rgba(196, 127, 160, 0.14); color: #e8a8c6; }
 .koi-ph-bd-card.is-live { box-shadow: inset 0 0 0 1px var(--ph-accent); }
 .koi-ph-bd-card.is-done { opacity: 0.68; }
 
